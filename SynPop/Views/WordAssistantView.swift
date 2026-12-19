@@ -1,0 +1,292 @@
+import SwiftUI
+import Translation
+
+struct WordAssistantView: View {
+    let assistant: WordAssistantModel
+    let context: AssistantContext
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @FocusState private var isInputFocused: Bool
+    @State private var draftText = ""
+    @State private var sendFeedbackTrigger = 0
+    @State private var fallbackTranslationText = ""
+    @State private var isShowingFallbackTranslation = false
+    @State private var lastAutoScrollDate: Date = .distantPast
+
+    private let bottomAnchorID = "assistant-chat-bottom"
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Text(context.levelTitle ?? "Kelime Asistanı")
+                    .font(.system(.headline, design: .rounded, weight: .black))
+                    .foregroundStyle(ForestColor.textPrimary)
+
+                Spacer()
+
+                if !assistant.messages.isEmpty {
+                    Button("Sohbeti Temizle", systemImage: "arrow.counterclockwise", action: resetChat)
+                        .labelStyle(.iconOnly)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(ForestColor.textSecondary)
+                        .frame(width: 34, height: 34)
+                        .background(ForestColor.surface, in: .circle)
+                        .overlay {
+                            Circle()
+                                .strokeBorder(ForestColor.border, lineWidth: 1)
+                        }
+                        .buttonStyle(.plain)
+                }
+
+                Button("Kapat", systemImage: "xmark", action: closeSheet)
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(ForestColor.textPrimary)
+                    .frame(width: 34, height: 34)
+                    .background(ForestColor.surface, in: .circle)
+                    .overlay {
+                        Circle()
+                            .strokeBorder(ForestColor.border, lineWidth: 1)
+                    }
+                    .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 10)
+            .contentShape(.rect)
+            .onTapGesture(perform: dismissKeyboard)
+
+            Divider()
+                .overlay(ForestColor.border.opacity(0.65))
+
+            if !assistant.availability.isReady {
+                HStack(spacing: 8) {
+                    Image(systemName: assistant.availability.systemImage)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(ForestColor.warning)
+
+                    Text("\(assistant.availability.title) · Çevrimdışı çeviri aktif")
+                        .font(.system(.caption, design: .rounded, weight: .semibold))
+                        .foregroundStyle(ForestColor.textPrimary)
+                        .lineLimit(1)
+
+                    Spacer()
+
+                    Button("Yenile", systemImage: "arrow.clockwise", action: retryAvailability)
+                        .labelStyle(.iconOnly)
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(context.theme.primary)
+                        .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(ForestColor.warningSurface)
+            }
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if !context.visibleTerms.isEmpty {
+                            AssistantWordGridView(
+                                terms: context.visibleTerms,
+                                theme: context.theme,
+                                isDisabled: assistant.isGenerating,
+                                onSelectTerm: selectTerm
+                            )
+                        }
+
+                        if !context.visibleTerms.isEmpty && !assistant.messages.isEmpty {
+                            Divider()
+                                .overlay(ForestColor.border.opacity(0.55))
+                        }
+
+                        if !assistant.messages.isEmpty {
+                            LazyVStack(spacing: 12) {
+                                ForEach(assistant.messages) { message in
+                                    AssistantMessageBubble(
+                                        message: message,
+                                        theme: context.theme,
+                                        showTranslateAction: assistant.usesEnglishFallbackMode,
+                                        onTranslate: openTranslation
+                                    )
+                                }
+                            }
+                        }
+
+                        Color.clear
+                            .frame(height: 1)
+                            .id(bottomAnchorID)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .contentShape(.rect)
+                .onTapGesture(perform: dismissKeyboard)
+                .onChange(of: assistant.messages.count) { _, newCount in
+                    guard newCount > 0 else { return }
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo(bottomAnchorID, anchor: .bottom)
+                    }
+                }
+                .onChange(of: assistant.messages.last?.text) { _, newText in
+                    guard let newText, !newText.isEmpty else { return }
+                    let now = Date.now
+                    guard now.timeIntervalSince(lastAutoScrollDate) >= 0.18 || !assistant.isGenerating else {
+                        return
+                    }
+                    lastAutoScrollDate = now
+                    proxy.scrollTo(bottomAnchorID, anchor: .bottom)
+                }
+                .onChange(of: isInputFocused) { _, focused in
+                    guard focused, !assistant.messages.isEmpty else { return }
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo(bottomAnchorID, anchor: .bottom)
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                AssistantComposerBar(
+                    text: $draftText,
+                    theme: context.theme,
+                    isGenerating: assistant.isGenerating,
+                    isInputFocused: $isInputFocused,
+                    onSend: sendDraft,
+                    onStop: stopGenerating
+                )
+            }
+        }
+        .background(
+            LinearGradient(
+                colors: [ForestColor.bgTop, ForestColor.bgBottom],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+        )
+        .translationPresentation(isPresented: $isShowingFallbackTranslation, text: fallbackTranslationText)
+        .sensoryFeedback(.impact(weight: .light), trigger: sendFeedbackTrigger)
+        .presentationDragIndicator(.visible)
+        .task {
+            await assistant.prepareSession()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .background {
+                assistant.releaseSession()
+            }
+        }
+        .onDisappear {
+            assistant.releaseSession()
+        }
+    }
+
+    private func sendDraft() {
+        let query = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty, !assistant.isGenerating else { return }
+        draftText = ""
+        isInputFocused = false
+        sendFeedbackTrigger += 1
+
+        if assistant.availability.isReady {
+            assistant.send(query)
+        } else {
+            fallbackTranslationText = query
+            isShowingFallbackTranslation = true
+        }
+    }
+
+    private func selectTerm(_ term: SynonymTerm) {
+        guard !assistant.isGenerating else { return }
+        isInputFocused = false
+        sendFeedbackTrigger += 1
+
+        if assistant.availability.isReady {
+            assistant.askTerm(term)
+        } else {
+            fallbackTranslationText = term.word
+            isShowingFallbackTranslation = true
+        }
+    }
+
+    private func stopGenerating() {
+        assistant.stopGenerating()
+    }
+
+    private func dismissKeyboard() {
+        guard isInputFocused else { return }
+        isInputFocused = false
+    }
+
+    private func resetChat() {
+        isInputFocused = false
+        assistant.resetConversation()
+    }
+
+    private func retryAvailability() {
+        Task {
+            await assistant.prepareSession()
+        }
+    }
+
+    private func closeSheet() {
+        dismiss()
+    }
+
+    private func openTranslation(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        fallbackTranslationText = trimmed
+        isShowingFallbackTranslation = true
+    }
+}
+
+#Preview("Oyun İçi") {
+    WordAssistantView(
+        assistant: WordAssistantModel(previewMessages: []),
+        context: AssistantContext(
+            theme: LevelTheme.forLevel(1),
+            levelTitle: "Bölüm 1",
+            isInActiveGame: true,
+            visibleTerms: [
+                SynonymTerm(raw: "hire"),
+                SynonymTerm(raw: "be apt to"),
+                SynonymTerm(raw: "regarding"),
+                SynonymTerm(raw: "potion"),
+                SynonymTerm(raw: "withhold"),
+                SynonymTerm(raw: "sanitation"),
+                SynonymTerm(raw: "employ (a method)"),
+                SynonymTerm(raw: "indispensable"),
+                SynonymTerm(raw: "engender"),
+                SynonymTerm(raw: "overwhelming"),
+            ]
+        )
+    )
+    .preferredColorScheme(.light)
+}
+
+#Preview("Sohbetli Gece") {
+    WordAssistantView(
+        assistant: WordAssistantModel(
+            previewMessages: [
+                AssistantMessage(role: .user, text: "\"indispensable\" ne demek?"),
+                AssistantMessage(
+                    role: .assistant,
+                    text: "**Anlamı:** Vazgeçilmez, kesinlikle gerekli (sıfat).\n\n**Örnek:** *Good sleep is indispensable for memory.*\n*(İyi uyku hafıza için vazgeçilmezdir.)*"
+                ),
+            ]
+        ),
+        context: AssistantContext(
+            theme: LevelTheme.forLevel(1),
+            levelTitle: "Bölüm 1",
+            isInActiveGame: true,
+            visibleTerms: [
+                SynonymTerm(raw: "indispensable"),
+                SynonymTerm(raw: "employ (a method)"),
+                SynonymTerm(raw: "engender"),
+            ]
+        )
+    )
+    .preferredColorScheme(.dark)
+}

@@ -1,0 +1,382 @@
+import SwiftUI
+
+struct LevelPlayView: View {
+    let level: GameLevel
+    let checkpoint: LevelCheckpoint?
+    let library: WordLibrary
+    let progress: ProgressStore
+    let onSelectNextLevel: (GameLevel) -> Void
+    let onReplay: () -> Void
+    let onOpenAssistant: (AssistantContext) -> Void
+    let onClose: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var session: LevelSessionModel
+    @State private var speaker = WordSpeaker()
+    @State private var visibleCallout = ""
+    @State private var isShowingCallout = false
+    @State private var calloutTask: Task<Void, Never>?
+
+    init(
+        level: GameLevel,
+        checkpoint: LevelCheckpoint? = nil,
+        library: WordLibrary,
+        progress: ProgressStore,
+        onSelectNextLevel: @escaping (GameLevel) -> Void,
+        onReplay: @escaping () -> Void,
+        onOpenAssistant: @escaping (AssistantContext) -> Void = { _ in },
+        onClose: @escaping () -> Void
+    ) {
+        self.level = level
+        self.checkpoint = checkpoint
+        self.library = library
+        self.progress = progress
+        self.onSelectNextLevel = onSelectNextLevel
+        self.onReplay = onReplay
+        self.onOpenAssistant = onOpenAssistant
+        self.onClose = onClose
+        _session = State(
+            initialValue: LevelSessionModel(
+                level: level,
+                library: library,
+                checkpoint: checkpoint
+            ) { saved in
+                progress.saveCheckpoint(saved)
+            }
+        )
+    }
+
+    private var nextLevel: GameLevel? {
+        library.level(numbered: level.number + 1)
+    }
+
+    var body: some View {
+        ZStack {
+            SynPopBackground(theme: level.theme)
+
+            VStack(spacing: 6) {
+                VStack(spacing: 6) {
+                    HStack(spacing: 10) {
+                        Button("Kapat", systemImage: "xmark", action: onClose)
+                            .labelStyle(.iconOnly)
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(ForestColor.textPrimary)
+                            .frame(width: 36, height: 36)
+                            .background(ForestColor.surface, in: .circle)
+                            .overlay {
+                                Circle()
+                                    .strokeBorder(ForestColor.border, lineWidth: 1)
+                            }
+                            .buttonStyle(.plain)
+
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(ForestColor.surfaceMuted)
+                                .overlay {
+                                    Capsule()
+                                        .strokeBorder(ForestColor.border.opacity(0.6), lineWidth: 0.8)
+                                }
+
+                            Capsule()
+                                .fill(level.theme.gradient)
+                                .scaleEffect(x: max(0.03, session.progressFraction), y: 1, anchor: .leading)
+                                .animation(.spring(response: 0.35, dampingFraction: 0.78), value: session.progressFraction)
+                        }
+                        .frame(height: 10)
+                        .clipShape(.capsule)
+
+                        HStack(spacing: 4) {
+                            Image(systemName: "flame.fill")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(session.streak > 0 ? ForestColor.warning : ForestColor.textMuted)
+
+                            Text("\(session.streak)")
+                                .font(.system(.subheadline, design: .rounded, weight: .black))
+                                .foregroundStyle(session.streak > 0 ? ForestColor.textPrimary : ForestColor.textMuted)
+                                .monospacedDigit()
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            session.streak >= 3 ? ForestColor.warningSurface : ForestColor.surface,
+                            in: .capsule
+                        )
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(
+                                    session.streak >= 3 ? ForestColor.warning.opacity(0.55) : ForestColor.border,
+                                    lineWidth: 1
+                                )
+                        }
+                        .scaleEffect(session.streak > 0 ? 1.03 : 1)
+                        .animation(.spring(response: 0.25, dampingFraction: 0.6), value: session.streak)
+                        .accessibilityLabel("Seri \(session.streak)")
+
+                        AssistantButton(theme: level.theme, action: openAssistant)
+                    }
+
+                    if !session.isLevelComplete {
+                        HStack {
+                            HStack(spacing: 8) {
+                                Text(level.title)
+                                    .font(.system(.headline, design: .rounded, weight: .black))
+                                    .foregroundStyle(ForestColor.textPrimary)
+
+                                Text(session.etapLabel)
+                                    .font(.system(.caption, design: .rounded, weight: .bold))
+                                    .foregroundStyle(ForestColor.textSecondary)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .background(ForestColor.surface, in: .capsule)
+                                    .overlay {
+                                        Capsule()
+                                            .strokeBorder(ForestColor.border.opacity(0.8), lineWidth: 1)
+                                    }
+                            }
+
+                            Spacer()
+
+                            HStack(spacing: 5) {
+                                Image(systemName: session.currentMode.systemImage)
+                                    .font(.system(size: 12, weight: .bold))
+                                Text(session.currentMode.title)
+                                    .font(.system(.caption, design: .rounded, weight: .bold))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5)
+                            .background(modeBadgeGradient, in: .capsule)
+                            .animation(.snappy(duration: 0.25), value: session.currentMode)
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+
+                if session.isLevelComplete {
+                    Spacer(minLength: 0)
+                    LevelVictoryView(
+                        level: level,
+                        stars: session.earnedStars,
+                        accuracy: session.accuracy,
+                        maxStreak: session.maxStreak,
+                        mistakes: session.mistakes,
+                        nextLevelTitle: nextLevel?.title,
+                        onNextLevel: nextLevel.map { target in
+                            { onSelectNextLevel(target) }
+                        },
+                        onReplay: onReplay,
+                        onBackToMap: onClose
+                    )
+                    .padding(.horizontal, 14)
+                    .transition(.scale(scale: 0.90).combined(with: .opacity))
+                    Spacer(minLength: 0)
+                } else if let board = session.currentMatchData {
+                    MatchBoardView(
+                        boardID: board.id,
+                        layoutRevision: session.matchLayoutRevision,
+                        tiles: session.activeMatchTiles,
+                        matchedCount: session.matchedPairsInEtap,
+                        totalPairs: session.totalPairsInEtap,
+                        isMistakeReview: session.isMatchMistakeReview,
+                        theme: level.theme,
+                        selectedTile: session.selectedTile,
+                        wrongTileIDs: session.wrongTileIDs,
+                        onTap: session.tapMatchTile
+                    )
+                    .id(board.id)
+                    .padding(.horizontal, 6)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.opacity)
+                } else if let question = session.activeQuizQuestion {
+                    Spacer(minLength: 0)
+                    VStack(spacing: 10) {
+                        if let reviewItem = session.currentReviewItem {
+                            MistakeReviewBannerView(
+                                remainingWords: session.remainingReviewWordCount,
+                                cleanHits: reviewItem.cleanHits,
+                                requiredCleanHits: reviewItem.requiredCleanHits
+                            )
+                        }
+
+                        QuizStageView(
+                            question: question,
+                            theme: level.theme,
+                            selectedCorrectID: session.selectedCorrectOptionID,
+                            selectedWrongIDs: session.selectedWrongOptionIDs,
+                            isSpeaking: speaker.isSpeaking,
+                            onSpeak: {
+                                speaker.speak(question.prompt.word)
+                            },
+                            onSelect: session.selectQuizOption
+                        )
+                        .id(question.id)
+                        .transition(.asymmetric(
+                            insertion: .move(edge: .trailing).combined(with: .opacity),
+                            removal: .move(edge: .leading).combined(with: .opacity)
+                        ))
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: 500)
+                    .transition(.opacity)
+                    Spacer(minLength: 0)
+                }
+            }
+            .padding(.top, 4)
+            .padding(.bottom, 2)
+            .frame(maxWidth: 680, maxHeight: .infinity)
+            .animation(.easeInOut(duration: 0.25), value: session.currentEtapIndex)
+            .animation(.easeInOut(duration: 0.24), value: session.currentPhase)
+            .animation(.easeInOut(duration: 0.22), value: session.activeQuizQuestion?.id)
+            .animation(.spring(response: 0.42, dampingFraction: 0.78), value: session.isLevelComplete)
+
+            if isShowingCallout && !session.isLevelComplete {
+                Text(visibleCallout)
+                    .font(.system(size: 14, weight: .black, design: .rounded))
+                    .foregroundStyle(ForestColor.primary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background {
+                        Capsule()
+                            .fill(ForestColor.surfaceElevated)
+                            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: 8, y: 2)
+                            .overlay {
+                                Capsule()
+                                    .strokeBorder(level.theme.primary.opacity(0.6), lineWidth: 1.2)
+                            }
+                    }
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 50)
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+                    .allowsHitTesting(false)
+            }
+
+            PopBurstView(
+                trigger: session.popBurstTrigger,
+                theme: level.theme,
+                isCelebration: true
+            )
+        }
+        .onChange(of: session.popCalloutID, triggerCallout)
+        .onChange(of: session.isLevelComplete, handleLevelCompletion)
+        .onChange(of: session.activeQuizQuestion?.id) {
+            speaker.stop()
+        }
+        .onChange(of: session.currentPhase) {
+            speaker.stop()
+        }
+        .onDisappear {
+            calloutTask?.cancel()
+            speaker.stop()
+        }
+    }
+
+    private var modeBadgeGradient: LinearGradient {
+        switch session.currentMode {
+        case .match:
+            level.theme.gradient
+        case .quiz:
+            LinearGradient(
+                colors: [ForestColor.quizAccent, ForestColor.quizAccentSecondary],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        case .review:
+            LinearGradient(
+                colors: [ForestColor.warning, ForestColor.error],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+    }
+
+    private func triggerCallout() {
+        guard !session.popCallout.isEmpty else { return }
+        calloutTask?.cancel()
+        visibleCallout = session.popCallout
+
+        withAnimation(.easeOut(duration: 0.2)) {
+            isShowingCallout = true
+        }
+
+        calloutTask = Task {
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                isShowingCallout = false
+            }
+        }
+    }
+
+    private func openAssistant() {
+        speaker.stop()
+        var terms: [SynonymTerm] = []
+        if session.currentMatchData != nil {
+            terms = session.activeMatchTiles.map(\.term)
+        } else if let question = session.activeQuizQuestion {
+            terms = [question.prompt] + question.options
+        }
+
+        var seen: Set<String> = []
+        var uniqueTerms = terms.filter { seen.insert($0.normalizedFull).inserted }
+        if session.currentMatchData != nil {
+            uniqueTerms.sort { $0.word.localizedCaseInsensitiveCompare($1.word) == .orderedAscending }
+        }
+
+        let context = AssistantContext(
+            theme: level.theme,
+            levelTitle: level.title,
+            isInActiveGame: !session.isLevelComplete,
+            visibleTerms: uniqueTerms
+        )
+        onOpenAssistant(context)
+    }
+
+    private func handleLevelCompletion() {
+        guard session.isLevelComplete else { return }
+        progress.recordCompletion(
+            levelNumber: level.number,
+            stars: session.earnedStars,
+            accuracy: session.accuracy
+        )
+    }
+}
+
+#Preview("Gündüz") {
+    let groups = [
+        SynonymGroup(terms: [SynonymTerm(raw: "indispensable"), SynonymTerm(raw: "essential")]),
+        SynonymGroup(terms: [SynonymTerm(raw: "overwhelming"), SynonymTerm(raw: "intense")]),
+        SynonymGroup(terms: [SynonymTerm(raw: "demanding"), SynonymTerm(raw: "challenging")]),
+        SynonymGroup(terms: [SynonymTerm(raw: "cope with"), SynonymTerm(raw: "deal with"), SynonymTerm(raw: "handle"), SynonymTerm(raw: "manage")]),
+        SynonymGroup(terms: [SynonymTerm(raw: "contract (disease)"), SynonymTerm(raw: "catch (disease)")]),
+    ]
+    let library = WordLibrary(groups: groups)
+    LevelPlayView(
+        level: library.levels[0],
+        library: library,
+        progress: ProgressStore(previewRecords: [:]),
+        onSelectNextLevel: { _ in },
+        onReplay: {},
+        onClose: {}
+    )
+    .preferredColorScheme(.light)
+}
+
+#Preview("Gece") {
+    let groups = [
+        SynonymGroup(terms: [SynonymTerm(raw: "indispensable"), SynonymTerm(raw: "essential")]),
+        SynonymGroup(terms: [SynonymTerm(raw: "overwhelming"), SynonymTerm(raw: "intense")]),
+        SynonymGroup(terms: [SynonymTerm(raw: "demanding"), SynonymTerm(raw: "challenging")]),
+        SynonymGroup(terms: [SynonymTerm(raw: "cope with"), SynonymTerm(raw: "deal with"), SynonymTerm(raw: "handle"), SynonymTerm(raw: "manage")]),
+        SynonymGroup(terms: [SynonymTerm(raw: "contract (disease)"), SynonymTerm(raw: "catch (disease)")]),
+    ]
+    let library = WordLibrary(groups: groups)
+    LevelPlayView(
+        level: library.levels[0],
+        library: library,
+        progress: ProgressStore(previewRecords: [:]),
+        onSelectNextLevel: { _ in },
+        onReplay: {},
+        onClose: {}
+    )
+    .preferredColorScheme(.dark)
+}
