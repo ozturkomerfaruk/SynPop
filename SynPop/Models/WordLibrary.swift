@@ -5,25 +5,35 @@ import Observation
 @MainActor
 final class WordLibrary {
     static let maxGroupsPerLevel = 100
+    static let mainCSVName = "synonyms"
+    static let dailyCSVName = "daily_synonyms"
 
     private(set) var groups: [SynonymGroup] = []
     private(set) var levels: [GameLevel] = []
+    private(set) var dailyGroups: [SynonymGroup] = []
+    private(set) var dailyLevel: GameLevel?
 
     private var groupsByID: [String: SynonymGroup] = [:]
+    private var dailyGroupIDs: Set<String> = []
     private var relatedWords: [String: Set<String>] = [:]
     private let groupsPerLevel = WordLibrary.maxGroupsPerLevel
 
     init() {
-        let parsed = Self.loadBundleCSV()
-        configure(with: parsed)
+        let parsedMain = Self.loadBundleCSV(named: Self.mainCSVName)
+        let parsedDaily = Self.loadBundleCSV(named: Self.dailyCSVName)
+        configure(with: parsedMain, dailyRawGroups: parsedDaily)
     }
 
-    init(groups: [SynonymGroup]) {
-        configure(with: groups)
+    init(groups: [SynonymGroup], dailyGroups: [SynonymGroup] = []) {
+        configure(with: groups, dailyRawGroups: dailyGroups)
     }
 
     var totalGroupCount: Int {
         groups.count
+    }
+
+    var dailyDeckSignature: String {
+        dailyGroupIDs.sorted().joined(separator: "\n")
     }
 
     func group(withID id: String) -> SynonymGroup? {
@@ -50,14 +60,22 @@ final class WordLibrary {
     }
 
     func level(numbered number: Int) -> GameLevel? {
-        levels.first { $0.number == number }
+        if number == GameLevel.dailyNumber {
+            return dailyLevel
+        }
+        return levels.first { $0.number == number }
     }
 
     func reshuffleLevels() {
         levels = Self.partitionIntoLevels(groups.shuffled(), chunkSize: groupsPerLevel)
+        dailyLevel = Self.makeDailyLevel(from: dailyGroups.shuffled())
     }
 
     func randomizedLevel(for levelNumber: Int, excluding excludedGroupIDs: Set<String> = []) -> GameLevel? {
+        if levelNumber == GameLevel.dailyNumber {
+            return Self.makeDailyLevel(from: dailyGroups.shuffled())
+        }
+
         guard let existing = level(numbered: levelNumber) else { return nil }
         let targetCount = existing.groups.count
         guard targetCount > 0 else { return nil }
@@ -84,8 +102,25 @@ final class WordLibrary {
             return nil
         }
 
+        let isDailyCheckpoint = checkpoint.levelNumber == GameLevel.dailyNumber
+        if isDailyCheckpoint && dailyGroupIDs.isEmpty {
+            return nil
+        }
+
         let resolved = checkpoint.roundGroupIDs.map { ids in
-            ids.compactMap { groupsByID[$0] }
+            ids.compactMap { id -> SynonymGroup? in
+                if isDailyCheckpoint && !dailyGroupIDs.contains(id) {
+                    return nil
+                }
+                return groupsByID[id]
+            }
+        }
+
+        if isDailyCheckpoint {
+            let resolvedIDs = Set(resolved.flatMap { $0.map(\.id) })
+            guard resolvedIDs == dailyGroupIDs else {
+                return nil
+            }
         }
 
         let remainingRounds = resolved[checkpoint.completedEtapCount...]
@@ -110,17 +145,16 @@ final class WordLibrary {
         )
     }
 
-    private func configure(with rawGroups: [SynonymGroup]) {
-        var unique: [SynonymGroup] = []
+    private func configure(with rawGroups: [SynonymGroup], dailyRawGroups: [SynonymGroup]) {
+        var uniqueMain: [SynonymGroup] = []
+        var uniqueDaily: [SynonymGroup] = []
         var byID: [String: SynonymGroup] = [:]
-        var seenIDs: Set<String> = []
+        var seenMainIDs: Set<String> = []
+        var seenDailyIDs: Set<String> = []
         var adjacency: [String: Set<String>] = [:]
 
-        for group in rawGroups {
-            guard group.terms.count >= 2, seenIDs.insert(group.id).inserted else { continue }
-            unique.append(group)
+        func indexGroup(_ group: SynonymGroup) {
             byID[group.id] = group
-
             let normalized = group.terms.map(\.normalizedWord)
             for word in normalized {
                 var set = adjacency[word, default: []]
@@ -131,10 +165,35 @@ final class WordLibrary {
             }
         }
 
-        self.groups = unique
+        for group in rawGroups {
+            guard group.terms.count >= 2, seenMainIDs.insert(group.id).inserted else { continue }
+            uniqueMain.append(group)
+            indexGroup(group)
+        }
+
+        for group in dailyRawGroups {
+            guard group.terms.count >= 2, seenDailyIDs.insert(group.id).inserted else { continue }
+            let canonical = byID[group.id] ?? group
+            uniqueDaily.append(canonical)
+            indexGroup(canonical)
+        }
+
+        self.groups = uniqueMain
+        self.dailyGroups = uniqueDaily
+        self.dailyGroupIDs = seenDailyIDs
         self.groupsByID = byID
         self.relatedWords = adjacency
-        self.levels = Self.partitionIntoLevels(unique.shuffled(), chunkSize: groupsPerLevel)
+        self.levels = Self.partitionIntoLevels(uniqueMain.shuffled(), chunkSize: groupsPerLevel)
+        self.dailyLevel = Self.makeDailyLevel(from: uniqueDaily.shuffled())
+    }
+
+    private static func makeDailyLevel(from groups: [SynonymGroup]) -> GameLevel? {
+        guard !groups.isEmpty else { return nil }
+        return GameLevel(
+            number: GameLevel.dailyNumber,
+            groups: groups,
+            theme: .daily
+        )
     }
 
     private static func partitionIntoLevels(_ groups: [SynonymGroup], chunkSize: Int) -> [GameLevel] {
@@ -160,8 +219,8 @@ final class WordLibrary {
         return result
     }
 
-    private static func loadBundleCSV() -> [SynonymGroup] {
-        guard let url = Bundle.main.url(forResource: "synonyms", withExtension: "csv"),
+    private static func loadBundleCSV(named resourceName: String) -> [SynonymGroup] {
+        guard let url = Bundle.main.url(forResource: resourceName, withExtension: "csv"),
               let content = try? String(contentsOf: url, encoding: .utf8) else {
             return []
         }

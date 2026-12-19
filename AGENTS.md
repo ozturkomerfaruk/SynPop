@@ -16,7 +16,7 @@ Bu kural **istisnasız** geçerlidir. Yeni özellik ekleme, mevcut davranışı 
 |---|---|
 | Oyun mekaniği, etap/faz akışı, puanlama, yıldız eşikleri, zamanlayıcı sabitleri (`LevelSessionModel`, `EtapPhase`, `GameMode`) | Bölüm 2 (Kullanıcı Yolculuğu), Bölüm 5.4 (FSM ve Sabitler Tablosu) |
 | Yeni/silinen/yeniden adlandırılan `.swift` dosyası veya büyük sorumluluk değişikliği | Bölüm 5.2 (Mimari Şema), Bölüm 7 (Kod Tabanı Envanteri ve toplam dosya/satır sayıları) |
-| `SynPop/synonyms.csv` ekleme/düzenleme veya `WordLibrary` / `SynonymTerm` ayrıştırma değişikliği | Bölüm 3 (Veri Seti İstatistikleri, Bölüm/Etap/Adım Hesapları), Bölüm 6.1 (Çakışma Grafı) |
+| `SynPop/synonyms.csv` / `SynPop/daily_synonyms.csv` ekleme/düzenleme veya `WordLibrary` / `SynonymTerm` ayrıştırma değişikliği | Bölüm 3 (Veri Seti İstatistikleri, Bölüm/Etap/Adım Hesapları), Bölüm 6.1 (Çakışma Grafı) |
 | Renkler, temalar, ikonlar, tipografi, animasyonlar, erişilebilirlik (`ForestColor`, `LevelTheme`, `Assets.xcassets`, `AppAppearance`) | Bölüm 4 (Tasarım Sistemi, Renk/Tema Tabloları, Erişilebilirlik) |
 | Dağınık tahta yerleşimi veya özel layout değişikliği (`ScatteredPlacementEngine`, `MatchBoardView`, `WordFlowLayout`) | Bölüm 6.2 (Yerleştirme Motoru), Bölüm 8 (Performans ve Karmaşıklık) |
 | Cihaz içi AI asistan, prompt, hata kurtarma, termal limit, çeviri yedeği (`WordAssistantModel`, `WordAssistantView`) | Bölüm 2.5 (Kelime Asistanı), Bölüm 5.4 (Sabitler), Bölüm 6.3 (AI Motoru), Bölüm 8.1 (Termal/Bellek) |
@@ -59,12 +59,36 @@ Bu kural **istisnasız** geçerlidir. Yeni özellik ekleme, mevcut davranışı 
   - Eşleştirme fazında asistan bağlamına gönderilen `visibleTerms` listesini alfabetik sıralamaya devam et (eş anlamlı çiftlerin yan yana dizilmesini engellemek için).
   - Apple Intelligence kullanılamadığında veya hata verdiğinde Apple `Translation` (`.translationPresentation`) çevrimdışı yedeğini bozma.
 - **Kalıcılık (Persistence) Uyumluluğu:**
-  - `ProgressStore` (`"SynPop.LevelProgress.v3"`, `"SynPop.LevelCheckpoints.v1"`) ve `@AppStorage("SynPop.AppAppearance")` anahtarlarında geriye dönük uyumluluğu bozma.
+  - `ProgressStore` (`"SynPop.LevelProgress.v3"`, `"SynPop.LevelCheckpoints.v1"`, `"SynPop.DailyDeckSignature.v1"`) ve `@AppStorage("SynPop.AppAppearance")` anahtarlarında geriye dönük uyumluluğu bozma.
   - `Codable` modellerde (`LevelRecord`, `LevelCheckpoint`, `SynonymTerm`) kırıcı şema değişikliği gerekiyorsa depolama anahtarı sürümünü artır veya güvenli varsayılan/migrasyon ekle.
 
 ---
 
-## 4. Performans ve Termal Güvenlik Kuralları
+## 4. Kelime Ekleme, Güncelleme ve CSV Kuralları
+
+`SynPop/synonyms.csv` ve `SynPop/daily_synonyms.csv` üzerinde kelime eklerken veya güncellerken aşağıdaki kurallar **her zaman** uygulanır:
+
+1. **Yazım (Typo) ve Anlam Doğrulaması:**
+   - Eklenen her kelime çifti veya grubu eklenmeden önce İngilizce yazım ve anlam doğruluğu açısından kontrol edilir.
+   - Yazım hatası (ör. `dange` → `danger`, `prsent` → `present`, `strenghten` → `strengthen`) veya anlam kayması tespit edilirse düzeltilerek kaydedilir ve yapılan düzeltmeler kullanıcıya açıkça bildirilir.
+2. **Mevcut Havuz Kontrolü ve En Sona Taşıma (Aynı Anlam):**
+   - Eklenen her kelime önce mevcut `SynPop/synonyms.csv` satırlarında taranır.
+   - Kelime mevcutta **aynı anlamdaki** bir eş anlamlı grubunda geçiyorsa (ör. mevcutta `A,B` satırı varken kullanıcı `A,C` eklediğinde):
+     - Eski satır bulunduğu yerden kaldırılır, yeni terim mevcut gruba birleştirilir (`A,B,C`) ve güncellenen satır **yeni ekleniyormuş gibi `synonyms.csv` dosyasının en sonuna** taşınır.
+   - Aynı oturumda gelen yeni satırlar kendi aralarında aynı anlamda kesişiyorsa (ör. `debunk - disprove` ve `refute - disprove`), bunlar da tek çoklu eş anlamlı grubunda (`debunk,refute,disprove`) birleştirilir.
+3. **Çok Anlamlılık (Polysemy) ve Kategori/Bağlam İpuçları:**
+   - Bir kelimenin birden fazla anlamı olabilir; eş anlamlı gruplar kurulurken hangi anlam/kategori kastedildiği kullanıcı tarafından hissedilmelidir.
+   - Mevcutta bulunan bir kelimeye **farklı bir anlamından** yeni bir eş anlamlı gelirse (ör. `eruption,explosion` varken `outbreak - eruption` geldiğinde veya `employ (a method),use` ile `employ (staff),hire`), birbiriyle eş anlamlı olmayan terimler (`explosion` ile `outbreak`) **kesinlikle aynı satırda birleştirilmez**.
+   - Bunun yerine her anlam ayrı satırda tutulur ve her iki tarafa parantez içi kısa İngilizce kategori/bağlam ipucu eklenir (ör. `eruption (volcano),explosion` ve `outbreak,eruption (crisis)`). Bu sayede `WordLibrary.relatedWords` çakışma grafı aynı kökün farklı anlamlarını aynı tahtada/soruda karıştırmaz.
+   - Tek başına birden fazla yaygın anlama sahip terimlerde de (ör. `through (a method)`, `identify (illness)`, `admission (guilt)`, `pose (a risk)`, `present (a risk)`, `content (feeling)`, `passage (text)`) parantezli kategori ipucu eklenir.
+   - CSV ayrıştırmasını bozmamak için parantez içi ipuçlarında virgül (`,`) veya noktalı virgül (`;`) kullanılmaz.
+4. **Çift CSV İş Akışı (Günlük + Ana Havuz):**
+   - Günlük çalışma listesi istendiğinde bugünkü kelimeler `SynPop/daily_synonyms.csv` dosyasına yazılır **ve** aynı gruplar yukarıdaki kurallarla `SynPop/synonyms.csv` dosyasına da işlenir.
+   - Ana sayfadaki toplam kelime, bölüm ve yıldız sayaçları her zaman yalnızca ana `synonyms.csv` havuzunu esas alır; günlük kelimeler çift sayılmaz.
+
+---
+
+## 5. Performans ve Termal Güvenlik Kuralları
 
 Bu projedeki mevcut performans kazanımlarını koru ve geriletme:
 
@@ -82,7 +106,7 @@ Bu projedeki mevcut performans kazanımlarını koru ve geriletme:
 
 ---
 
-## 5. Değişiklik Sonrası Kontrol Listesi
+## 6. Değişiklik Sonrası Kontrol Listesi
 
 Her kod değişikliğinden sonra aşağıdakileri doğrula:
 

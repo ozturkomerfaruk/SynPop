@@ -32,7 +32,7 @@ struct LevelVictoryView: View {
             .padding(.top, 4)
 
             VStack(spacing: 8) {
-                Text("\(level.title) Tamamlandı!")
+                Text(level.isDaily ? "Günlük Çalışma Tamamlandı!" : "\(level.title) Tamamlandı!")
                     .font(.system(size: 24, weight: .black, design: .rounded))
                     .foregroundStyle(ForestColor.textPrimary)
                     .multilineTextAlignment(.center)
@@ -48,7 +48,7 @@ struct LevelVictoryView: View {
                     .padding(.vertical, 5)
                     .background(ForestColor.successSurface, in: .capsule)
                 } else {
-                    Text("Tüm bölümleri tamamladın!")
+                    Text(level.isDaily ? "Bugünkü kelimeleri başarıyla pekiştirdin!" : "Tüm bölümleri tamamladın!")
                         .font(.system(.subheadline, design: .rounded, weight: .semibold))
                         .foregroundStyle(ForestColor.textSecondary)
                 }

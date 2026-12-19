@@ -46,7 +46,16 @@ struct LevelTheme: Equatable, Hashable {
         ),
     ]
 
+    static let daily = LevelTheme(
+        primary: Color("WoodlandDailyPrimary"),
+        secondary: Color("WoodlandDailySecondary"),
+        icon: "sun.horizon.fill"
+    )
+
     static func forLevel(_ number: Int) -> LevelTheme {
+        if number == GameLevel.dailyNumber {
+            return .daily
+        }
         let index = max(0, number - 1) % palette.count
         return palette[index]
     }

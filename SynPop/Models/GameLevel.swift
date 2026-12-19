@@ -1,14 +1,20 @@
 import Foundation
 
 struct GameLevel: Identifiable, Hashable {
+    static let dailyNumber = 0
+
     let number: Int
     let groups: [SynonymGroup]
     let theme: LevelTheme
 
     var id: Int { number }
 
+    var isDaily: Bool {
+        number == Self.dailyNumber
+    }
+
     var title: String {
-        "Bölüm \(number)"
+        isDaily ? "Günlük" : "Bölüm \(number)"
     }
 
     var previewWords: [String] {

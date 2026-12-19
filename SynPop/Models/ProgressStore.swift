@@ -9,8 +9,11 @@ final class ProgressStore {
 
     private let storageKey = "SynPop.LevelProgress.v3"
     private let checkpointStorageKey = "SynPop.LevelCheckpoints.v1"
+    private let dailySignatureStorageKey = "SynPop.DailyDeckSignature.v1"
+    private let persistsToUserDefaults: Bool
 
     init() {
+        self.persistsToUserDefaults = true
         load()
     }
 
@@ -18,6 +21,7 @@ final class ProgressStore {
         previewRecords: [Int: LevelRecord],
         previewCheckpoints: [Int: LevelCheckpoint] = [:]
     ) {
+        self.persistsToUserDefaults = false
         self.records = previewRecords
         self.checkpoints = previewCheckpoints
     }
@@ -53,12 +57,31 @@ final class ProgressStore {
 
     func activeCheckpointGroupIDs(excludingLevel excludedLevel: Int) -> Set<String> {
         var result: Set<String> = []
-        for (levelNumber, checkpoint) in checkpoints where levelNumber != excludedLevel {
+        for (levelNumber, checkpoint) in checkpoints where levelNumber != excludedLevel && levelNumber != GameLevel.dailyNumber {
             for round in checkpoint.roundGroupIDs {
                 result.formUnion(round)
             }
         }
         return result
+    }
+
+    func syncDailyDeck(signature: String) {
+        guard persistsToUserDefaults else { return }
+
+        if signature.isEmpty {
+            resetLevel(GameLevel.dailyNumber)
+            UserDefaults.standard.removeObject(forKey: dailySignatureStorageKey)
+            return
+        }
+
+        let previous = UserDefaults.standard.string(forKey: dailySignatureStorageKey)
+        if let previous, previous != signature {
+            resetLevel(GameLevel.dailyNumber)
+        }
+
+        if previous != signature {
+            UserDefaults.standard.set(signature, forKey: dailySignatureStorageKey)
+        }
     }
 
     func saveCheckpoint(_ checkpoint: LevelCheckpoint) {
@@ -106,12 +129,14 @@ final class ProgressStore {
     }
 
     private func saveRecords() {
+        guard persistsToUserDefaults else { return }
         if let data = try? JSONEncoder().encode(records) {
             UserDefaults.standard.set(data, forKey: storageKey)
         }
     }
 
     private func saveCheckpoints() {
+        guard persistsToUserDefaults else { return }
         if let data = try? JSONEncoder().encode(checkpoints) {
             UserDefaults.standard.set(data, forKey: checkpointStorageKey)
         }

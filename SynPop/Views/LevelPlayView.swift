@@ -47,7 +47,8 @@ struct LevelPlayView: View {
     }
 
     private var nextLevel: GameLevel? {
-        library.level(numbered: level.number + 1)
+        guard !level.isDaily else { return nil }
+        return library.level(numbered: level.number + 1)
     }
 
     var body: some View {

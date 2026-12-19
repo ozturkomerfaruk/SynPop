@@ -139,6 +139,26 @@ struct LevelMapView: View {
                     .padding(.top, 4)
 
                     LazyVGrid(columns: columns, spacing: 12) {
+                        if let dailyLevel = library.dailyLevel {
+                            let dailyCompleted = progress.isCompleted(levelNumber: dailyLevel.number)
+
+                            LevelCardView(
+                                level: dailyLevel,
+                                isUnlocked: true,
+                                isCompleted: dailyCompleted,
+                                isCurrentFrontier: !dailyCompleted,
+                                stars: progress.stars(for: dailyLevel.number),
+                                accuracy: progress.accuracy(for: dailyLevel.number),
+                                checkpoint: progress.checkpoint(for: dailyLevel.number),
+                                onReset: {
+                                    resetLevel(dailyLevel.number)
+                                },
+                                onTap: {
+                                    onSelectLevel(dailyLevel)
+                                }
+                            )
+                        }
+
                         ForEach(library.levels) { level in
                             let unlocked = progress.isUnlocked(levelNumber: level.number)
                             let completed = progress.isCompleted(levelNumber: level.number)
@@ -187,7 +207,7 @@ struct LevelMapView: View {
         SynonymGroup(terms: [SynonymTerm(raw: "word\(index)a"), SynonymTerm(raw: "word\(index)b")])
     }
     LevelMapView(
-        library: WordLibrary(groups: sampleGroups),
+        library: WordLibrary(groups: sampleGroups, dailyGroups: Array(sampleGroups.prefix(28))),
         progress: ProgressStore(previewRecords: [1: LevelRecord(isCompleted: true, bestStars: 3, bestAccuracy: 96)]),
         isDarkMode: false,
         onToggleAppearance: {}
@@ -200,7 +220,7 @@ struct LevelMapView: View {
         SynonymGroup(terms: [SynonymTerm(raw: "word\(index)a"), SynonymTerm(raw: "word\(index)b")])
     }
     LevelMapView(
-        library: WordLibrary(groups: sampleGroups),
+        library: WordLibrary(groups: sampleGroups, dailyGroups: Array(sampleGroups.prefix(28))),
         progress: ProgressStore(previewRecords: [1: LevelRecord(isCompleted: true, bestStars: 3, bestAccuracy: 96)]),
         isDarkMode: true,
         onToggleAppearance: {}

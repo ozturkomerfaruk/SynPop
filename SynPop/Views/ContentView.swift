@@ -56,6 +56,9 @@ struct ContentView: View {
             )
             .preferredColorScheme(appearance.colorScheme)
         }
+        .task(id: library.dailyDeckSignature) {
+            progress.syncDailyDeck(signature: library.dailyDeckSignature)
+        }
         .onChange(of: navigationPath.isEmpty) { _, isEmpty in
             reshuffleTask?.cancel()
             guard isEmpty else { return }
@@ -120,7 +123,7 @@ struct ContentView: View {
         SynonymGroup(terms: [SynonymTerm(raw: "demanding"), SynonymTerm(raw: "challenging")]),
     ]
     ContentView(
-        library: WordLibrary(groups: groups),
+        library: WordLibrary(groups: groups, dailyGroups: Array(groups.prefix(2))),
         progress: ProgressStore(previewRecords: [:])
     )
     .preferredColorScheme(.light)
@@ -133,7 +136,7 @@ struct ContentView: View {
         SynonymGroup(terms: [SynonymTerm(raw: "demanding"), SynonymTerm(raw: "challenging")]),
     ]
     ContentView(
-        library: WordLibrary(groups: groups),
+        library: WordLibrary(groups: groups, dailyGroups: Array(groups.prefix(2))),
         progress: ProgressStore(previewRecords: [:])
     )
     .preferredColorScheme(.dark)

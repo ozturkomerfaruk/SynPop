@@ -61,12 +61,27 @@ struct LevelCardView: View {
                 }
                 .frame(height: 16)
 
-                Text("\(level.number)")
-                    .font(.system(size: 31, weight: .black, design: .rounded))
-                    .foregroundStyle(isUnlocked ? ForestColor.textPrimary : ForestColor.textMuted)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                ZStack {
+                    Text("0")
+                        .font(.system(size: 31, weight: .black, design: .rounded))
+                        .hidden()
+                        .accessibilityHidden(true)
+
+                    if level.isDaily {
+                        Text(level.title)
+                            .font(.system(size: 22, weight: .black, design: .rounded))
+                            .foregroundStyle(ForestColor.textPrimary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                    } else {
+                        Text("\(level.number)")
+                            .font(.system(size: 31, weight: .black, design: .rounded))
+                            .foregroundStyle(isUnlocked ? ForestColor.textPrimary : ForestColor.textMuted)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                    }
+                }
 
                 if let checkpoint, isUnlocked {
                     Text("Etap \(checkpoint.nextEtapNumber)/\(checkpoint.totalEtapCount)")
@@ -204,7 +219,21 @@ struct LevelCardView: View {
 #Preview("Gündüz") {
     ZStack {
         SynPopBackground(theme: LevelTheme.forLevel(1))
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 82), spacing: 10)], spacing: 10) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 136), spacing: 12)], spacing: 12) {
+            LevelCardView(
+                level: GameLevel(
+                    number: GameLevel.dailyNumber,
+                    groups: [SynonymGroup(terms: [SynonymTerm(raw: "debunk"), SynonymTerm(raw: "refute"), SynonymTerm(raw: "disprove")])],
+                    theme: .daily
+                ),
+                isUnlocked: true,
+                isCompleted: false,
+                isCurrentFrontier: true,
+                stars: 0,
+                accuracy: nil,
+                checkpoint: nil
+            ) {}
+
             LevelCardView(
                 level: GameLevel(
                     number: 1,
@@ -259,4 +288,41 @@ struct LevelCardView: View {
         .padding()
     }
     .preferredColorScheme(.light)
+}
+
+#Preview("Gece") {
+    ZStack {
+        SynPopBackground(theme: LevelTheme.forLevel(1))
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 136), spacing: 12)], spacing: 12) {
+            LevelCardView(
+                level: GameLevel(
+                    number: GameLevel.dailyNumber,
+                    groups: [SynonymGroup(terms: [SynonymTerm(raw: "debunk"), SynonymTerm(raw: "refute"), SynonymTerm(raw: "disprove")])],
+                    theme: .daily
+                ),
+                isUnlocked: true,
+                isCompleted: false,
+                isCurrentFrontier: true,
+                stars: 0,
+                accuracy: nil,
+                checkpoint: nil
+            ) {}
+
+            LevelCardView(
+                level: GameLevel(
+                    number: 1,
+                    groups: [SynonymGroup(terms: [SynonymTerm(raw: "indispensable"), SynonymTerm(raw: "essential")])],
+                    theme: LevelTheme.forLevel(1)
+                ),
+                isUnlocked: true,
+                isCompleted: true,
+                isCurrentFrontier: false,
+                stars: 3,
+                accuracy: 98,
+                checkpoint: nil
+            ) {}
+        }
+        .padding()
+    }
+    .preferredColorScheme(.dark)
 }

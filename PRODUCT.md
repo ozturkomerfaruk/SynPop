@@ -48,31 +48,37 @@ Uygulama doğrudan `LevelMapView` ile açılır (navigasyon çubuğu gizlidir: `
 - **Üst Bilgi (Header):**
   - Sol: Aktif sınır bölümünün (`frontierLevelNumber`) renk gradyanı ile boyalı yaprak ikonu (`leaf.fill`), `SynPop` başlığı ve `EŞ ANLAM ORMANI` alt etiketi.
   - Sağ: Gündüz/Gece tema geçiş düğmesi (`sun.max.fill` / `moon.fill`) ve toplam yıldız göstergesi (`kazanılan / maksimum`, ör. `0/3`).
-  - İkinci Satır Hapları: Tamamlanan bölüm sayacı (`X/Y Bölüm`) ve toplam kelime grubu sayacı (`68 Kelime`).
-- **Dinamik Sınır Teması (`frontierLevelNumber`):** Kilidi açık olup henüz tamamlanmamış ilk bölüm "sınır bölümü" kabul edilir. Tüm bölümler tamamlandıysa son bölüm seçilir. Haritanın arka planı ve vurgu renkleri bu bölümün `LevelTheme` temasına dinamik olarak uyum sağlar.
-- **Bölüm Izgarası (`LazyVGrid`):** `GridItem(.adaptive(minimum: 104, maximum: 136), spacing: 12)` ile telefon ve tablet genişliğine göre akışkan yerleşir (`maxWidth: 680` merkezlenmiş kapsayıcı).
+  - İkinci Satır Hapları: Tamamlanan bölüm sayacı (`X/Y Bölüm`) ve toplam kelime grubu sayacı (`96 Kelime`). Bu sayaçlar ile üst yıldız sayacı **yalnızca ana `synonyms.csv` havuzunu** esas alır; günlük deste kelimeleri çift sayılmaz.
+- **Dinamik Sınır Teması (`frontierLevelNumber`):** Kilidi açık olup henüz tamamlanmamış ilk normal bölüm "sınır bölümü" kabul edilir. Tüm bölümler tamamlandıysa son bölüm seçilir. Haritanın arka planı ve vurgu renkleri bu bölümün `LevelTheme` temasına dinamik olarak uyum sağlar.
+- **Bölüm Izgarası (`LazyVGrid`) ve Kart Sıralaması:** `GridItem(.adaptive(minimum: 104, maximum: 136), spacing: 12)` ile telefon ve tablet genişliğine göre akışkan yerleşir (`maxWidth: 680` merkezlenmiş kapsayıcı):
+  1. **1. Sıra — Günlük Çalışma Kartı (`daily_synonyms.csv`):** `library.dailyLevel` doluysa listenin doğrudan ilk sırasında yer alır (`GameLevel.dailyNumber = 0`, `LevelTheme.daily`, `sun.horizon.fill`). Her zaman kilidi açıktır; ortada bölüm numarası yerine `"Günlük"` başlığını gösterir (gizli `31pt` referans metni ile normal kartlarla birebir aynı yüksekliği korur). Kendi kelime sayısı, checkpoint (`DEVAM` / `Etap X/Y`), tamamlanma doğruluk/yıldızları ve uzun basarak sıfırlama (`Resetle`) desteğine sahiptir.
+  2. **2. Sıradan İtibaren — Normal Bölümler (`synonyms.csv`):** `Bölüm 1`, `Bölüm 2`, … sıralı olarak listelenir.
 - **Bölüm Kartı (`LevelCardView`) 4 Görsel Durumu:**
   1. **Kilitli (`!isUnlocked`):** Soluk zemin (`ForestColor.surfaceMuted`), kilit ikonu (`lock.fill`), kelime sayısı. Dokunulduğunda açılmaz; `ShakeModifier` ile yatay sarsılma animasyonu tetikler.
   2. **Kayıtlı Checkpoint (`checkpoint != nil && isUnlocked`):** Yükseltilmiş yüzey, kehribar çerçeve (`ForestColor.warning`), `bookmark.fill` + `DEVAM` etiketi ve `Etap X/Y` bilgisi.
   3. **Tamamlanmış (`isCompleted`):** Yeşil onay ikonu (`checkmark.circle.fill`), en iyi doğruluk (`%XX`) ve kazanılan 1–3 altın yıldız (`ForestColor.gold`).
-  4. **Sıradaki Açık Bölüm (`isCurrentFrontier`):** Bölüm temasına uygun vurgu çerçevesi ve gölge, temaya özel doğa ikonu + `OYNA` etiketi ve kelime sayısı.
-- **Bölüm Sıfırlama (Context Menu):** Kilidi açık herhangi bir karta uzun basıldığında destructive **`Resetle`** menüsü açılır. Tıklandığında `progress.resetLevel(levelNumber)` çağrılır (hem `LevelRecord` hem `LevelCheckpoint` silinir), `library.reshuffleLevels()` çalışır ve `.sensoryFeedback(.warning)` tetiklenir.
-  - *Önemli ürün davranışı:* `isUnlocked(levelNumber: N)` fonksiyonu `records[N - 1]?.isCompleted == true` koşuluna baktığı için, tamamlanmış önceki bir bölümü sıfırlamak sonraki bölümün kilidini tekrar kapatır (kayıt silinmez, yalnızca `N-1` tekrar bitene kadar erişilemez olur).
+  4. **Sıradaki Açık Bölüm / Aktif Günlük (`isCurrentFrontier`):** Bölüm temasına uygun vurgu çerçevesi ve gölge, temaya özel doğa/gündoğumu ikonu + `OYNA` etiketi ve kelime sayısı.
+- **Bölüm Sıfırlama (Context Menu):** Kilidi açık herhangi bir karta (Günlük kartı dahil) uzun basıldığında destructive **`Resetle`** menüsü açılır. Tıklandığında `progress.resetLevel(levelNumber)` çağrılır (hem `LevelRecord` hem `LevelCheckpoint` silinir), `library.reshuffleLevels()` çalışır ve `.sensoryFeedback(.warning)` tetiklenir. Günlük kartı sıfırlamak normal bölümlerin kilitlerini veya istatistiklerini etkilemez.
+  - *Önemli ürün davranışı:* `isUnlocked(levelNumber: N)` fonksiyonu `N <= 1` için her zaman `true` (`0` = Günlük ve `1` = Bölüm 1), `N > 1` için `records[N - 1]?.isCompleted == true` koşuluna bakar. Bu nedenle tamamlanmış önceki bir normal bölümü sıfırlamak sonraki normal bölümün kilidini tekrar kapatır (kayıt silinmez, yalnızca `N-1` tekrar bitene kadar erişilemez olur).
 
 ### 2.2 Bölüm Başlatma, Devam Etme ve Yeniden Oynama (`ContentView`)
-- **Yeni Başlangıç:** Kilidi açık ve checkpoint'i olmayan bir bölüm seçildiğinde, diğer bölümlerin aktif checkpoint'lerinde kilitli bulunan kelimeler toplanır (`progress.activeCheckpointGroupIDs(excludingLevel:)`). `library.randomizedLevel(for:excluding:)` bu kelimeleri dışarıda bırakmaya öncelik vererek taze, karıştırılmış bir `GameLevel` üretir (havuz yetmezse kalanlarla tamamlar).
-- **Checkpoint'ten Devam:** Kayıtlı bir `LevelCheckpoint` varsa `library.level(from:)` ile kayıtlı `roundGroupIDs` çözümlenir. Eğer CSV güncellenmesi gibi bir sebeple kayıtlı kelimeler çözümlenemezse bozuk checkpoint otomatik silinir (`clearCheckpoint`) ve taze bölüm açılır.
-- **Tekrar Oyna (`replayLevel`):** Bölümün varsa eski checkpoint'i temizlenir, taze karıştırılmış bir `ActiveLevelSession` ile oyun yeniden başlatılır.
-- **Haritaya Dönüş:** `navigationPath.isEmpty` olduğunda 380ms gecikme sonrasında `library.reshuffleLevels()` tetiklenir (navigasyon geçiş animasyonu tamamlandıktan sonra arka planda yeni karıştırma).
+- **Günlük Deste Senkronizasyonu:** `ContentView`, `.task(id: library.dailyDeckSignature)` ile `progress.syncDailyDeck(signature:)` çağrısı yapar. `daily_synonyms.csv` içeriği değiştiğinde yalnızca Günlük kartının (`levelNumber == 0`) eski rekoru ve checkpoint'i otomatik sıfırlanır; normal bölümlerin ilerlemesi korunur.
+- **Yeni Başlangıç:**
+  - Normal bir bölüm seçildiğinde, diğer normal bölümlerin aktif checkpoint'lerinde kilitli bulunan kelimeler toplanır (`progress.activeCheckpointGroupIDs(excludingLevel:)` — Günlük checkpoint'i hariç tutulur). `library.randomizedLevel(for:excluding:)` bu kelimeleri dışarıda bırakmaya öncelik vererek taze, karıştırılmış bir `GameLevel` üretir (havuz yetmezse kalanlarla tamamlar).
+  - **Günlük** kartı seçildiğinde (`levelNumber == 0`), `library.randomizedLevel(for: 0)` normal checkpoint dışlamalarını uygulamadan `daily_synonyms.csv` içindeki tüm grupları karıştırarak taze bir `GameLevel` üretir.
+- **Checkpoint'ten Devam:** Kayıtlı bir `LevelCheckpoint` varsa `library.level(from:)` ile kayıtlı `roundGroupIDs` çözümlenir. Günlük checkpoint'lerde tüm kayıtlı grupların mevcut `dailyGroupIDs` kümesiyle birebir örtüşmesi doğrulanır. Eğer CSV güncellenmesi gibi bir sebeple kayıtlı kelimeler çözümlenemezse bozuk/eski checkpoint otomatik silinir (`clearCheckpoint`) ve taze bölüm açılır.
+- **Tekrar Oyna (`replayLevel`):** Bölümün (veya Günlük destenin) varsa eski checkpoint'i temizlenir, taze karıştırılmış bir `ActiveLevelSession` ile oyun yeniden başlatılır.
+- **Haritaya Dönüş:** `navigationPath.isEmpty` olduğunda 380ms gecikme sonrasında `library.reshuffleLevels()` tetiklenir (hem normal bölümler hem Günlük deste navigasyon geçiş animasyonu tamamlandıktan sonra arka planda yeniden karıştırılır).
 
 ### 2.3 Oyun İçi Deneyim ve 4 Fazlı Etap Döngüsü (`LevelPlayView` & `LevelSessionModel`)
 
 #### Bölüm → Etap Bölünmesi
-- Her bölüm en fazla `WordLibrary.maxGroupsPerLevel = 100` kelime grubu içerir.
-- Bir bölüm kendi içinde `LevelSessionModel.maxGroupsPerEtap = 25` üst sınırıyla **eşit büyüklüklü etaplara** bölünür:
+- Her normal bölüm en fazla `WordLibrary.maxGroupsPerLevel = 100` kelime grubu içerir; Günlük deste ise `daily_synonyms.csv` içindeki tüm grupları tek destede toplar.
+- Bir bölüm veya günlük deste kendi içinde `LevelSessionModel.maxGroupsPerEtap = 25` üst sınırıyla **eşit büyüklüklü etaplara** bölünür:
   - `roundCount = max(1, ceil(groups.count / 25.0))`
   - `splitEvenly` fonksiyonu kalanı ilk etaplara `+1` dağıtarak dengeli gruplar oluşturur.
-  - **Mevcut 68 gruplu CSV için:** `ceil(68 / 25) = 3` etap → **Etap 1: 23 grup**, **Etap 2: 23 grup**, **Etap 3: 22 grup**.
+  - **Mevcut 96 gruplu ana CSV (`synonyms.csv`) için:** `ceil(96 / 25) = 4` etap → **Etap 1–4: 24, 24, 24, 24 grup**.
+  - **Mevcut günlük CSV (`daily_synonyms.csv`) için:** Dosya şu an boştur (`0` grup); `library.dailyLevel == nil` olduğundan günlük etap oluşturulmaz (yeni kelimeler eklendiğinde `ceil(G / 25)` kuralıyla otomatik bölünür).
 
 #### Üst HUD (Heads-Up Display)
 - **Üst Satır:** Kapat (`xmark`), animasyonlu bölüm ilerleme çubuğu (`scaleEffect` ile `progressFraction`, minimum görünür genişlik `0.03`), seri sayacı (`flame.fill` + `streak`; seri ≥ 3 olduğunda kehribar vurgu yüzeyine geçer) ve Kelime Asistanı düğmesi (`AssistantButton`).
@@ -133,7 +139,7 @@ Uygulama doğrudan `LevelMapView` ile açılır (navigasyon çubuğu gizlidir: `
 - **Son Etap Bitişi (`finishLevel`):**
   - `isLevelComplete = true`, `popBurstTrigger += 1` (`PopBurstView` parçacık kutlaması).
   - `LevelPlayView.onChange(of: session.isLevelComplete)` tetiklenir ve `progress.recordCompletion(levelNumber:stars:accuracy:)` çağrılır (en iyi yıldız/doğruluk saklanır, bölümün checkpoint'i silinir).
-  - `LevelVictoryView` açılır: 160ms aralıklarla 3 yıldız animasyonu (ortadaki yıldız `48pt` ve `-8pt` yükseltilmiş, yanlar `38pt`), `"Bölüm X Tamamlandı!"`, sonraki bölüm açıldı rozeti (veya `"Tüm bölümleri tamamladın!"`), 3 istatistik hapı (`DOĞRULUK`, `MAX SERİ`, `HATA`) ve aksiyon düğmeleri (`Bölüm X+1` / `Bölümlere Dön`, `Tekrar`, `Bölümler`).
+  - `LevelVictoryView` açılır: 160ms aralıklarla 3 yıldız animasyonu (ortadaki yıldız `48pt` ve `-8pt` yükseltilmiş, yanlar `38pt`), normal bölümlerde `"Bölüm X Tamamlandı!"` + sonraki bölüm açıldı rozeti (veya `"Tüm bölümleri tamamladın!"`), Günlük destede ise `"Günlük Çalışma Tamamlandı!"` + `"Bugünkü kelimeleri başarıyla pekiştirdin!"` (sonraki bölüm açma rozeti yok), 3 istatistik hapı (`DOĞRULUK`, `MAX SERİ`, `HATA`) ve aksiyon düğmeleri (`Bölüm X+1` / `Bölümlere Dön`, `Tekrar`, `Bölümler`).
 
 ### 2.4 Puanlama, İlerleme ve Yıldız Formülleri
 
@@ -179,28 +185,42 @@ Uygulama doğrudan `LevelMapView` ile açılır (navigasyon çubuğu gizlidir: `
 
 ## 3. Veri Seti ve Kelime İşleme Sistemi
 
-### 3.1 Kaynak Dosya ve Format (`SynPop/synonyms.csv`)
-- Bundle içine gömülü UTF-8 CSV dosyasıdır (`Bundle.main.url(forResource: "synonyms", withExtension: "csv")`).
+### 3.1 Kaynak Dosyalar ve Format (`SynPop/synonyms.csv` & `SynPop/daily_synonyms.csv`)
+- Bundle içine gömülü iki UTF-8 CSV dosyası kullanılır:
+  - **`SynPop/synonyms.csv` (`WordLibrary.mainCSVName`):** Uygulamanın ana kelime arşivi; normal bölümler (`Bölüm 1..N`), üst sayaçlar ve çeldirici havuzu (`globalTermPool`) buradan üretilir.
+  - **`SynPop/daily_synonyms.csv` (`WordLibrary.dailyCSVName`):** Kullanıcının gün içinde çalıştığı kelimelere odaklanan özel Günlük deste (`library.dailyLevel`, ana sayfada 1. sıra). Aynı gruplar ana `synonyms.csv` içine de eklenir.
 - **Ayrıştırıcı (`WordLibrary.parseCSV`) Özellikleri:**
   - Satır bazlı ayırıcı tespiti: Satır `;` içeriyor ve `,` içermiyorsa `;`, aksi halde `,` kullanılır.
   - İlk satır bilinen başlık kelimelerinden (`word`, `worda`, `word_a`, `a`, `synonym`, `wordb`, `word_b`, `b`, `kelime`, `es anlamli`) oluşuyorsa otomatik atlanır.
   - Her satırda en az 2 benzersiz geçerli terim olması şarttır (`terms.count >= 2`).
   - Grup kimliği (`SynonymGroup.id`): Terimlerin `normalizedFull` (küçük harf, kırpılmış ham metin) değerlerinin alfabetik sıralanıp `|` ile birleştirilmesiyle üretilir (deterministik ve veri sırasından bağımsız).
+  - `WordLibrary.configure(with:dailyRawGroups:)`: `groups` yalnızca ana CSV'den oluşur; `groupsByID` ve `relatedWords` ise hem ana hem günlük grupları kapsar.
 - **Bağlam İpucu Ayrıştırma (`SynonymTerm.init(raw:)`):**
   - Satır sonu `)` ile bitiyor ve başlangıçtan sonra bir `(` içeriyorsa, son `(` öncesi `word`, parantez içi `hint` olarak ayrılır. Her iki parça da boş olmamalıdır; aksi halde tüm metin `word`, `hint = nil` olur.
 
 ### 3.2 Mevcut Veri Seti Analizi
+
+#### Ana Veri Seti (`SynPop/synonyms.csv`)
 | Özellik | Değer |
 |---|---|
-| Toplam Eş Anlamlı Grubu | **68** |
-| Toplam Terim Sayısı | **138** |
-| İkili Grup (2 terim) | **67** |
-| Çoklu Grup (>2 terim) | **1** (`cope with, deal with, handle, manage` — 4 terim) |
-| Çok Kelimeli İfade Sayısı | **28** (ör. `be composed of`, `take advantage of`, `long-term viability`, `give and take`, `hard to grasp`, `blow away`) |
-| Parantezli Bağlam İpuçlu Terim | **8** (`employ (a method)`, `employ (staff)`, `passage (text)`, `find (a place)`, `exploitation (resources)`, `contract (disease)`, `catch (disease)`, `content (feeling)`) |
-| Birden Fazla Grupta Geçen Kök Kelime | **1** (`employ` — satır 4 ve satır 5) |
-| Mevcut Bölüm / Etap Dağılımı | **1 Bölüm** (`Bölüm 1`, 68 grup) → **3 Etap** (23, 23, 22 grup) |
-| Bölüm 1 Toplam Temel Adım (`totalSteps`) | **139** (68 Eşleştirme çifti + 71 Sınav sorusu: 67×1 + 1×4) |
+| Toplam Eş Anlamlı Grubu | **96** |
+| Toplam Terim Sayısı | **195** |
+| İkili Grup (2 terim) | **94** |
+| Çoklu Grup (>2 terim) | **2** (`cope with, deal with, handle, manage` — 4 terim; `debunk, refute, disprove` — 3 terim) |
+| Çok Kelimeli İfade Sayısı | **39** (ör. `in the course of`, `by means of`, `keep up with`, `keep pace with`, `put up with`, `make up for`, `compensate for`, `scare away`, `frighten off`, `flax fabric`, `after all`, `be composed of`, `take advantage of`, `long-term viability`) |
+| Parantezli Bağlam İpuçlu Terim | **15** (`employ (a method)`, `employ (staff)`, `passage (text)`, `eruption (volcano)`, `find (a place)`, `exploitation (resources)`, `contract (disease)`, `catch (disease)`, `content (feeling)`, `through (a method)`, `identify (illness)`, `admission (guilt)`, `pose (a risk)`, `present (a risk)`, `eruption (crisis)`) |
+| Birden Fazla Grupta Geçen Kök Kelime | **2** (`employ` — satır 4 ve 5; `eruption` — satır 16 ve 93) |
+| Mevcut Bölüm / Etap Dağılımı | **1 Bölüm** (`Bölüm 1`, 96 grup) → **4 Etap** (24, 24, 24, 24 grup) |
+| Bölüm 1 Toplam Temel Adım (`totalSteps`) | **197** (96 Eşleştirme çifti + 101 Sınav sorusu: 94×1 + 1×4 + 1×3) |
+
+#### Günlük Veri Seti (`SynPop/daily_synonyms.csv`)
+| Özellik | Değer |
+|---|---|
+| Toplam Eş Anlamlı Grubu | **0** *(boş — yeni günün kelimeleri eklenmeye hazır)* |
+| Toplam Terim Sayısı | **0** |
+| İkili / Çoklu Grup | **0** / **0** |
+| Etap Dağılımı | **Yok** (`library.dailyLevel == nil`; dosya boşken Günlük kartı haritada gizlenir ve `syncDailyDeck` eski günlük ilerlemeyi sıfırlar) |
+| Günlük Toplam Temel Adım (`totalSteps`) | **0** |
 
 ### 3.3 Ölçeklenme Kuralı
 `synonyms.csv` dosyasına yeni satırlar eklendiğinde kod değişikliği gerekmeden:
@@ -250,9 +270,10 @@ Uygulama doğrudan `LevelMapView` ile açılır (navigasyon çubuğu gizlidir: `
 | `quizAccent` | `ForestQuizAccent` | `#2E6F67` | `#5AA197` | Sınav modu rozet gradyan başı |
 | `quizAccentSecondary` | `ForestQuizAccentSecondary` | `#458A80` | `#43857C` | Sınav modu rozet gradyan sonu |
 
-#### Bölüm Temaları (`LevelTheme.palette` — 6 Orman Teması)
-| Sıra (`(level - 1) % 6`) | Tema Adı | Primary (Light / Dark) | Secondary (Light / Dark) | SF Symbol |
+#### Bölüm Temaları (`LevelTheme.palette` — 6 Orman Teması + Günlük Tema)
+| Sıra / Tür | Tema Adı | Primary (Light / Dark) | Secondary (Light / Dark) | SF Symbol |
 |---|---|---|---|---|
+| Günlük (`level == 0`, `LevelTheme.daily`) | Woodland Daily | `#A86418` / `#D69842` | `#C47F2A` / `#A86E24` | `sun.horizon.fill` |
 | 0 (Bölüm 1, 7, …) | Woodland Pine | `#2F6F4E` / `#5FA67B` | `#4A8B63` / `#468660` | `leaf.fill` |
 | 1 (Bölüm 2, 8, …) | Woodland Fern | `#3A7A4C` / `#6CB07D` | `#599667` / `#4D8E5E` | `tree.fill` |
 | 2 (Bölüm 3, 9, …) | Woodland Eucalyptus | `#2B6F68` / `#5CA59D` | `#478D85` / `#438780` | `wind` |
@@ -386,12 +407,13 @@ stateDiagram-v2
 | AI token limiti (Normal / Warm) | `160` / `110` | `WordAssistantModel.swift` | `temperature: 0.4`, `.serious` termal durumda kısılır |
 
 ### 5.5 Kalıcılık (Persistence) Şeması
-Tüm kalıcı veriler `UserDefaults.standard` üzerinde saklanır:
+Tüm kalıcı veriler `UserDefaults.standard` üzerinde saklanır (`ProgressStore(previewRecords:previewCheckpoints:)` önizleme başlatıcısı `persistsToUserDefaults = false` ile `UserDefaults`'a yazmaz):
 
 | Anahtar | Veri Tipi / Kodlama | İçerik |
 |---|---|---|
-| `"SynPop.LevelProgress.v3"` | JSON (`[Int: LevelRecord]`) | `isCompleted: Bool`, `bestStars: Int (1...3)`, `bestAccuracy: Int (0...100)` |
-| `"SynPop.LevelCheckpoints.v1"` | JSON (`[Int: LevelCheckpoint]`) | `levelNumber`, `roundGroupIDs: [[String]]`, `completedEtapCount`, `levelMistakeGroupIDs: [String]` *(geriye dönük uyumluluk için daima `[]`)*, `completedSteps`, `mistakes`, `maxStreak`, `streak` |
+| `"SynPop.LevelProgress.v3"` | JSON (`[Int: LevelRecord]`) | `isCompleted: Bool`, `bestStars: Int (1...3)`, `bestAccuracy: Int (0...100)` (`0` anahtarı Günlük deste içindir, `1...N` normal bölümlerdir) |
+| `"SynPop.LevelCheckpoints.v1"` | JSON (`[Int: LevelCheckpoint]`) | `levelNumber` (`0` = Günlük, `1...N` = normal), `roundGroupIDs: [[String]]`, `completedEtapCount`, `levelMistakeGroupIDs: [String]` *(geriye dönük uyumluluk için daima `[]`)*, `completedSteps`, `mistakes`, `maxStreak`, `streak` |
+| `"SynPop.DailyDeckSignature.v1"` | Düz `String` | `daily_synonyms.csv` içindeki sıralı kanonik grup kimliklerinin imzası; dosya güncellendiğinde yalnızca Günlük (`0`) kaydını/checkpoint'ini sıfırlar |
 | `"SynPop.AppAppearance"` | Düz `String` (`@AppStorage`) | `"system"` \| `"light"` \| `"dark"` |
 
 ### 5.6 Eşzamanlılık (Concurrency) ve Actor İzolasyonu
@@ -408,7 +430,9 @@ Proje düzeyinde `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` aktiftir.
 
 ### 6.1 Çakışma Grafı ve Çeldirici Güvenliği (`WordLibrary` & `LevelSessionModel`)
 - `WordLibrary.configure(with:)` her gruptaki tüm terimlerin `normalizedWord` (parantezli ipucu çıkarılmış temel kelime) değerleri arasında çift yönlü komşuluk kümesi kurar: `relatedWords: [String: Set<String>]`.
-- **Örnek:** `employ (a method), use` ve `employ (staff), hire` grupları aynı `employ` kökünü paylaştığı için `relatedWords["employ"] = {"employ", "use", "hire"}` olur.
+- **Örnekler:**
+  - `employ (a method), use` ve `employ (staff), hire` grupları aynı `employ` kökünü paylaştığı için `relatedWords["employ"] = {"employ", "use", "hire"}` olur.
+  - `eruption (volcano), explosion` ve `outbreak, eruption (crisis)` grupları aynı `eruption` kökünü paylaştığı için `relatedWords["eruption"] = {"eruption", "explosion", "outbreak"}` olur.
 - **Eşleştirmede kullanım:** `groupsConflict(lhs, rhs)` iki grubun herhangi iki teriminin `areRelated` olup olmadığını kontrol eder. `popNextConflictFreePair()` yeni çift eklerken tahtadaki mevcut gruplarla çakışmayan ilk çifti seçer (tüm kalanlar çakışıyorsa son çare `removeFirst()`).
 - **Sınavda kullanım (`makeQuizQuestion`):**
   1. Önce `levelTermPool`, yetmezse `globalTermPool` üzerinden rastgele sondaj yapılır (`min(pool.count * 2, 48)` deneme).
@@ -453,31 +477,31 @@ Eşleştirme tahtası, karoların asla üst üste binmemesini ve her eşleşmede
 
 ## 7. Kod Tabanı Envanteri (Dosya Bazlı Referans)
 
-Toplam **52 Swift dosyası**, **5.619 satır kod** (+ `synonyms.csv` ve `Assets.xcassets`).
+Toplam **52 Swift dosyası**, **5.808 satır kod** (+ `synonyms.csv`, `daily_synonyms.csv` ve `Assets.xcassets`).
 
 ### 7.1 Giriş Noktası (1 dosya, 13 satır)
 | Dosya | Satır | Sorumluluk |
 |---|---|---|
 | `SynPop/SynPopApp.swift` | 13 | `@main` uygulama girişi; `WordLibrary` ve `ProgressStore` kök `@State` örneklerini oluşturup `ContentView`'a enjekte eder. |
 
-### 7.2 Modeller ve İş Mantığı — `SynPop/Models/` (26 dosya, 2.260 satır)
+### 7.2 Modeller ve İş Mantığı — `SynPop/Models/` (26 dosya, 2.359 satır)
 | Dosya | Satır | Tür / Rol | Kritik Semboller |
 |---|---|---|---|
 | `LevelSessionModel.swift` | 807 | `@Observable` oyun motoru | 4 fazlı FSM, eşleştirme akışı, quiz üretimi, stage-local tekrar, checkpoint tetikleme, doğruluk/yıldız/seri |
 | `WordAssistantModel.swift` | 551 | `@Observable` AI denetleyicisi | `FoundationModels` streaming, termal kontrol, 80ms throttle, KV-cache sıfırlama, hata kurtarma, 100 terim önbelleği |
-| `WordLibrary.swift` | 210 | `@Observable` kelime deposu | CSV ayrıştırıcı, `relatedWords` grafı, `groupsConflict`, bölüm bölme, checkpoint çözümleme, hariç tutmalı rastgeleleştirme |
-| `ProgressStore.swift` | 131 | `@Observable` kalıcılık deposu | `UserDefaults` JSON I/O (`records`, `checkpoints`), kilit kontrolü, en iyi skor güncelleme, bölüm sıfırlama |
+| `WordLibrary.swift` | 269 | `@Observable` kelime deposu | Çift CSV yükleme (`synonyms.csv` + `daily_synonyms.csv`), `relatedWords` grafı, `groupsConflict`, bölüm/günlük bölme, checkpoint doğrulama, günlük imza (`dailyDeckSignature`) |
+| `ProgressStore.swift` | 156 | `@Observable` kalıcılık deposu | `UserDefaults` JSON I/O (`records`, `checkpoints`), günlük deste imza senkronizasyonu (`syncDailyDeck`), kilit kontrolü, en iyi skor güncelleme, bölüm sıfırlama |
 | `WordSpeaker.swift` | 115 | `@Observable` TTS yöneticisi | Lazy `AVSpeechSynthesizer`, `en-US`/`en-GB` ses seçimi, `AVAudioSession` `.duckOthers`, `nonisolated` delegate köprüsü |
-| `LevelTheme.swift` | 53 | Tema değer tipi | 6 `Woodland*` renk çifti, gradyan, SF Symbol, `forLevel(_:)` |
+| `LevelTheme.swift` | 62 | Tema değer tipi | 6 `Woodland*` renk çifti + `LevelTheme.daily` (`WoodlandDaily*`), gradyan, SF Symbol, `forLevel(_:)` |
 | `AssistantAvailability.swift` | 51 | AI durum enum'u | `.ready`, `.deviceNotEligible`, `.appleIntelligenceNotEnabled`, `.modelNotReady` + Türkçe metin/ikon |
 | `SynonymTerm.swift` | 40 | Terim değer tipi (`Codable`) | Parantezli `(hint)` ayrıştırması, `normalizedWord`, `normalizedFull` |
 | `ForestColor.swift` | 33 | Renk token sabiti | 24 Asset Catalog `Color` statik referansı |
 | `AssistantMessage.swift` | 29 | Mesaj modeli (`Sendable`) | `role`, `text`, `isStreaming`, `isError`, `fallbackQuery`, `timestamp` |
 | `LevelEtap.swift` | 26 | Etap değer tipi | `number`, `groups`, `matchData`, `quizQuestionCount`, `baseStepCount` |
 | `GameMode.swift` | 25 | Mod rozet enum'u | `.match` ("Eşleştir"), `.quiz` ("Seç"), `.review` ("Tekrar") |
+| `GameLevel.swift` | 23 | Bölüm değer tipi | `dailyNumber = 0`, `isDaily`, `number`, `groups`, `theme`, `title` ("Günlük" / "Bölüm N"), `previewWords` |
 | `EtapPhase.swift` | 21 | Faz enum'u | `.match`, `.matchMistakeReview`, `.quiz`, `.quizMistakeReview`, `.mode`, `.isMatchStage` |
 | `LevelCheckpoint.swift` | 20 | Kayıt modeli (`Codable`) | `roundGroupIDs`, `completedEtapCount`, `completedSteps`, `mistakes`, `maxStreak`, `streak`, `nextEtapNumber` |
-| `GameLevel.swift` | 17 | Bölüm değer tipi | `number`, `groups`, `theme`, `title` ("Bölüm N"), `previewWords` |
 | `QuizQuestion.swift` | 17 | Soru modeli | `groupID`, `prompt`, `correctAnswer`, `options` |
 | `SynonymGroup.swift` | 16 | Eş anlamlı grubu | `terms`, deterministik kanonik `id`, `isMultiSynonym` |
 | `AppAppearance.swift` | 15 | Tema modu enum'u | `.system`, `.light`, `.dark` → `ColorScheme?` |
@@ -490,19 +514,19 @@ Toplam **52 Swift dosyası**, **5.619 satır kod** (+ `synonyms.csv` ve `Assets.
 | `MatchStageData.swift` | 6 | Tahta veri sarmalayıcısı | Benzersiz `id: UUID`, `pairs: [MatchPair]` |
 | `AssistantRole.swift` | 6 | Mesaj rolü (`Sendable`) | `.user`, `.assistant` |
 
-### 7.3 Ekranlar — `SynPop/Views/` (15 dosya, 2.527 satır)
+### 7.3 Ekranlar — `SynPop/Views/` (15 dosya, 2.617 satır)
 | Dosya | Satır | Sorumluluk |
 |---|---|---|
-| `LevelPlayView.swift` | 382 | Ana oyun ekranı: HUD, faz geçişleri, callout balonu, `PopBurstView`, asistan bağlam toplama, `WordSpeaker` yaşam döngüsü, bölüm tamamlama kaydı |
+| `LevelPlayView.swift` | 383 | Ana oyun ekranı: HUD, faz geçişleri, callout balonu, `PopBurstView`, asistan bağlam toplama, `WordSpeaker` yaşam döngüsü, günlük/normal bölüm tamamlama kaydı |
+| `LevelCardView.swift` | 328 | Harita kartı (Günlük + Normal): 4 görsel durum, eşit yükseklikli `"Günlük"` / numara gösterimi, kilitli sarsılma, `Resetle` context menu, VoiceOver etiketi |
 | `WordAssistantView.swift` | 292 | Asistan modal sheet'i: başlık, uyarı bandı, kelime çipleri, `LazyVStack` sohbet, throttled auto-scroll, composer, `.translationPresentation`, `scenePhase` kaynak salımı |
-| `LevelCardView.swift` | 262 | Bölüm haritası kartı: 4 görsel durum, kilitli sarsılma, `Resetle` context menu, VoiceOver etiketi |
+| `LevelMapView.swift` | 229 | Ana harita ekranı: marka başlığı, tema geçişi, normal havuz yıldız/bölüm/kelime sayaçları, 1. sırada Günlük kartı + ardından normal bölümler (`LazyVGrid`), bölüm sıfırlama |
 | `MatchBoardView.swift` | 225 | Dağınık eşleştirme arenası: hafif gizli ölçüm katmanı, `ScatteredPlacementEngine` entegrasyonu, `boardSize` histerezisi, `pruneStaleMeasurements()` |
-| `LevelMapView.swift` | 209 | Ana harita ekranı: marka başlığı, tema geçişi, yıldız/bölüm/kelime sayaçları, adaptif `LazyVGrid`, bölüm sıfırlama |
-| `LevelVictoryView.swift` | 188 | Bölüm tamamlama kartı: 3 aşamalı yıldız animasyonu, kilit açma bildirimi, 3 istatistik hapı, sonraki/tekrar/harita aksiyonları |
+| `LevelVictoryView.swift` | 188 | Bölüm ve Günlük tamamlama kartı: 3 aşamalı yıldız animasyonu, kilit açma veya günlük tamamlama bildirimi, 3 istatistik hapı, sonraki/tekrar/harita aksiyonları |
 | `MatchTileButton.swift` | 175 | 3D dokunsal kelime karosu: taban dudağı, üst parlama, normal/seçili/yanlış durumları, `ShakeModifier` |
 | `AssistantMessageBubble.swift` | 143 | Kullanıcı/asistan sohbet balonu: `@State` önbellekli inline Markdown (`AttributedString`), `"Düşünüyor..."` durumu, çevrimdışı çeviri butonu |
+| `ContentView.swift` | 143 | Kök navigasyon, görünüm modu (`@AppStorage`), `WordAssistantModel` sahipliği, günlük deste imza senkronizasyonu, checkpoint/rastgeleleştirme orkestrasyonu, 380ms reshuffle |
 | `QuizStageView.swift` | 143 | Çoktan seçmeli soru kartı + seslendirme butonu + A–D `QuizOptionButton` listesi |
-| `ContentView.swift` | 140 | Kök navigasyon, görünüm modu (`@AppStorage`), `WordAssistantModel` sahipliği, checkpoint/rastgeleleştirme orkestrasyonu, 380ms reshuffle |
 | `QuizOptionButton.swift` | 126 | A–D şık butonu: harf rozeti, doğru/yanlış renk ve ikonlar, `ShakeModifier`, pasiflik kilidi |
 | `MistakeReviewBannerView.swift` | 72 | Yanlış tekrarı üst şeridi: kalan kelime sayacı veya `requiredCleanHits > 1` için nokta ilerleme göstergesi |
 | `AssistantComposerBar.swift` | 62 | Alt metin giriş alanı + gönder / durdur yuvarlak aksiyon düğmesi |
@@ -561,9 +585,9 @@ Toplam **52 Swift dosyası**, **5.619 satır kod** (+ `synonyms.csv` ve `Assets.
 
 ### 8.2 Algoritmik Karmaşıklık Tablosu
 
-| İşlem | Zaman Karmaşıklığı | Bellek Karmaşıklığı | Mevcut Pratik Maliyet (68 grup / 14 karo) |
+| İşlem | Zaman Karmaşıklığı | Bellek Karmaşıklığı | Mevcut Pratik Maliyet (96 grup / 14 karo) |
 |---|---|---|---|
-| CSV yükleme + `relatedWords` (`WordLibrary.configure`) | `O(G · T²)` | `O(G · T²)` | `< 1 ms` (`G=68`, `T≈2.03`) |
+| CSV yükleme + `relatedWords` (`WordLibrary.configure`) | `O(G · T²)` | `O(G · T²)` | `< 1 ms` (`G=96`, günlük `0`, `T≈2.03`) |
 | `groupsConflict` | `O(T₁ · T₂)` | `O(1)` | Sabit (~4 hash lookup) |
 | `popNextConflictFreePair` | `O(R · A · T²)` | `O(A)` | `R ≤ 25`, `A ≤ 7` → mikrosaniye düzeyi |
 | Quiz çeldirici üretimi (`makeQuizQuestion`) | Beklenen `O(1)` (≤48 sonda), en kötü `O(N)` | `O(1)` (en kötü `O(N)`) | `< 0.1 ms` |
@@ -576,7 +600,7 @@ Toplam **52 Swift dosyası**, **5.619 satır kod** (+ `synonyms.csv` ve `Assets.
 
 ### 8.3 Ölçeklenme Darboğazları ve Performans İzleme Noktaları
 1. **`ScatteredPlacementEngine` Ana İş Parçacığı Çalışması:** `MatchBoardView.recomputePlacementsIfReady()` yerleşim motorunu doğrudan `@MainActor` üzerinde senkron çağırır. Normal şartlarda `< 1 ms` sürse de, çok dar alanlarda (ör. küçük ekran, büyük Dynamic Type veya iPad bölünmüş ekran / yatay mod) 4 boşluk × 2 deneme boyunca `denseScanValid`'e düşülürse 120Hz ProMotion (`8.3 ms`) kare bütçesi aşılabilir. `ScatteredPlacementEngine` halihazırda `nonisolated` olduğu için gerekirse kolayca arka plan görevine taşınabilir.
-2. **Büyük Veri Setlerinde Soğuk Başlatma (`WordLibrary.init`):** 68 grupta anlık olan senkron CSV okuma/graf kurulumu, veri seti 5.000+ satıra çıkarsa `SynPopApp` ilk açılışında hissedilebilir gecikme yaratabilir.
+2. **Büyük Veri Setlerinde Soğuk Başlatma (`WordLibrary.init`):** 96 grupta anlık olan senkron CSV okuma/graf kurulumu, veri seti 5.000+ satıra çıkarsa `SynPopApp` ilk açılışında hissedilebilir gecikme yaratabilir.
 3. **14 Eşzamanlı Dinamik Karo Gölgesi (`MatchTileButton`):** Aktif 14 karonun her biri kendi `.shadow()` ve `strokeBorder` katmanlarıyla eşzamanlı `.position` + `.rotationEffect` animasyonuna girer. Profiling sırasında GPU kompozisyon maliyeti yükselirse gölge yarıçapı veya rasterizasyon optimize edilebilir.
 4. **`WordFlowLayout` Çift Ölçüm:** `sizeThatFits` ve `placeSubviews` içinde `subview.sizeThatFits(.unspecified)` her geçişte tekrarlanır (`cache: inout ()` kullanılmaz). 5–14 çipte önemsizdir; çip sayısı onlarcaya çıkarsa `Layout.Cache` eklenmelidir.
 5. **`cachedTermAnswers` Toplu Temizleme:** 100 terim sınırına ulaşıldığında LRU yerine `removeAll(keepingCapacity: true)` uygulanır; bellek sabit kalır ancak 101. benzersiz sorguda tüm önbellek soğur.
