@@ -297,7 +297,7 @@ Uygulama doğrudan `LevelMapView` ile açılır (navigasyon çubuğu gizlidir: `
   - `ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS`: `YES`
   - `STRING_CATALOG_GENERATE_SYMBOLS`: `YES`, `LOCALIZATION_PREFERS_STRING_CATALOGS`: `YES`
   - `ENABLE_USER_SCRIPT_SANDBOXING`: `YES`
-  - Desteklenen yönelimler: iPhone (`Portrait`, `LandscapeLeft`, `LandscapeRight`), iPad (4 yönün tamamı).
+  - Desteklenen yönelimler: iPhone (yalnızca `Portrait` — dikey kilitli), iPad (4 yönün tamamı).
 - **Kullanılan Apple Çerçeveleri:** `SwiftUI`, `Observation`, `Foundation`, `CoreGraphics`, `AVFoundation`, `FoundationModels`, `Translation`.
 
 ### 5.2 Mimari Desen ve Bileşen Hiyerarşisi
@@ -575,7 +575,7 @@ Toplam **52 Swift dosyası**, **5.619 satır kod** (+ `synonyms.csv` ve `Assets.
 *(G: grup sayısı, T: gruptaki terim sayısı, R: kalan eşleştirme çifti, A: aktif çift ≤ 7, K: aktif karo ≤ 14, S: stokastik deneme sayısı, M: geçerli ızgara adayı, L: kayıtlı bölüm sayısı.)*
 
 ### 8.3 Ölçeklenme Darboğazları ve Performans İzleme Noktaları
-1. **`ScatteredPlacementEngine` Ana İş Parçacığı Çalışması:** `MatchBoardView.recomputePlacementsIfReady()` yerleşim motorunu doğrudan `@MainActor` üzerinde senkron çağırır. Normal şartlarda `< 1 ms` sürse de, çok dar alanlarda (ör. iPhone yatay mod, küçük ekran, büyük Dynamic Type) 4 boşluk × 2 deneme boyunca `denseScanValid`'e düşülürse 120Hz ProMotion (`8.3 ms`) kare bütçesi aşılabilir. `ScatteredPlacementEngine` halihazırda `nonisolated` olduğu için gerekirse kolayca arka plan görevine taşınabilir.
+1. **`ScatteredPlacementEngine` Ana İş Parçacığı Çalışması:** `MatchBoardView.recomputePlacementsIfReady()` yerleşim motorunu doğrudan `@MainActor` üzerinde senkron çağırır. Normal şartlarda `< 1 ms` sürse de, çok dar alanlarda (ör. küçük ekran, büyük Dynamic Type veya iPad bölünmüş ekran / yatay mod) 4 boşluk × 2 deneme boyunca `denseScanValid`'e düşülürse 120Hz ProMotion (`8.3 ms`) kare bütçesi aşılabilir. `ScatteredPlacementEngine` halihazırda `nonisolated` olduğu için gerekirse kolayca arka plan görevine taşınabilir.
 2. **Büyük Veri Setlerinde Soğuk Başlatma (`WordLibrary.init`):** 68 grupta anlık olan senkron CSV okuma/graf kurulumu, veri seti 5.000+ satıra çıkarsa `SynPopApp` ilk açılışında hissedilebilir gecikme yaratabilir.
 3. **14 Eşzamanlı Dinamik Karo Gölgesi (`MatchTileButton`):** Aktif 14 karonun her biri kendi `.shadow()` ve `strokeBorder` katmanlarıyla eşzamanlı `.position` + `.rotationEffect` animasyonuna girer. Profiling sırasında GPU kompozisyon maliyeti yükselirse gölge yarıçapı veya rasterizasyon optimize edilebilir.
 4. **`WordFlowLayout` Çift Ölçüm:** `sizeThatFits` ve `placeSubviews` içinde `subview.sizeThatFits(.unspecified)` her geçişte tekrarlanır (`cache: inout ()` kullanılmaz). 5–14 çipte önemsizdir; çip sayısı onlarcaya çıkarsa `Layout.Cache` eklenmelidir.
@@ -595,5 +595,5 @@ Aşağıdaki bulgular doğrudan mevcut kod tabanı analizinden çıkarılmışt�
    - Kullanılmayan yardımcı API/token'lar: `GameLevel.previewWords`, `SynonymGroup.isMultiSynonym`, `LevelSessionModel.totalReviewWordCount`, `AssistantContext.isInActiveGame`, `WordAssistantModel.refreshAvailability()`, `ForestColor.surfaceSelected`, `ArcadeButtonStyle.init(primary:secondary:cornerRadius:)`.
 3. **Oturum Kapanışında Görev İptali (`LevelSessionModel`):** `LevelPlayView.onDisappear` yalnızca `calloutTask` ve `speaker`'ı durdurur; `LevelSessionModel` içindeki `transitionTask` ve `wrongResetTask` (en fazla `300ms` ömürlü) dışarıdan iptal edilmez. Süreler çok kısa olduğu için pratikte zararsızdır ancak bir `cancelPendingTasks()` yaşam döngüsü kancası temizlik sağlar.
 4. **Yerelleştirme Altyapısı:** `LOCALIZATION_PREFERS_STRING_CATALOGS = YES` etkin olmasına rağmen tüm Türkçe metinler kod içinde sabit string literal olarak yazılmıştır (`Localizable.xcstrings` henüz oluşturulmamıştır).
-5. **Yatay Mod (Landscape) Eşleştirme Alanı:** iPhone yatay yönelimleri aktiftir; dikey yüksekliğin azaldığı yatay modda 14 karonun `ScatteredPlacementEngine` içinde sığması zorlaşır ve `fallbackCenteredPack`'e düşme olasılığı artar.
+5. **Dar Dikey Alanda Eşleştirme Yerleşimi (iPad Çoklu Görev / Yatay):** iPhone yalnızca dikey (`Portrait`) moda kilitlenmiştir; ancak iPad'de 4 yönün tamamı açık olduğu için bölünmüş ekran veya dar dikey pencere boyutlarında 14 karonun `ScatteredPlacementEngine` içinde sığması zorlaşabilir ve `fallbackCenteredPack`'e düşme olasılığı artabilir.
 6. **Çoklu Bağlamlı Kelimelerde 1-Hop Çakışma Grafı:** `WordLibrary.relatedWords` 1-hop komşuluk kurar (`employ` → `{employ, use, hire}`). Aynı kök üzerinden dolaylı ilişkilenen `use` ve `hire` doğrudan birbirine bağlı değildir (`relatedWords["use"]` içinde `hire` yoktur), yalnızca `employ` üzerinden çakışırlar. Mevcut veri seti için bu davranış doğrudur (`use` ve `hire` eş anlamlı değildir).
