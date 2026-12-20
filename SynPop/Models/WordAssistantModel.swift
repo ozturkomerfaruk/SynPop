@@ -26,6 +26,7 @@ final class WordAssistantModel {
     private var activeGenerationID: UUID?
     private var hasCheckedAvailability = false
     private var prefersTurkishInstructions = true
+    private var lastContextKey: AssistantContextKey?
 
     init(
         model: SystemLanguageModel = SystemLanguageModel(
@@ -168,13 +169,31 @@ final class WordAssistantModel {
         sessionTurnCount = 0
     }
 
+    func syncContext(key: AssistantContextKey) {
+        guard !isPreviewInstance else { return }
+        guard lastContextKey != key else { return }
+        lastContextKey = key
+        clearActiveChatState()
+    }
+
+    func clearMessages(resettingContext: Bool = false) {
+        clearActiveChatState()
+        if resettingContext {
+            lastContextKey = nil
+        }
+    }
+
     func resetConversation() {
+        clearActiveChatState()
+        cachedTermAnswers.removeAll()
+    }
+
+    private func clearActiveChatState() {
         activeTask?.cancel()
         activeTask = nil
         activeGenerationID = nil
         isGenerating = false
         messages.removeAll()
-        cachedTermAnswers.removeAll()
         session = nil
         sessionTurnCount = 0
     }

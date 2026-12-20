@@ -4,8 +4,9 @@ import Translation
 struct WordAssistantView: View {
     let assistant: WordAssistantModel
     let context: AssistantContext
+    var dismissKeyboardTrigger = 0
+    let onClose: () -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var isInputFocused: Bool
     @State private var draftText = ""
@@ -39,7 +40,7 @@ struct WordAssistantView: View {
                         .buttonStyle(.plain)
                 }
 
-                Button("Kapat", systemImage: "xmark", action: closeSheet)
+                Button("Kapat", systemImage: "xmark", action: closeDrawer)
                     .labelStyle(.iconOnly)
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(ForestColor.textPrimary)
@@ -52,7 +53,7 @@ struct WordAssistantView: View {
                     .buttonStyle(.plain)
             }
             .padding(.horizontal, 16)
-            .padding(.top, 14)
+            .padding(.top, 10)
             .padding(.bottom, 10)
             .contentShape(.rect)
             .onTapGesture(perform: dismissKeyboard)
@@ -168,7 +169,9 @@ struct WordAssistantView: View {
         )
         .translationPresentation(isPresented: $isShowingFallbackTranslation, text: fallbackTranslationText)
         .sensoryFeedback(.impact(weight: .light), trigger: sendFeedbackTrigger)
-        .presentationDragIndicator(.visible)
+        .onChange(of: dismissKeyboardTrigger) {
+            dismissKeyboard()
+        }
         .task {
             await assistant.prepareSession()
         }
@@ -230,8 +233,9 @@ struct WordAssistantView: View {
         }
     }
 
-    private func closeSheet() {
-        dismiss()
+    private func closeDrawer() {
+        isInputFocused = false
+        onClose()
     }
 
     private func openTranslation(_ text: String) {
@@ -261,7 +265,8 @@ struct WordAssistantView: View {
                 SynonymTerm(raw: "engender"),
                 SynonymTerm(raw: "overwhelming"),
             ]
-        )
+        ),
+        onClose: {}
     )
     .preferredColorScheme(.light)
 }
@@ -286,7 +291,8 @@ struct WordAssistantView: View {
                 SynonymTerm(raw: "employ (a method)"),
                 SynonymTerm(raw: "engender"),
             ]
-        )
+        ),
+        onClose: {}
     )
     .preferredColorScheme(.dark)
 }

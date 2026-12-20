@@ -16,7 +16,7 @@ struct AssistantButton: View {
                     .strokeBorder(ForestColor.border, lineWidth: 1)
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Cihaz içi kelime asistanını açar")
+            .accessibilityHint("Cihaz içi kelime asistanını sağdan açar")
     }
 }
 

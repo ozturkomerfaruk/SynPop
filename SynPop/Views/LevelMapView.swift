@@ -197,7 +197,6 @@ struct LevelMapView: View {
         withAnimation(.snappy(duration: 0.25)) {
             progress.resetLevel(levelNumber)
         }
-        library.reshuffleLevels()
         resetFeedbackTrigger += 1
     }
 }

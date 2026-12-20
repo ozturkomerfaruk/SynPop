@@ -8,10 +8,10 @@ final class LevelSessionModel {
     private let library: WordLibrary
     private let onSaveCheckpoint: (LevelCheckpoint) -> Void
 
-    private let maxGroupsPerEtap = 25
     private let targetVisiblePairs = 7
     private let quizReviewMasteryHits = 1
 
+    private(set) var sessionID = UUID()
     private(set) var etaps: [LevelEtap] = []
     private(set) var currentEtapIndex = 0
     private(set) var currentPhase: EtapPhase = .match
@@ -124,6 +124,40 @@ final class LevelSessionModel {
         }
     }
 
+    var assistantContextKey: AssistantContextKey {
+        if isLevelComplete {
+            return AssistantContextKey(
+                sessionID: sessionID,
+                etapIndex: currentEtapIndex,
+                phase: currentPhase,
+                isLevelComplete: true,
+                stageID: nil,
+                visibleTileIDs: []
+            )
+        }
+
+        switch currentPhase {
+        case .match, .matchMistakeReview:
+            return AssistantContextKey(
+                sessionID: sessionID,
+                etapIndex: currentEtapIndex,
+                phase: currentPhase,
+                isLevelComplete: false,
+                stageID: currentMatchData?.id,
+                visibleTileIDs: activeMatchTiles.map(\.id)
+            )
+        case .quiz, .quizMistakeReview:
+            return AssistantContextKey(
+                sessionID: sessionID,
+                etapIndex: currentEtapIndex,
+                phase: currentPhase,
+                isLevelComplete: false,
+                stageID: activeQuizQuestion?.id,
+                visibleTileIDs: []
+            )
+        }
+    }
+
     var currentReviewItem: MistakeReviewItem? {
         guard currentPhase == .quizMistakeReview, let id = currentReviewItemID else { return nil }
         return mistakeReviewItems.first { $0.id == id }
@@ -161,9 +195,10 @@ final class LevelSessionModel {
     }
 
     func restart() {
-        cancelTasks()
+        cancelPendingTasks()
+        sessionID = UUID()
 
-        let rounds = splitIntoRounds(from: level.groups.shuffled())
+        let rounds = WordLibrary.partitionIntoEtaps(level.groups)
         etaps = buildEtaps(from: rounds)
         currentEtapIndex = 0
         matchMistakeGroupIDs = []
@@ -238,7 +273,8 @@ final class LevelSessionModel {
             return false
         }
 
-        cancelTasks()
+        cancelPendingTasks()
+        sessionID = UUID()
         etaps = buildEtaps(from: rounds)
         guard etaps.indices.contains(checkpoint.completedEtapCount) else {
             return false
@@ -367,7 +403,7 @@ final class LevelSessionModel {
     // MARK: - Etap Lifecycle & Stage-Local Mistake Reviews
 
     private func prepareCurrentEtap() {
-        cancelTasks()
+        cancelPendingTasks()
 
         selectedTile = nil
         wrongTileIDs = []
@@ -383,10 +419,20 @@ final class LevelSessionModel {
         currentReviewItemID = nil
         lastReviewedGroupID = nil
 
-        guard let etap = currentEtap else {
+        guard etaps.indices.contains(currentEtapIndex) else {
             finishLevel()
             return
         }
+
+        let existingEtap = etaps[currentEtapIndex]
+        let freshMatchStage = makeMatchStage(from: existingEtap.groups)
+        let etap = LevelEtap(
+            number: existingEtap.number,
+            groups: existingEtap.groups,
+            matchData: freshMatchStage,
+            quizQuestionCount: existingEtap.quizQuestionCount
+        )
+        etaps[currentEtapIndex] = etap
 
         if !etap.matchData.pairs.isEmpty {
             currentPhase = .match
@@ -452,7 +498,7 @@ final class LevelSessionModel {
             return
         }
 
-        let builtQuestions = buildQuizQuestions(from: etap.groups).shuffled()
+        let builtQuestions = buildQuizQuestions(from: etap.groups.shuffled()).shuffled()
         guard !builtQuestions.isEmpty else {
             currentEtapQuizQuestions = []
             completeCurrentEtap()
@@ -518,7 +564,7 @@ final class LevelSessionModel {
     }
 
     private func completeCurrentEtap() {
-        cancelTasks()
+        cancelPendingTasks()
 
         let finishedEtapNumber = currentEtapIndex + 1
         if currentEtapIndex + 1 < etaps.count {
@@ -545,7 +591,7 @@ final class LevelSessionModel {
     }
 
     private func finishLevel() {
-        cancelTasks()
+        cancelPendingTasks()
         currentEtapQuizQuestions = []
         currentReviewQuestion = nil
         currentReviewItemID = nil
@@ -669,18 +715,12 @@ final class LevelSessionModel {
         }
     }
 
-    private func cancelTasks() {
+    func cancelPendingTasks() {
         transitionTask?.cancel()
         wrongResetTask?.cancel()
     }
 
     // MARK: - Etap Generation
-
-    private func splitIntoRounds(from groups: [SynonymGroup]) -> [[SynonymGroup]] {
-        guard !groups.isEmpty else { return [] }
-        let roundCount = max(1, Int(ceil(Double(groups.count) / Double(maxGroupsPerEtap))))
-        return splitEvenly(groups, into: roundCount)
-    }
 
     private func buildEtaps(from rounds: [[SynonymGroup]]) -> [LevelEtap] {
         rounds.enumerated().compactMap { index, chunk in
@@ -700,8 +740,8 @@ final class LevelSessionModel {
     }
 
     private func makeMatchStage(from groups: [SynonymGroup]) -> MatchStageData {
-        let pairs = groups.compactMap { makeMatchPair(from: $0) }
-        return MatchStageData(pairs: pairs.shuffled())
+        let pairs = groups.shuffled().compactMap { makeMatchPair(from: $0) }
+        return MatchStageData(pairs: pairs)
     }
 
     private func makeMatchPair(from group: SynonymGroup) -> MatchPair? {
@@ -785,23 +825,5 @@ final class LevelSessionModel {
             correctAnswer: answer,
             options: options.shuffled()
         )
-    }
-
-    private func splitEvenly<T>(_ items: [T], into chunks: Int) -> [[T]] {
-        guard chunks > 1, !items.isEmpty else { return items.isEmpty ? [] : [items] }
-        var result: [[T]] = []
-        let baseSize = items.count / chunks
-        let remainder = items.count % chunks
-        var offset = 0
-
-        for index in 0..<chunks {
-            let size = baseSize + (index < remainder ? 1 : 0)
-            if size > 0 {
-                result.append(Array(items[offset..<(offset + size)]))
-                offset += size
-            }
-        }
-
-        return result
     }
 }

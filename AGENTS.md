@@ -16,7 +16,7 @@ Bu kural **istisnasız** geçerlidir. Yeni özellik ekleme, mevcut davranışı 
 |---|---|
 | Oyun mekaniği, etap/faz akışı, puanlama, yıldız eşikleri, zamanlayıcı sabitleri (`LevelSessionModel`, `EtapPhase`, `GameMode`) | Bölüm 2 (Kullanıcı Yolculuğu), Bölüm 5.4 (FSM ve Sabitler Tablosu) |
 | Yeni/silinen/yeniden adlandırılan `.swift` dosyası veya büyük sorumluluk değişikliği | Bölüm 5.2 (Mimari Şema), Bölüm 7 (Kod Tabanı Envanteri ve toplam dosya/satır sayıları) |
-| `SynPop/synonyms.csv` / `SynPop/daily_synonyms.csv` ekleme/düzenleme veya `WordLibrary` / `SynonymTerm` ayrıştırma değişikliği | Bölüm 3 (Veri Seti İstatistikleri, Bölüm/Etap/Adım Hesapları), Bölüm 6.1 (Çakışma Grafı) |
+| `SynPop/synonyms.csv` / `SynPop/daily_synonyms.csv` ekleme/düzenleme veya `WordLibrary` / `SynonymTerm` ayrıştırma değişikliği | Bölüm 2.1 (Üst kelime sayacı), Bölüm 2.3 (Bölüm/Etap dağılım örnekleri), Bölüm 3 (Veri Seti İstatistikleri, Bölüm/Etap/Adım Hesapları), Bölüm 6.1 (Çakışma Grafı), Bölüm 8.2–8.3 (Karmaşıklık tablosu pratik maliyet rakamları) |
 | Renkler, temalar, ikonlar, tipografi, animasyonlar, erişilebilirlik (`ForestColor`, `LevelTheme`, `Assets.xcassets`, `AppAppearance`) | Bölüm 4 (Tasarım Sistemi, Renk/Tema Tabloları, Erişilebilirlik) |
 | Dağınık tahta yerleşimi veya özel layout değişikliği (`ScatteredPlacementEngine`, `MatchBoardView`, `WordFlowLayout`) | Bölüm 6.2 (Yerleştirme Motoru), Bölüm 8 (Performans ve Karmaşıklık) |
 | Cihaz içi AI asistan, prompt, hata kurtarma, termal limit, çeviri yedeği (`WordAssistantModel`, `WordAssistantView`) | Bölüm 2.5 (Kelime Asistanı), Bölüm 5.4 (Sabitler), Bölüm 6.3 (AI Motoru), Bölüm 8.1 (Termal/Bellek) |
@@ -64,27 +64,39 @@ Bu kural **istisnasız** geçerlidir. Yeni özellik ekleme, mevcut davranışı 
 
 ---
 
-## 4. Kelime Ekleme, Güncelleme ve CSV Kuralları
+## 4. Kelime Ekleme, Güncelleme ve CSV Kuralları (Otomatik İş Akışı)
 
-`SynPop/synonyms.csv` ve `SynPop/daily_synonyms.csv` üzerinde kelime eklerken veya güncellerken aşağıdaki kurallar **her zaman** uygulanır:
+> **OTOMATİK TETİKLEYİCİ (VARSAYILAN DAVRANIŞ):** Kullanıcı yeni İngilizce kelimeler veya eş anlamlı çiftler/gruplar gönderdiğinde — *"daily için"*, *"normal bölümlere de ekle"*, *"AGENTS.md'yi oku"* veya *"PRODUCT.md'yi güncelle"* gibi açıklamaları **tekrar etmese bile** (yalnızca ham kelime listesini yapıştırsa bile) — aksi açıkça belirtilmedikçe aşağıdaki tüm iş akışı **otomatik ve eksiksiz** yürütülür.
 
-1. **Yazım (Typo) ve Anlam Doğrulaması:**
+1. **Zorunlu Otomatik Ön Okuma:**
+   - Hiçbir CSV veya doküman düzenlemesine başlamadan önce şu dosya ve bölümler otomatik okunur:
+     - `AGENTS.md` (Bölüm 1 ve Bölüm 4)
+     - `PRODUCT.md` (Bölüm 2.1, Bölüm 2.3, Bölüm 3, Bölüm 6.1 ve Bölüm 8.2–8.3)
+     - `SynPop/synonyms.csv` (mevcut ana havuz) ve `SynPop/daily_synonyms.csv` (mevcut günlük deste)
+2. **Yazım (Typo) ve Anlam Doğrulaması:**
    - Eklenen her kelime çifti veya grubu eklenmeden önce İngilizce yazım ve anlam doğruluğu açısından kontrol edilir.
    - Yazım hatası (ör. `dange` → `danger`, `prsent` → `present`, `strenghten` → `strengthen`) veya anlam kayması tespit edilirse düzeltilerek kaydedilir ve yapılan düzeltmeler kullanıcıya açıkça bildirilir.
-2. **Mevcut Havuz Kontrolü ve En Sona Taşıma (Aynı Anlam):**
+3. **Mevcut Havuz Kontrolü ve En Sona Taşıma (Aynı Anlam):**
    - Eklenen her kelime önce mevcut `SynPop/synonyms.csv` satırlarında taranır.
    - Kelime mevcutta **aynı anlamdaki** bir eş anlamlı grubunda geçiyorsa (ör. mevcutta `A,B` satırı varken kullanıcı `A,C` eklediğinde):
      - Eski satır bulunduğu yerden kaldırılır, yeni terim mevcut gruba birleştirilir (`A,B,C`) ve güncellenen satır **yeni ekleniyormuş gibi `synonyms.csv` dosyasının en sonuna** taşınır.
    - Aynı oturumda gelen yeni satırlar kendi aralarında aynı anlamda kesişiyorsa (ör. `debunk - disprove` ve `refute - disprove`), bunlar da tek çoklu eş anlamlı grubunda (`debunk,refute,disprove`) birleştirilir.
-3. **Çok Anlamlılık (Polysemy) ve Kategori/Bağlam İpuçları:**
+   - Mevcut satırla birebir aynı eş anlamlı grup tekrar geldiyse `synonyms.csv` içinde mükerrer satır oluşturulmaz (durum kullanıcıya bildirilir; günlük çalışmaya dahil edilmek üzere `daily_synonyms.csv`'ye yine yazılabilir).
+4. **Çok Anlamlılık (Polysemy) ve Kategori/Bağlam İpuçları:**
    - Bir kelimenin birden fazla anlamı olabilir; eş anlamlı gruplar kurulurken hangi anlam/kategori kastedildiği kullanıcı tarafından hissedilmelidir.
    - Mevcutta bulunan bir kelimeye **farklı bir anlamından** yeni bir eş anlamlı gelirse (ör. `eruption,explosion` varken `outbreak - eruption` geldiğinde veya `employ (a method),use` ile `employ (staff),hire`), birbiriyle eş anlamlı olmayan terimler (`explosion` ile `outbreak`) **kesinlikle aynı satırda birleştirilmez**.
    - Bunun yerine her anlam ayrı satırda tutulur ve her iki tarafa parantez içi kısa İngilizce kategori/bağlam ipucu eklenir (ör. `eruption (volcano),explosion` ve `outbreak,eruption (crisis)`). Bu sayede `WordLibrary.relatedWords` çakışma grafı aynı kökün farklı anlamlarını aynı tahtada/soruda karıştırmaz.
    - Tek başına birden fazla yaygın anlama sahip terimlerde de (ör. `through (a method)`, `identify (illness)`, `admission (guilt)`, `pose (a risk)`, `present (a risk)`, `content (feeling)`, `passage (text)`) parantezli kategori ipucu eklenir.
    - CSV ayrıştırmasını bozmamak için parantez içi ipuçlarında virgül (`,`) veya noktalı virgül (`;`) kullanılmaz.
-4. **Çift CSV İş Akışı (Günlük + Ana Havuz):**
-   - Günlük çalışma listesi istendiğinde bugünkü kelimeler `SynPop/daily_synonyms.csv` dosyasına yazılır **ve** aynı gruplar yukarıdaki kurallarla `SynPop/synonyms.csv` dosyasına da işlenir.
+5. **Varsayılan Çift CSV Yazımı (Günlük + Normal Bölümler):**
+   - Kullanıcı aksi bir kısıtlama belirtmedikçe (ör. *"sadece normal bölümlere ekle"*, *"sadece günlüğe ekle"*, *"mevcut günlüğe ekle/devam et"*):
+     - **`SynPop/daily_synonyms.csv` (Günlük Deste):** Gönderilen yeni kelime partisi (mevcut grupla birleştiyse birleşmiş kanonik haliyle) bugünkü Günlük deste olarak `daily_synonyms.csv` dosyasına yazılır. Varsayılan davranış yeni günün listesiyle önceki günlük listenin **üzerine yazmaktır** (böylece `ProgressStore.syncDailyDeck` eski günlük ilerlemesini otomatik sıfırlar). Kullanıcı mevcut günlüğün devamı olduğunu belirtirse eski satırlar korunup üzerine eklenir.
+     - **`SynPop/synonyms.csv` (Normal Bölümler):** Aynı işlenmiş gruplar eşzamanlı olarak normal bölümler havuzuna (`synonyms.csv`) eklenir; mevcut grupla birleşen satırlar eski konumundan çıkarılıp en sona taşınır.
    - Ana sayfadaki toplam kelime, bölüm ve yıldız sayaçları her zaman yalnızca ana `synonyms.csv` havuzunu esas alır; günlük kelimeler çift sayılmaz.
+6. **Otomatik `PRODUCT.md` Senkronizasyonu, Doğrulama ve Rapor:**
+   - CSV güncellemesinin ardından `PRODUCT.md` içindeki tüm veri seti sayıları otomatik yeniden hesaplanıp güncellenir: **Bölüm 2.1** (üst kelime sayacı), **Bölüm 2.3** (ana ve günlük bölüm/etap dağılımı; 100 grup sınırını aşan yeni normal bölümler dahil), **Bölüm 3.2** (Ana ve Günlük CSV tablolarındaki toplam grup, terim, ikili/çoklu grup, çok kelimeli ifade, parantezli ipucu, ortak kök, bölüm/etap dağılımı ve `totalSteps`), **Bölüm 6.1** (yeni çok anlamlı ortak kök varsa çakışma grafı örnekleri) ve **Bölüm 8.2–8.3** (karmaşıklık tablosu pratik maliyet rakamları).
+   - Her iki CSV dosyasının `WordLibrary.parseCSV` kurallarına uygunluğu (satır başı ≥ 2 benzersiz terim, parantez içinde `,`/`;` olmaması, mükerrer satır olmaması) kontrol edilir.
+   - İşlem sonunda kullanıcıya kısa ve net özet verilir: yazım/anlam düzeltmeleri, birleştirilip sona taşınan gruplar, eklenen bağlam ipuçları, güncel Günlük/Ana havuz sayıları ve `PRODUCT.md` değişiklikleri.
 
 ---
 

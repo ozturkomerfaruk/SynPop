@@ -55,16 +55,6 @@ final class ProgressStore {
         checkpoints[levelNumber]
     }
 
-    func activeCheckpointGroupIDs(excludingLevel excludedLevel: Int) -> Set<String> {
-        var result: Set<String> = []
-        for (levelNumber, checkpoint) in checkpoints where levelNumber != excludedLevel && levelNumber != GameLevel.dailyNumber {
-            for round in checkpoint.roundGroupIDs {
-                result.formUnion(round)
-            }
-        }
-        return result
-    }
-
     func syncDailyDeck(signature: String) {
         guard persistsToUserDefaults else { return }
 

@@ -8,8 +8,6 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var systemColorScheme
     @State private var navigationPath: [ActiveLevelSession] = []
     @State private var assistant = WordAssistantModel()
-    @State private var assistantContext: AssistantContext?
-    @State private var reshuffleTask: Task<Void, Never>?
 
     private var appearance: AppAppearance {
         AppAppearance(rawValue: appearanceRawValue) ?? .system
@@ -39,9 +37,9 @@ struct ContentView: View {
                     checkpoint: session.checkpoint,
                     library: library,
                     progress: progress,
+                    assistant: assistant,
                     onSelectNextLevel: openLevel,
                     onReplay: { replayLevel(numbered: session.level.number) },
-                    onOpenAssistant: openAssistant,
                     onClose: closeLevel
                 )
                 .id(session.id)
@@ -49,29 +47,13 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(appearance.colorScheme)
-        .sheet(item: $assistantContext) { context in
-            WordAssistantView(
-                assistant: assistant,
-                context: context
-            )
-            .preferredColorScheme(appearance.colorScheme)
-        }
         .task(id: library.dailyDeckSignature) {
             progress.syncDailyDeck(signature: library.dailyDeckSignature)
         }
         .onChange(of: navigationPath.isEmpty) { _, isEmpty in
-            reshuffleTask?.cancel()
             guard isEmpty else { return }
-            reshuffleTask = Task {
-                try? await Task.sleep(for: .milliseconds(380))
-                guard !Task.isCancelled, navigationPath.isEmpty else { return }
-                library.reshuffleLevels()
-            }
+            assistant.clearMessages(resettingContext: true)
         }
-    }
-
-    private func openAssistant(_ context: AssistantContext) {
-        assistantContext = context
     }
 
     private func toggleAppearance() {
@@ -81,7 +63,7 @@ struct ContentView: View {
 
     private func openLevel(_ level: GameLevel) {
         guard progress.isUnlocked(levelNumber: level.number) else { return }
-        reshuffleTask?.cancel()
+        assistant.clearMessages(resettingContext: true)
 
         let session: ActiveLevelSession
         if let savedCheckpoint = progress.checkpoint(for: level.number) {
@@ -89,13 +71,11 @@ struct ContentView: View {
                 session = ActiveLevelSession(level: restoredLevel, checkpoint: savedCheckpoint)
             } else {
                 progress.clearCheckpoint(for: level.number)
-                let excluded = progress.activeCheckpointGroupIDs(excludingLevel: level.number)
-                let freshLevel = library.randomizedLevel(for: level.number, excluding: excluded) ?? level
+                let freshLevel = library.level(numbered: level.number) ?? level
                 session = ActiveLevelSession(level: freshLevel, checkpoint: nil)
             }
         } else {
-            let excluded = progress.activeCheckpointGroupIDs(excludingLevel: level.number)
-            let freshLevel = library.randomizedLevel(for: level.number, excluding: excluded) ?? level
+            let freshLevel = library.level(numbered: level.number) ?? level
             session = ActiveLevelSession(level: freshLevel, checkpoint: nil)
         }
 
@@ -104,10 +84,9 @@ struct ContentView: View {
 
     private func replayLevel(numbered levelNumber: Int) {
         guard progress.isUnlocked(levelNumber: levelNumber) else { return }
-        reshuffleTask?.cancel()
+        assistant.clearMessages(resettingContext: true)
         progress.clearCheckpoint(for: levelNumber)
-        let excluded = progress.activeCheckpointGroupIDs(excludingLevel: levelNumber)
-        guard let freshLevel = library.randomizedLevel(for: levelNumber, excluding: excluded) else { return }
+        guard let freshLevel = library.level(numbered: levelNumber) else { return }
         navigationPath = [ActiveLevelSession(level: freshLevel, checkpoint: nil)]
     }
 

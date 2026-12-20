@@ -5,35 +5,42 @@ struct LevelPlayView: View {
     let checkpoint: LevelCheckpoint?
     let library: WordLibrary
     let progress: ProgressStore
+    let assistant: WordAssistantModel
     let onSelectNextLevel: (GameLevel) -> Void
     let onReplay: () -> Void
-    let onOpenAssistant: (AssistantContext) -> Void
     let onClose: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverEnabled
     @State private var session: LevelSessionModel
     @State private var speaker = WordSpeaker()
+    @State private var isAssistantOpen = false
     @State private var visibleCallout = ""
     @State private var isShowingCallout = false
     @State private var calloutTask: Task<Void, Never>?
+    @State private var autoSpeakTask: Task<Void, Never>?
+    @State private var lastAutoSpokenQuestionID: UUID?
+
+    private let autoSpeakDelayMilliseconds = 160
 
     init(
         level: GameLevel,
         checkpoint: LevelCheckpoint? = nil,
         library: WordLibrary,
         progress: ProgressStore,
+        assistant: WordAssistantModel,
         onSelectNextLevel: @escaping (GameLevel) -> Void,
         onReplay: @escaping () -> Void,
-        onOpenAssistant: @escaping (AssistantContext) -> Void = { _ in },
         onClose: @escaping () -> Void
     ) {
         self.level = level
         self.checkpoint = checkpoint
         self.library = library
         self.progress = progress
+        self.assistant = assistant
         self.onSelectNextLevel = onSelectNextLevel
         self.onReplay = onReplay
-        self.onOpenAssistant = onOpenAssistant
         self.onClose = onClose
         _session = State(
             initialValue: LevelSessionModel(
@@ -52,221 +59,231 @@ struct LevelPlayView: View {
     }
 
     var body: some View {
-        ZStack {
-            SynPopBackground(theme: level.theme)
+        AssistantDrawerContainer(
+            isOpen: $isAssistantOpen,
+            assistant: assistant,
+            theme: level.theme,
+            onPrepareOpen: prepareAssistantContext
+        ) {
+            ZStack {
+                SynPopBackground(theme: level.theme)
 
-            VStack(spacing: 6) {
                 VStack(spacing: 6) {
-                    HStack(spacing: 10) {
-                        Button("Kapat", systemImage: "xmark", action: onClose)
-                            .labelStyle(.iconOnly)
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(ForestColor.textPrimary)
-                            .frame(width: 36, height: 36)
-                            .background(ForestColor.surface, in: .circle)
-                            .overlay {
-                                Circle()
-                                    .strokeBorder(ForestColor.border, lineWidth: 1)
-                            }
-                            .buttonStyle(.plain)
-
-                        ZStack(alignment: .leading) {
-                            Capsule()
-                                .fill(ForestColor.surfaceMuted)
+                    VStack(spacing: 6) {
+                        HStack(spacing: 10) {
+                            Button("Kapat", systemImage: "xmark", action: closeLevel)
+                                .labelStyle(.iconOnly)
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(ForestColor.textPrimary)
+                                .frame(width: 36, height: 36)
+                                .background(ForestColor.surface, in: .circle)
                                 .overlay {
-                                    Capsule()
-                                        .strokeBorder(ForestColor.border.opacity(0.6), lineWidth: 0.8)
+                                    Circle()
+                                        .strokeBorder(ForestColor.border, lineWidth: 1)
                                 }
+                                .buttonStyle(.plain)
 
-                            Capsule()
-                                .fill(level.theme.gradient)
-                                .scaleEffect(x: max(0.03, session.progressFraction), y: 1, anchor: .leading)
-                                .animation(.spring(response: 0.35, dampingFraction: 0.78), value: session.progressFraction)
-                        }
-                        .frame(height: 10)
-                        .clipShape(.capsule)
-
-                        HStack(spacing: 4) {
-                            Image(systemName: "flame.fill")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(session.streak > 0 ? ForestColor.warning : ForestColor.textMuted)
-
-                            Text("\(session.streak)")
-                                .font(.system(.subheadline, design: .rounded, weight: .black))
-                                .foregroundStyle(session.streak > 0 ? ForestColor.textPrimary : ForestColor.textMuted)
-                                .monospacedDigit()
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(
-                            session.streak >= 3 ? ForestColor.warningSurface : ForestColor.surface,
-                            in: .capsule
-                        )
-                        .overlay {
-                            Capsule()
-                                .strokeBorder(
-                                    session.streak >= 3 ? ForestColor.warning.opacity(0.55) : ForestColor.border,
-                                    lineWidth: 1
-                                )
-                        }
-                        .scaleEffect(session.streak > 0 ? 1.03 : 1)
-                        .animation(.spring(response: 0.25, dampingFraction: 0.6), value: session.streak)
-                        .accessibilityLabel("Seri \(session.streak)")
-
-                        AssistantButton(theme: level.theme, action: openAssistant)
-                    }
-
-                    if !session.isLevelComplete {
-                        HStack {
-                            HStack(spacing: 8) {
-                                Text(level.title)
-                                    .font(.system(.headline, design: .rounded, weight: .black))
-                                    .foregroundStyle(ForestColor.textPrimary)
-
-                                Text(session.etapLabel)
-                                    .font(.system(.caption, design: .rounded, weight: .bold))
-                                    .foregroundStyle(ForestColor.textSecondary)
-                                    .padding(.horizontal, 9)
-                                    .padding(.vertical, 4)
-                                    .background(ForestColor.surface, in: .capsule)
+                            ZStack(alignment: .leading) {
+                                Capsule()
+                                    .fill(ForestColor.surfaceMuted)
                                     .overlay {
                                         Capsule()
-                                            .strokeBorder(ForestColor.border.opacity(0.8), lineWidth: 1)
+                                            .strokeBorder(ForestColor.border.opacity(0.6), lineWidth: 0.8)
                                     }
+
+                                Capsule()
+                                    .fill(level.theme.gradient)
+                                    .scaleEffect(x: max(0.03, session.progressFraction), y: 1, anchor: .leading)
+                                    .animation(.spring(response: 0.35, dampingFraction: 0.78), value: session.progressFraction)
                             }
+                            .frame(height: 10)
+                            .clipShape(.capsule)
 
-                            Spacer()
+                            HStack(spacing: 4) {
+                                Image(systemName: "flame.fill")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(session.streak > 0 ? ForestColor.warning : ForestColor.textMuted)
 
-                            HStack(spacing: 5) {
-                                Image(systemName: session.currentMode.systemImage)
-                                    .font(.system(size: 12, weight: .bold))
-                                Text(session.currentMode.title)
-                                    .font(.system(.caption, design: .rounded, weight: .bold))
+                                Text("\(session.streak)")
+                                    .font(.system(.subheadline, design: .rounded, weight: .black))
+                                    .foregroundStyle(session.streak > 0 ? ForestColor.textPrimary : ForestColor.textMuted)
+                                    .monospacedDigit()
                             }
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 5)
-                            .background(modeBadgeGradient, in: .capsule)
-                            .animation(.snappy(duration: 0.25), value: session.currentMode)
-                        }
-                    }
-                }
-                .padding(.horizontal, 12)
-
-                if session.isLevelComplete {
-                    Spacer(minLength: 0)
-                    LevelVictoryView(
-                        level: level,
-                        stars: session.earnedStars,
-                        accuracy: session.accuracy,
-                        maxStreak: session.maxStreak,
-                        mistakes: session.mistakes,
-                        nextLevelTitle: nextLevel?.title,
-                        onNextLevel: nextLevel.map { target in
-                            { onSelectNextLevel(target) }
-                        },
-                        onReplay: onReplay,
-                        onBackToMap: onClose
-                    )
-                    .padding(.horizontal, 14)
-                    .transition(.scale(scale: 0.90).combined(with: .opacity))
-                    Spacer(minLength: 0)
-                } else if let board = session.currentMatchData {
-                    MatchBoardView(
-                        boardID: board.id,
-                        layoutRevision: session.matchLayoutRevision,
-                        tiles: session.activeMatchTiles,
-                        matchedCount: session.matchedPairsInEtap,
-                        totalPairs: session.totalPairsInEtap,
-                        isMistakeReview: session.isMatchMistakeReview,
-                        theme: level.theme,
-                        selectedTile: session.selectedTile,
-                        wrongTileIDs: session.wrongTileIDs,
-                        onTap: session.tapMatchTile
-                    )
-                    .id(board.id)
-                    .padding(.horizontal, 6)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .transition(.opacity)
-                } else if let question = session.activeQuizQuestion {
-                    Spacer(minLength: 0)
-                    VStack(spacing: 10) {
-                        if let reviewItem = session.currentReviewItem {
-                            MistakeReviewBannerView(
-                                remainingWords: session.remainingReviewWordCount,
-                                cleanHits: reviewItem.cleanHits,
-                                requiredCleanHits: reviewItem.requiredCleanHits
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(
+                                session.streak >= 3 ? ForestColor.warningSurface : ForestColor.surface,
+                                in: .capsule
                             )
-                        }
-
-                        QuizStageView(
-                            question: question,
-                            theme: level.theme,
-                            selectedCorrectID: session.selectedCorrectOptionID,
-                            selectedWrongIDs: session.selectedWrongOptionIDs,
-                            isSpeaking: speaker.isSpeaking,
-                            onSpeak: {
-                                speaker.speak(question.prompt.word)
-                            },
-                            onSelect: session.selectQuizOption
-                        )
-                        .id(question.id)
-                        .transition(.asymmetric(
-                            insertion: .move(edge: .trailing).combined(with: .opacity),
-                            removal: .move(edge: .leading).combined(with: .opacity)
-                        ))
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(maxWidth: 500)
-                    .transition(.opacity)
-                    Spacer(minLength: 0)
-                }
-            }
-            .padding(.top, 4)
-            .padding(.bottom, 2)
-            .frame(maxWidth: 680, maxHeight: .infinity)
-            .animation(.easeInOut(duration: 0.25), value: session.currentEtapIndex)
-            .animation(.easeInOut(duration: 0.24), value: session.currentPhase)
-            .animation(.easeInOut(duration: 0.22), value: session.activeQuizQuestion?.id)
-            .animation(.spring(response: 0.42, dampingFraction: 0.78), value: session.isLevelComplete)
-
-            if isShowingCallout && !session.isLevelComplete {
-                Text(visibleCallout)
-                    .font(.system(size: 14, weight: .black, design: .rounded))
-                    .foregroundStyle(ForestColor.primary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .background {
-                        Capsule()
-                            .fill(ForestColor.surfaceElevated)
-                            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: 8, y: 2)
                             .overlay {
                                 Capsule()
-                                    .strokeBorder(level.theme.primary.opacity(0.6), lineWidth: 1.2)
+                                    .strokeBorder(
+                                        session.streak >= 3 ? ForestColor.warning.opacity(0.55) : ForestColor.border,
+                                        lineWidth: 1
+                                    )
                             }
-                    }
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .padding(.top, 50)
-                    .transition(.scale(scale: 0.85).combined(with: .opacity))
-                    .allowsHitTesting(false)
-            }
+                            .scaleEffect(session.streak > 0 ? 1.03 : 1)
+                            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: session.streak)
+                            .accessibilityLabel("Seri \(session.streak)")
 
-            PopBurstView(
-                trigger: session.popBurstTrigger,
-                theme: level.theme,
-                isCelebration: true
-            )
+                            AssistantButton(theme: level.theme, action: openAssistant)
+                        }
+
+                        if !session.isLevelComplete {
+                            HStack {
+                                HStack(spacing: 8) {
+                                    Text(level.title)
+                                        .font(.system(.headline, design: .rounded, weight: .black))
+                                        .foregroundStyle(ForestColor.textPrimary)
+
+                                    Text(session.etapLabel)
+                                        .font(.system(.caption, design: .rounded, weight: .bold))
+                                        .foregroundStyle(ForestColor.textSecondary)
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 4)
+                                        .background(ForestColor.surface, in: .capsule)
+                                        .overlay {
+                                            Capsule()
+                                                .strokeBorder(ForestColor.border.opacity(0.8), lineWidth: 1)
+                                        }
+                                }
+
+                                Spacer()
+
+                                HStack(spacing: 5) {
+                                    Image(systemName: session.currentMode.systemImage)
+                                        .font(.system(size: 12, weight: .bold))
+                                    Text(session.currentMode.title)
+                                        .font(.system(.caption, design: .rounded, weight: .bold))
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 5)
+                                .background(modeBadgeGradient, in: .capsule)
+                                .animation(.snappy(duration: 0.25), value: session.currentMode)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 12)
+
+                    if session.isLevelComplete {
+                        Spacer(minLength: 0)
+                        LevelVictoryView(
+                            level: level,
+                            stars: session.earnedStars,
+                            accuracy: session.accuracy,
+                            maxStreak: session.maxStreak,
+                            mistakes: session.mistakes,
+                            nextLevelTitle: nextLevel?.title,
+                            onNextLevel: nextLevel.map { target in
+                                { onSelectNextLevel(target) }
+                            },
+                            onReplay: onReplay,
+                            onBackToMap: closeLevel
+                        )
+                        .padding(.horizontal, 14)
+                        .transition(.scale(scale: 0.90).combined(with: .opacity))
+                        Spacer(minLength: 0)
+                    } else if let board = session.currentMatchData {
+                        MatchBoardView(
+                            boardID: board.id,
+                            layoutRevision: session.matchLayoutRevision,
+                            tiles: session.activeMatchTiles,
+                            matchedCount: session.matchedPairsInEtap,
+                            totalPairs: session.totalPairsInEtap,
+                            isMistakeReview: session.isMatchMistakeReview,
+                            theme: level.theme,
+                            selectedTile: session.selectedTile,
+                            wrongTileIDs: session.wrongTileIDs,
+                            onTap: session.tapMatchTile
+                        )
+                        .id(board.id)
+                        .padding(.horizontal, 6)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .transition(.opacity)
+                    } else if let question = session.activeQuizQuestion {
+                        Spacer(minLength: 0)
+                        VStack(spacing: 10) {
+                            if let reviewItem = session.currentReviewItem {
+                                MistakeReviewBannerView(
+                                    remainingWords: session.remainingReviewWordCount,
+                                    cleanHits: reviewItem.cleanHits,
+                                    requiredCleanHits: reviewItem.requiredCleanHits
+                                )
+                            }
+
+                            QuizStageView(
+                                question: question,
+                                theme: level.theme,
+                                selectedCorrectID: session.selectedCorrectOptionID,
+                                selectedWrongIDs: session.selectedWrongOptionIDs,
+                                isSpeaking: speaker.isSpeaking,
+                                onSpeak: {
+                                    speakQuestionManually(question)
+                                },
+                                onSelect: session.selectQuizOption
+                            )
+                            .id(question.id)
+                            .transition(.asymmetric(
+                                insertion: .move(edge: .trailing).combined(with: .opacity),
+                                removal: .move(edge: .leading).combined(with: .opacity)
+                            ))
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: 500)
+                        .transition(.opacity)
+                        Spacer(minLength: 0)
+                    }
+                }
+                .padding(.top, 4)
+                .padding(.bottom, 2)
+                .frame(maxWidth: 680, maxHeight: .infinity)
+                .animation(.easeInOut(duration: 0.25), value: session.currentEtapIndex)
+                .animation(.easeInOut(duration: 0.24), value: session.currentPhase)
+                .animation(.easeInOut(duration: 0.22), value: session.activeQuizQuestion?.id)
+                .animation(.spring(response: 0.42, dampingFraction: 0.78), value: session.isLevelComplete)
+
+                if isShowingCallout && !session.isLevelComplete {
+                    Text(visibleCallout)
+                        .font(.system(size: 14, weight: .black, design: .rounded))
+                        .foregroundStyle(ForestColor.primary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background {
+                            Capsule()
+                                .fill(ForestColor.surfaceElevated)
+                                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: 8, y: 2)
+                                .overlay {
+                                    Capsule()
+                                        .strokeBorder(level.theme.primary.opacity(0.6), lineWidth: 1.2)
+                                }
+                        }
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .padding(.top, 50)
+                        .transition(.scale(scale: 0.85).combined(with: .opacity))
+                        .allowsHitTesting(false)
+                }
+
+                PopBurstView(
+                    trigger: session.popBurstTrigger,
+                    theme: level.theme,
+                    isCelebration: true
+                )
+            }
         }
         .onChange(of: session.popCalloutID, triggerCallout)
         .onChange(of: session.isLevelComplete, handleLevelCompletion)
-        .onChange(of: session.activeQuizQuestion?.id) {
-            speaker.stop()
+        .onChange(of: session.activeQuizQuestion?.id, initial: true) {
+            handleQuizQuestionChange()
         }
-        .onChange(of: session.currentPhase) {
-            speaker.stop()
+        .onChange(of: session.assistantContextKey, initial: true, handleAssistantContextChange)
+        .onChange(of: scenePhase) { _, newPhase in
+            handleScenePhaseChange(newPhase)
         }
         .onDisappear {
             calloutTask?.cancel()
+            autoSpeakTask?.cancel()
+            session.cancelPendingTasks()
             speaker.stop()
         }
     }
@@ -308,8 +325,79 @@ struct LevelPlayView: View {
         }
     }
 
-    private func openAssistant() {
+    private func handleQuizQuestionChange() {
+        autoSpeakTask?.cancel()
         speaker.stop()
+
+        guard let question = session.activeQuizQuestion else { return }
+        scheduleAutoSpeak(for: question)
+    }
+
+    private func handleScenePhaseChange(_ newPhase: ScenePhase) {
+        if newPhase != .active {
+            autoSpeakTask?.cancel()
+            speaker.stop()
+        } else if !isAssistantOpen,
+                  let question = session.activeQuizQuestion,
+                  session.selectedCorrectOptionID == nil {
+            scheduleAutoSpeak(for: question)
+        }
+    }
+
+    private func scheduleAutoSpeak(for question: QuizQuestion) {
+        guard scenePhase == .active,
+              !isVoiceOverEnabled,
+              lastAutoSpokenQuestionID != question.id else {
+            return
+        }
+
+        autoSpeakTask?.cancel()
+        let questionID = question.id
+        let word = question.prompt.word
+
+        autoSpeakTask = Task {
+            try? await Task.sleep(for: .milliseconds(autoSpeakDelayMilliseconds))
+            guard !Task.isCancelled,
+                  scenePhase == .active,
+                  !isVoiceOverEnabled,
+                  session.activeQuizQuestion?.id == questionID,
+                  session.selectedCorrectOptionID == nil,
+                  lastAutoSpokenQuestionID != questionID else {
+                return
+            }
+            lastAutoSpokenQuestionID = questionID
+            speaker.speak(word)
+        }
+    }
+
+    private func speakQuestionManually(_ question: QuizQuestion) {
+        autoSpeakTask?.cancel()
+        lastAutoSpokenQuestionID = question.id
+        speaker.speak(question.prompt.word)
+    }
+
+    private func closeLevel() {
+        isAssistantOpen = false
+        calloutTask?.cancel()
+        autoSpeakTask?.cancel()
+        session.cancelPendingTasks()
+        speaker.stop()
+        onClose()
+    }
+
+    private func openAssistant() {
+        isAssistantOpen = true
+    }
+
+    private func prepareAssistantContext() -> AssistantContext {
+        autoSpeakTask?.cancel()
+        speaker.stop()
+        if let questionID = session.activeQuizQuestion?.id {
+            lastAutoSpokenQuestionID = questionID
+        }
+        let contextKey = session.assistantContextKey
+        assistant.syncContext(key: contextKey)
+
         var terms: [SynonymTerm] = []
         if session.currentMatchData != nil {
             terms = session.activeMatchTiles.map(\.term)
@@ -323,13 +411,21 @@ struct LevelPlayView: View {
             uniqueTerms.sort { $0.word.localizedCaseInsensitiveCompare($1.word) == .orderedAscending }
         }
 
-        let context = AssistantContext(
+        return AssistantContext(
             theme: level.theme,
             levelTitle: level.title,
             isInActiveGame: !session.isLevelComplete,
-            visibleTerms: uniqueTerms
+            visibleTerms: uniqueTerms,
+            contextKey: contextKey
         )
-        onOpenAssistant(context)
+    }
+
+    private func handleAssistantContextChange() {
+        if isAssistantOpen {
+            assistant.clearMessages(resettingContext: true)
+        } else {
+            assistant.syncContext(key: session.assistantContextKey)
+        }
     }
 
     private func handleLevelCompletion() {
@@ -355,6 +451,7 @@ struct LevelPlayView: View {
         level: library.levels[0],
         library: library,
         progress: ProgressStore(previewRecords: [:]),
+        assistant: WordAssistantModel(previewMessages: []),
         onSelectNextLevel: { _ in },
         onReplay: {},
         onClose: {}
@@ -375,6 +472,7 @@ struct LevelPlayView: View {
         level: library.levels[0],
         library: library,
         progress: ProgressStore(previewRecords: [:]),
+        assistant: WordAssistantModel(previewMessages: []),
         onSelectNextLevel: { _ in },
         onReplay: {},
         onClose: {}

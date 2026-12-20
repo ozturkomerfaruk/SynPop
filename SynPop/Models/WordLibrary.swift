@@ -4,7 +4,8 @@ import Observation
 @Observable
 @MainActor
 final class WordLibrary {
-    static let maxGroupsPerLevel = 100
+    nonisolated static let maxGroupsPerLevel = 100
+    nonisolated static let maxGroupsPerEtap = 25
     static let mainCSVName = "synonyms"
     static let dailyCSVName = "daily_synonyms"
 
@@ -66,83 +67,56 @@ final class WordLibrary {
         return levels.first { $0.number == number }
     }
 
-    func reshuffleLevels() {
-        levels = Self.partitionIntoLevels(groups.shuffled(), chunkSize: groupsPerLevel)
-        dailyLevel = Self.makeDailyLevel(from: dailyGroups.shuffled())
-    }
-
-    func randomizedLevel(for levelNumber: Int, excluding excludedGroupIDs: Set<String> = []) -> GameLevel? {
-        if levelNumber == GameLevel.dailyNumber {
-            return Self.makeDailyLevel(from: dailyGroups.shuffled())
-        }
-
-        guard let existing = level(numbered: levelNumber) else { return nil }
-        let targetCount = existing.groups.count
-        guard targetCount > 0 else { return nil }
-
-        let primaryPool = groups.filter { !excludedGroupIDs.contains($0.id) }.shuffled()
-        var picked = Array(primaryPool.prefix(targetCount))
-
-        if picked.count < targetCount {
-            let pickedIDs = Set(picked.map(\.id))
-            let remainder = groups.filter { !pickedIDs.contains($0.id) }.shuffled()
-            picked.append(contentsOf: remainder.prefix(targetCount - picked.count))
-        }
-
-        return GameLevel(
-            number: levelNumber,
-            groups: picked.shuffled(),
-            theme: LevelTheme.forLevel(levelNumber)
-        )
-    }
-
     func resolveRounds(from checkpoint: LevelCheckpoint) -> [[SynonymGroup]]? {
+        guard let targetLevel = level(numbered: checkpoint.levelNumber) else {
+            return nil
+        }
+
+        let expectedRounds = Self.partitionIntoEtaps(targetLevel.groups)
         guard checkpoint.completedEtapCount > 0,
-              checkpoint.completedEtapCount < checkpoint.roundGroupIDs.count else {
+              checkpoint.completedEtapCount < expectedRounds.count,
+              checkpoint.roundGroupIDs.count == expectedRounds.count else {
             return nil
         }
 
-        let isDailyCheckpoint = checkpoint.levelNumber == GameLevel.dailyNumber
-        if isDailyCheckpoint && dailyGroupIDs.isEmpty {
-            return nil
-        }
-
-        let resolved = checkpoint.roundGroupIDs.map { ids in
-            ids.compactMap { id -> SynonymGroup? in
-                if isDailyCheckpoint && !dailyGroupIDs.contains(id) {
-                    return nil
-                }
-                return groupsByID[id]
-            }
-        }
-
-        if isDailyCheckpoint {
-            let resolvedIDs = Set(resolved.flatMap { $0.map(\.id) })
-            guard resolvedIDs == dailyGroupIDs else {
+        for index in 0..<checkpoint.completedEtapCount {
+            let savedIDs = Set(checkpoint.roundGroupIDs[index])
+            let expectedIDs = Set(expectedRounds[index].map(\.id))
+            guard savedIDs == expectedIDs else {
                 return nil
             }
         }
 
-        let remainingRounds = resolved[checkpoint.completedEtapCount...]
-        guard !remainingRounds.isEmpty,
-              remainingRounds.allSatisfy({ !$0.isEmpty }) else {
-            return nil
+        if targetLevel.isDaily {
+            let savedAllIDs = Set(checkpoint.roundGroupIDs.flatMap { $0 })
+            guard savedAllIDs == dailyGroupIDs else {
+                return nil
+            }
         }
 
-        return resolved
+        return expectedRounds
     }
 
     func level(from checkpoint: LevelCheckpoint) -> GameLevel? {
-        guard let rounds = resolveRounds(from: checkpoint) else { return nil }
-        var seen: Set<String> = []
-        let allGroups = rounds.flatMap { $0 }.filter { seen.insert($0.id).inserted }
-        guard !allGroups.isEmpty else { return nil }
+        guard resolveRounds(from: checkpoint) != nil else { return nil }
+        return level(numbered: checkpoint.levelNumber)
+    }
 
-        return GameLevel(
-            number: checkpoint.levelNumber,
-            groups: allGroups,
-            theme: LevelTheme.forLevel(checkpoint.levelNumber)
-        )
+    static func partitionIntoEtaps(
+        _ groups: [SynonymGroup],
+        chunkSize: Int = maxGroupsPerEtap
+    ) -> [[SynonymGroup]] {
+        guard !groups.isEmpty, chunkSize > 0 else { return [] }
+        var rounds: [[SynonymGroup]] = []
+        var startIndex = 0
+
+        while startIndex < groups.count {
+            let endIndex = min(startIndex + chunkSize, groups.count)
+            rounds.append(Array(groups[startIndex..<endIndex]))
+            startIndex = endIndex
+        }
+
+        return rounds
     }
 
     private func configure(with rawGroups: [SynonymGroup], dailyRawGroups: [SynonymGroup]) {
@@ -183,8 +157,8 @@ final class WordLibrary {
         self.dailyGroupIDs = seenDailyIDs
         self.groupsByID = byID
         self.relatedWords = adjacency
-        self.levels = Self.partitionIntoLevels(uniqueMain.shuffled(), chunkSize: groupsPerLevel)
-        self.dailyLevel = Self.makeDailyLevel(from: uniqueDaily.shuffled())
+        self.levels = Self.partitionIntoLevels(uniqueMain, chunkSize: groupsPerLevel)
+        self.dailyLevel = Self.makeDailyLevel(from: uniqueDaily)
     }
 
     private static func makeDailyLevel(from groups: [SynonymGroup]) -> GameLevel? {
