@@ -1,3 +1,4 @@
+import CoreGraphics
 import SwiftUI
 
 struct LevelCardView: View {
@@ -8,7 +9,10 @@ struct LevelCardView: View {
     let stars: Int
     let accuracy: Int?
     let checkpoint: LevelCheckpoint?
+    let isMenuOpen: Bool
+    let isHiddenForMenu: Bool
     let onReset: () -> Void
+    let onLongPress: (CGRect) -> Void
     let onTap: () -> Void
 
     init(
@@ -19,7 +23,10 @@ struct LevelCardView: View {
         stars: Int,
         accuracy: Int?,
         checkpoint: LevelCheckpoint?,
+        isMenuOpen: Bool = false,
+        isHiddenForMenu: Bool = false,
         onReset: @escaping () -> Void = {},
+        onLongPress: @escaping (CGRect) -> Void = { _ in },
         onTap: @escaping () -> Void
     ) {
         self.level = level
@@ -29,169 +36,62 @@ struct LevelCardView: View {
         self.stars = stars
         self.accuracy = accuracy
         self.checkpoint = checkpoint
+        self.isMenuOpen = isMenuOpen
+        self.isHiddenForMenu = isHiddenForMenu
         self.onReset = onReset
+        self.onLongPress = onLongPress
         self.onTap = onTap
     }
 
-    @Environment(\.colorScheme) private var colorScheme
     @State private var lockedShakeTrigger = 0
+    @State private var cardSize: CGSize = .zero
+    @State private var isLongPressActive = false
+    @State private var isSuppressingTap = false
+    @State private var tapSuppressionTask: Task<Void, Never>?
 
     var body: some View {
         Button(action: handleTap) {
-            VStack(spacing: 7) {
-                HStack(spacing: 4) {
-                    Image(systemName: statusIcon)
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(statusIconColor)
-
-                    if checkpoint != nil && isUnlocked {
-                        Text("DEVAM")
-                            .font(.system(size: 10.5, weight: .black, design: .rounded))
-                            .foregroundStyle(ForestColor.warning)
-                    } else if isCompleted, let accuracy {
-                        Text("%\(accuracy)")
-                            .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                            .foregroundStyle(ForestColor.success)
-                            .monospacedDigit()
-                    } else if isCurrentFrontier {
-                        Text("OYNA")
-                            .font(.system(size: 10.5, weight: .black, design: .rounded))
-                            .foregroundStyle(level.theme.primary)
-                    }
-                }
-                .frame(height: 16)
-
-                ZStack {
-                    Text("0")
-                        .font(.system(size: 31, weight: .black, design: .rounded))
-                        .hidden()
-                        .accessibilityHidden(true)
-
-                    if level.isDaily {
-                        Text(level.title)
-                            .font(.system(size: 22, weight: .black, design: .rounded))
-                            .foregroundStyle(ForestColor.textPrimary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                    } else {
-                        Text("\(level.number)")
-                            .font(.system(size: 31, weight: .black, design: .rounded))
-                            .foregroundStyle(isUnlocked ? ForestColor.textPrimary : ForestColor.textMuted)
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                    }
-                }
-
-                if let checkpoint, isUnlocked {
-                    Text("Etap \(checkpoint.nextEtapNumber)/\(checkpoint.totalEtapCount)")
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
-                        .foregroundStyle(ForestColor.warning)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                } else if isCompleted {
-                    HStack(spacing: 3) {
-                        ForEach(1...3, id: \.self) { index in
-                            Image(systemName: index <= stars ? "star.fill" : "star")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(
-                                    index <= stars
-                                        ? ForestColor.gold
-                                        : ForestColor.textMuted.opacity(0.45)
-                                )
-                        }
-                    }
-                } else {
-                    Text("\(level.groups.count) kelime")
-                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(isUnlocked ? ForestColor.textSecondary : ForestColor.textMuted)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 15)
-            .background {
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(cardFill)
-                    .shadow(
-                        color: shadowColor,
-                        radius: isCurrentFrontier ? 8 : 3,
-                        y: isCurrentFrontier ? 3 : 1
-                    )
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 18)
-                            .strokeBorder(cardBorder, lineWidth: isCurrentFrontier || checkpoint != nil ? 1.6 : 1)
-                    }
-            }
+            LevelCardContentView(
+                level: level,
+                isUnlocked: isUnlocked,
+                isCompleted: isCompleted,
+                isCurrentFrontier: isCurrentFrontier,
+                stars: stars,
+                accuracy: accuracy,
+                checkpoint: checkpoint
+            )
             .modifier(ShakeModifier(trigger: lockedShakeTrigger))
         }
         .buttonStyle(.plain)
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18))
-        .contextMenu {
-            if isUnlocked {
-                Button("Resetle", systemImage: "arrow.counterclockwise", role: .destructive, action: onReset)
+        .opacity(isHiddenForMenu ? 0 : 1)
+        .onGeometryChange(for: CGSize.self) { proxy in
+            proxy.size
+        } action: { newSize in
+            if abs(newSize.width - cardSize.width) > 0.5 || abs(newSize.height - cardSize.height) > 0.5 {
+                cardSize = newSize
             }
         }
+        .gesture(
+            CardLongPressGesture(
+                isEnabled: isUnlocked,
+                isMenuOpen: isMenuOpen,
+                cardSize: cardSize,
+                onLongPressBegan: handleLongPressBegan,
+                onLongPressEnded: handleLongPressEnded
+            )
+        )
+        .onDisappear {
+            tapSuppressionTask?.cancel()
+            tapSuppressionTask = nil
+            isLongPressActive = false
+            isSuppressingTap = false
+        }
         .accessibilityLabel(accessibilityTitle)
-    }
-
-    private var statusIcon: String {
-        if !isUnlocked {
-            return "lock.fill"
+        .accessibilityActions {
+            if isUnlocked {
+                Button("Resetle", action: onReset)
+            }
         }
-        if checkpoint != nil {
-            return "bookmark.fill"
-        }
-        if isCompleted {
-            return "checkmark.circle.fill"
-        }
-        return level.theme.icon
-    }
-
-    private var statusIconColor: Color {
-        if !isUnlocked {
-            return ForestColor.textMuted
-        }
-        if checkpoint != nil {
-            return ForestColor.warning
-        }
-        if isCompleted {
-            return ForestColor.success
-        }
-        return level.theme.primary
-    }
-
-    private var cardFill: Color {
-        if !isUnlocked {
-            return ForestColor.surfaceMuted
-        }
-        if isCurrentFrontier || checkpoint != nil {
-            return ForestColor.surfaceElevated
-        }
-        return ForestColor.surface
-    }
-
-    private var cardBorder: Color {
-        if checkpoint != nil && isUnlocked {
-            return ForestColor.warning.opacity(0.75)
-        }
-        if isCurrentFrontier {
-            return level.theme.primary.opacity(0.8)
-        }
-        if isCompleted {
-            return ForestColor.success.opacity(0.42)
-        }
-        return ForestColor.border
-    }
-
-    private var shadowColor: Color {
-        guard isUnlocked else { return .clear }
-        if isCurrentFrontier {
-            return level.theme.primary.opacity(colorScheme == .dark ? 0.22 : 0.14)
-        }
-        return Color.black.opacity(colorScheme == .dark ? 0.16 : 0.05)
     }
 
     private var accessibilityTitle: String {
@@ -208,10 +108,30 @@ struct LevelCardView: View {
     }
 
     private func handleTap() {
+        guard !isLongPressActive, !isSuppressingTap, !isMenuOpen else { return }
         if isUnlocked {
             onTap()
         } else {
             lockedShakeTrigger += 1
+        }
+    }
+
+    private func handleLongPressBegan(frame: CGRect) {
+        guard isUnlocked else { return }
+        tapSuppressionTask?.cancel()
+        tapSuppressionTask = nil
+        isLongPressActive = true
+        isSuppressingTap = true
+        onLongPress(frame)
+    }
+
+    private func handleLongPressEnded() {
+        isLongPressActive = false
+        tapSuppressionTask?.cancel()
+        tapSuppressionTask = Task {
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            isSuppressingTap = false
         }
     }
 }

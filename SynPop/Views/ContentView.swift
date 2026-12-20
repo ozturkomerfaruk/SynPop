@@ -106,6 +106,7 @@ struct ContentView: View {
 
         launchStatusText = "Kelimeler yükleniyor..."
         launchProgress = 0.12
+        CardLongPressGesture.warmUpHaptics()
 
         await withTaskGroup(of: StartupTaskKind.self) { group in
             group.addTask { @MainActor in

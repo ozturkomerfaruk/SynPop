@@ -43,7 +43,7 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 ## 2. Kullanıcı Yolculuğu ve Ürün Mekanikleri
 
 ### 2.1 Açılış Ekranı (`SplashView`) ve Bölüm Haritası (`LevelMapView` & `LevelCardView`)
-- **Açılış / Ön Yükleme Ekranı (`SplashView`):** Uygulama açıldığında önce orman temalı `SplashView` (amblem, `SynPop` / `EŞ ANLAM ORMANI`, gerçek ilerleme çubuğu ve durum metni) gösterilir; kullanıcının kayıtlı Gündüz/Gece tercihi ilk kareden itibaren uygulanır. `ContentView.runAppBootstrap()` arka planda paralel `withTaskGroup` ile tüm başlangıç yüklemelerini tamamlar:
+- **Açılış / Ön Yükleme Ekranı (`SplashView`):** Uygulama açıldığında önce orman temalı `SplashView` (amblem, `SynPop` / `EŞ ANLAM ORMANI`, gerçek ilerleme çubuğu ve durum metni) gösterilir; kullanıcının kayıtlı Gündüz/Gece tercihi ilk kareden itibaren uygulanır. `ContentView.runAppBootstrap()` başlangıçta `CardLongPressGesture.warmUpHaptics()` ile Taptic Engine / CoreHaptics bağlantısını sessizce önceden hazırlar ve arka planda paralel `withTaskGroup` ile tüm başlangıç yüklemelerini tamamlar:
   1. `WordLibrary.loadBundleIfNeeded()` (`synonyms.csv` + `daily_synonyms.csv` arka planda okunur) ve `ProgressStore.loadIfNeeded()` (`UserDefaults` verisi okunur) → ikisi de bittikten sonra `progress.syncDailyDeck(signature: library.dailyDeckSignature)` çalıştırılır.
   2. `WordAssistantModel.prepareSession()` (1.000 terimlik kalıcı önbellek ön yüklenir, Apple Intelligence kullanılabilirliği ve Türkçe dil desteği kontrol edilir).
   3. `WordSpeaker.warmUp()` (VoiceOver kapalıyken İngilizce ses kimliği arka planda bulunur, ortak `AVSpeechSynthesizer` oluşturulur ve `volume = 0.0`, `.mixWithOthers` ses oturumuyla sessiz ön ısıtma yapılarak ilk kelimedeki soğuk başlatma gecikmesi ortadan kaldırılır).
@@ -52,7 +52,7 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 - **Üst Bilgi (Header):**
   - Sol: Aktif sınır bölümünün (`frontierLevelNumber`) renk gradyanı ile boyalı yaprak ikonu (`leaf.fill`), `SynPop` başlığı ve `EŞ ANLAM ORMANI` alt etiketi.
   - Sağ: Gündüz/Gece tema geçiş düğmesi (`sun.max.fill` / `moon.fill`) ve toplam yıldız göstergesi (`kazanılan / maksimum`, ör. `0/6`).
-  - İkinci Satır Hapları: Tamamlanan bölüm sayacı (`X/Y Bölüm`) ve toplam kelime grubu sayacı (`143 Kelime`). Bu sayaçlar ile üst yıldız sayacı **yalnızca ana `synonyms.csv` havuzunu** esas alır; günlük deste kelimeleri çift sayılmaz.
+  - İkinci Satır Hapları: Tamamlanan bölüm sayacı (`X/Y Bölüm`) ve toplam kelime grubu sayacı (`185 Kelime`). Bu sayaçlar ile üst yıldız sayacı **yalnızca ana `synonyms.csv` havuzunu** esas alır; günlük deste kelimeleri çift sayılmaz.
 - **Dinamik Sınır Teması (`frontierLevelNumber`):** Kilidi açık olup henüz tamamlanmamış ilk normal bölüm "sınır bölümü" kabul edilir. Tüm bölümler tamamlandıysa son bölüm seçilir. Haritanın arka planı ve vurgu renkleri bu bölümün `LevelTheme` temasına dinamik olarak uyum sağlar.
 - **Bölüm Izgarası (`LazyVGrid`) ve Kart Sıralaması:** `GridItem(.adaptive(minimum: 104, maximum: 136), spacing: 12)` ile telefon ve tablet genişliğine göre akışkan yerleşir (`maxWidth: 680` merkezlenmiş kapsayıcı):
   1. **1. Sıra — Günlük Çalışma Kartı (`daily_synonyms.csv`):** `library.dailyLevel` doluysa listenin doğrudan ilk sırasında yer alır (`GameLevel.dailyNumber = 0`, `LevelTheme.daily`, `sun.horizon.fill`). Her zaman kilidi açıktır; ortada bölüm numarası yerine `"Günlük"` başlığını gösterir (gizli `31pt` referans metni ile normal kartlarla birebir aynı yüksekliği korur). Kendi kelime sayısı, checkpoint (`DEVAM` / `Etap X/Y`), tamamlanma doğruluk/yıldızları ve uzun basarak sıfırlama (`Resetle`) desteğine sahiptir.
@@ -62,7 +62,7 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
   2. **Kayıtlı Checkpoint (`checkpoint != nil && isUnlocked`):** Yükseltilmiş yüzey, kehribar çerçeve (`ForestColor.warning`), `bookmark.fill` + `DEVAM` etiketi ve `Etap X/Y` bilgisi.
   3. **Tamamlanmış (`isCompleted`):** Yeşil onay ikonu (`checkmark.circle.fill`), en iyi doğruluk (`%XX`) ve kazanılan 1–3 altın yıldız (`ForestColor.gold`).
   4. **Sıradaki Açık Bölüm / Aktif Günlük (`isCurrentFrontier`):** Bölüm temasına uygun vurgu çerçevesi ve gölge, temaya özel doğa/gündoğumu ikonu + `OYNA` etiketi ve kelime sayısı.
-- **Bölüm Sıfırlama (Context Menu):** Kilidi açık herhangi bir karta (Günlük kartı dahil) uzun basıldığında destructive **`Resetle`** menüsü açılır. Tıklandığında `progress.resetLevel(levelNumber)` çağrılır (hem `LevelRecord` hem `LevelCheckpoint` silinir) ve `.sensoryFeedback(.warning)` tetiklenir. Günlük kartı sıfırlamak normal bölümlerin kilitlerini veya istatistiklerini etkilemez.
+- **Bölüm Sıfırlama (Kart Odaklı Uzun Basma Menüsü — `CardLongPressGesture` & `LevelResetMenuOverlay`):** Kilidi açık herhangi bir karta (Günlük kartı dahil) `380ms` boyunca uzun basıldığında, sistem `.contextMenu` (`UIContextMenuInteraction` / Liquid Glass / arka plan blur soğuk başlatma takılması) yerine doğrudan saf SwiftUI tabanlı **`LevelResetMenuOverlay`** katmanı açılır: arka plan blur'süz karartılır, basılan kart yerinde hafifçe yükselir (`1.04×` ölçek + yükseltilmiş gölge), `.sensoryFeedback(.impact(weight: .medium))` tetiklenir ve kartın hemen altında (ekranın alt kenarına yakınsa üstünde) destructive **`Resetle`** (`arrow.counterclockwise`) aksiyonu görünür. `CardLongPressGesture` (`UILongPressGestureRecognizer` köprüsü) yalnızca kilidi açık kartlarda dokunmayı kabul eder, kaydırma (`UIScrollView.isDragging`/`isDecelerating`, `10pt` hareket eşiği) ve hızlı dokunmayla çakışmaz ve parmak bırakıldıktan sonra `120ms` boyunca yanlışlıkla bölüm açılmasını engeller. **`Resetle`** tıklandığında menü kapanır, `progress.resetLevel(levelNumber)` çağrılır (hem `LevelRecord` hem `LevelCheckpoint` silinir) ve `.sensoryFeedback(.warning)` tetiklenir; karartılmış alana veya yükseltilmiş karta dokunmak menüyü kapatır. Günlük kartı sıfırlamak normal bölümlerin kilitlerini veya istatistiklerini etkilemez.
   - *Önemli ürün davranışı:* `isUnlocked(levelNumber: N)` fonksiyonu `N <= 1` için her zaman `true` (`0` = Günlük ve `1` = Bölüm 1), `N > 1` için `records[N - 1]?.isCompleted == true` koşuluna bakar. Bu nedenle tamamlanmış önceki bir normal bölümü sıfırlamak sonraki normal bölümün kilidini tekrar kapatır (kayıt silinmez, yalnızca `N-1` tekrar bitene kadar erişilemez olur).
 
 ### 2.2 Bölüm Başlatma, Devam Etme ve Yeniden Oynama (`ContentView`)
@@ -80,10 +80,10 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 - Her bölüm (ve günlük deste) kendi içinde `WordLibrary.partitionIntoEtaps` ile `WordLibrary.maxGroupsPerEtap = 25` üst sınırıyla **sıralı ve sabit 25'lik etaplara** bölünür (`1–25`, `26–50`, `51–75`, `76–100`):
   - Tam 100 gruplu bir bölüm daima **4 etap × 25 grup** (`25, 25, 25, 25`) olur; eksik/kalan bölümde son etap kalan grupları alır.
   - **Etap İçi Rastgelelik:** Etapların kelime kümeleri sabittir ancak **her etaba girilirken** (`prepareCurrentEtap()` ve `enterQuizPhase()` — ilk başlangıç, sonraki etaba geçiş, tekrar veya checkpoint'ten devam dahil) yalnızca o etabın kendi 25 (veya kalan) kelimesi hem Eşleştirme hem Sınav fazı için taze olarak rastgele karıştırılır.
-  - **Mevcut 143 gruplu ana CSV (`synonyms.csv`) için:** **2 Bölüm** oluşur:
+  - **Mevcut 185 gruplu ana CSV (`synonyms.csv`) için:** **2 Bölüm** oluşur:
     - **`Bölüm 1` (100 grup, satır 1–100):** `ceil(100 / 25) = 4` etap → **Etap 1–4: 25, 25, 25, 25 grup** (`1–25`, `26–50`, `51–75`, `76–100`).
-    - **`Bölüm 2` (43 grup, satır 101–143):** `ceil(43 / 25) = 2` etap → **Etap 1–2: 25, 18 grup** (`101–125`, `126–143`).
-  - **Mevcut 50 gruplu günlük CSV (`daily_synonyms.csv`) için:** `ceil(50 / 25) = 2` etap → **Etap 1–2: 25, 25 grup** (`1–25`, `26–50`); her etaba girilirken kendi içinde rastgele gelir.
+    - **`Bölüm 2` (85 grup, satır 101–185):** `ceil(85 / 25) = 4` etap → **Etap 1–4: 25, 25, 25, 10 grup** (`101–125`, `126–150`, `151–175`, `176–185`).
+  - **Mevcut 93 gruplu günlük CSV (`daily_synonyms.csv`) için:** `ceil(93 / 25) = 4` etap → **Etap 1–4: 25, 25, 25, 18 grup** (`1–25`, `26–50`, `51–75`, `76–93`); her etaba girilirken kendi içinde rastgele gelir.
 
 #### Üst HUD (Heads-Up Display)
 - **Üst Satır:** Kapat (`xmark`), animasyonlu bölüm ilerleme çubuğu (`scaleEffect` ile `progressFraction`, minimum görünür genişlik `0.03`), seri sayacı (`flame.fill` + `streak`; seri ≥ 3 olduğunda kehribar vurgu yüzeyine geçer) ve Kelime Asistanı düğmesi (`AssistantButton`).
@@ -230,27 +230,27 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 #### Ana Veri Seti (`SynPop/synonyms.csv`)
 | Özellik | Değer |
 |---|---|
-| Toplam Eş Anlamlı Grubu | **143** |
-| Toplam Terim Sayısı | **293** |
-| İkili Grup (2 terim) | **138** |
-| Çoklu Grup (>2 terim) | **5** (`cope with, deal with, handle, manage` — 4 terim; `debunk, refute, disprove` — 3 terim; `moisture, humidity, dampness, moistness` — 4 terim; `engender, induce, bring about` — 3 terim; `peril, jeopardy, danger` — 3 terim) |
-| Çok Kelimeli İfade Sayısı | **67** (ör. `in the course of`, `by means of`, `keep up with`, `keep pace with`, `put up with`, `make up for`, `compensate for`, `scare away`, `frighten off`, `flax fabric`, `after all`, `be composed of`, `take advantage of`, `long-term viability`, `take strict action`, `within reach of`, `set one's sights on`, `widespread starvation`, `take in stride`, `be correlated with`, `take for granted`, `pave the way for`, `make someone yield`) |
-| Parantezli Bağlam İpuçlu Terim | **20** (`employ (a method)`, `employ (staff)`, `passage (text)`, `eruption (volcano)`, `find (a place)`, `exploitation (resources)`, `contract (disease)`, `catch (disease)`, `content (feeling)`, `through (a method)`, `identify (illness)`, `admission (guilt)`, `pose (a risk)`, `present (a risk)`, `eruption (crisis)`, `take off (flight)`, `yield (a result)`, `plot (secretly)`, `palm (body)`, `bend (will)`) |
-| Birden Fazla Grupta Geçen Kök Kelime | **2** (`employ` — satır 4 ve 5; `eruption` — satır 15 ve 91) |
-| Mevcut Bölüm / Etap Dağılımı | **2 Bölüm** — `Bölüm 1` (100 grup → **4 Etap**: 25, 25, 25, 25 grup) ve `Bölüm 2` (43 grup → **2 Etap**: 25, 18 grup) |
+| Toplam Eş Anlamlı Grubu | **185** |
+| Toplam Terim Sayısı | **378** |
+| İkili Grup (2 terim) | **179** |
+| Çoklu Grup (>2 terim) | **6** (`cope with, deal with, handle, manage` — 4 terim; `debunk, refute, disprove` — 3 terim; `moisture, humidity, dampness, moistness` — 4 terim; `engender, induce, bring about` — 3 terim; `peril, jeopardy, danger` — 3 terim; `prevalent, rampant, widespread` — 3 terim) |
+| Çok Kelimeli İfade Sayısı | **73** (ör. `in the course of`, `by means of`, `keep up with`, `keep pace with`, `put up with`, `make up for`, `compensate for`, `scare away`, `frighten off`, `flax fabric`, `after all`, `be composed of`, `take advantage of`, `long-term viability`, `take strict action`, `within reach of`, `set one's sights on`, `widespread starvation`, `take in stride`, `be correlated with`, `take for granted`, `pave the way for`, `make someone yield`, `put in`, `beyond dispute`, `pass on`, `step down`, `in the wake of`, `take hold`) |
+| Parantezli Bağlam İpuçlu Terim | **33** (`employ (a method)`, `employ (staff)`, `passage (text)`, `slowly (over time)`, `eruption (volcano)`, `find (a place)`, `exploitation (resources)`, `contract (disease)`, `catch (disease)`, `content (feeling)`, `through (a method)`, `identify (illness)`, `admission (guilt)`, `pose (a risk)`, `present (a risk)`, `eruption (crisis)`, `take off (flight)`, `yield (a result)`, `plot (secretly)`, `palm (body)`, `bend (will)`, `held (in custody)`, `face (a problem)`, `agree (opinion)`, `agree (permission)`, `treasure (deeply)`, `association (connection)`, `pass on (to others)`, `rate (occurrence)`, `slowly (low energy)`, `spike (increase)`, `spur (for action)`, `following (an event)`) |
+| Birden Fazla Grupta Geçen Kök Kelime | **4** (`employ` — satır 4 ve 5; `slowly` — satır 11 ve 167; `eruption` — satır 15 ve 90; `agree` — satır 145 ve 154) |
+| Mevcut Bölüm / Etap Dağılımı | **2 Bölüm** — `Bölüm 1` (100 grup → **4 Etap**: 25, 25, 25, 25 grup) ve `Bölüm 2` (85 grup → **4 Etap**: 25, 25, 25, 10 grup) |
 | Bölüm 1 Toplam Temel Adım (`totalSteps`) | **205** (100 Eşleştirme çifti + 105 Sınav sorusu: 98×1 + 1×4 + 1×3) |
-| Bölüm 2 Toplam Temel Adım (`totalSteps`) | **93** (43 Eşleştirme çifti + 50 Sınav sorusu: 40×1 + 1×4 + 2×3) |
+| Bölüm 2 Toplam Temel Adım (`totalSteps`) | **179** (85 Eşleştirme çifti + 94 Sınav sorusu: 81×1 + 1×4 + 3×3) |
 
 #### Günlük Veri Seti (`SynPop/daily_synonyms.csv`)
 | Özellik | Değer |
 |---|---|
-| Toplam Eş Anlamlı Grubu | **50** |
-| Toplam Terim Sayısı | **104** |
-| İkili / Çoklu Grup | **47** / **3** (`moisture, humidity, dampness, moistness` — 4 terim; `engender, induce, bring about` — 3 terim; `peril, jeopardy, danger` — 3 terim) |
-| Çok Kelimeli İfade / Parantezli İpucu | **29** çok kelimeli ifade / **5** parantezli ipucu (`take off (flight)`, `yield (a result)`, `plot (secretly)`, `palm (body)`, `bend (will)`) |
-| Birden Fazla Grupta Geçen Kök Kelime | **0** |
-| Etap Dağılımı | **2 Etap** (25, 25 grup; `library.dailyLevel != nil`, haritada 1. sırada görünür) |
-| Günlük Toplam Temel Adım (`totalSteps`) | **107** (50 Eşleştirme çifti + 57 Sınav sorusu: 47×1 + 1×4 + 2×3) |
+| Toplam Eş Anlamlı Grubu | **93** |
+| Toplam Terim Sayısı | **191** |
+| İkili / Çoklu Grup | **89** / **4** (`moisture, humidity, dampness, moistness` — 4 terim; `engender, induce, bring about` — 3 terim; `peril, jeopardy, danger` — 3 terim; `prevalent, rampant, widespread` — 3 terim) |
+| Çok Kelimeli İfade / Parantezli İpucu | **35** çok kelimeli ifade / **17** parantezli ipucu (`take off (flight)`, `yield (a result)`, `plot (secretly)`, `palm (body)`, `bend (will)`, `held (in custody)`, `face (a problem)`, `agree (opinion)`, `agree (permission)`, `treasure (deeply)`, `association (connection)`, `pass on (to others)`, `rate (occurrence)`, `slowly (low energy)`, `spike (increase)`, `spur (for action)`, `following (an event)`) |
+| Birden Fazla Grupta Geçen Kök Kelime | **1** (`agree` — satır 53 ve 62) |
+| Etap Dağılımı | **4 Etap** (25, 25, 25, 18 grup; `library.dailyLevel != nil`, haritada 1. sırada görünür) |
+| Günlük Toplam Temel Adım (`totalSteps`) | **195** (93 Eşleştirme çifti + 102 Sınav sorusu: 89×1 + 1×4 + 3×3) |
 
 ### 3.3 Ölçeklenme Kuralı
 `synonyms.csv` dosyasına yeni satırlar eklendiğinde kod değişikliği gerekmeden:
@@ -316,6 +316,7 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 - Tüm sayısal göstergeler (yıldız, doğruluk, etap, çift sayacı, seri, bölüm numarası) layout sıçramasını önlemek için `.monospacedDigit()` uygular.
 - **3D Dokunsal Karo (`MatchTileButton`):** Alt gölgeli taban dudağı (`bottomLipPadding: 4pt`, `offset(y: 3.5)` normalde / `1.5` seçiliyken), üst beyaz parlama çizgisi (`topHighlightGradient`), `20pt bold rounded` metin, seçildiğinde `1.04×` ölçek ve `zIndex: 10`. Her karo kendi UUID baytlarından türetilen deterministik `±2.4°` dinlenme açısına (`restingAngle`) sahiptir; seçildiğinde `0°`'ye düzleşir.
 - **Hareket ve Dokunsal Geri Bildirim:**
+  - `.sensoryFeedback(.impact(weight: .medium))` → kart uzun basma sıfırlama menüsü açılışı (`LevelMapView`; Taptic Engine açılışta `CardLongPressGesture.warmUpHaptics()` ve dokunma anında `.prepare()` ile önceden ısıtılır).
   - `.sensoryFeedback(.warning)` → bölüm sıfırlama (`LevelMapView`).
   - `.sensoryFeedback(.impact(weight: .light))` → asistan mesaj/çip gönderimi (`WordAssistantView`).
   - `ShakeModifier`: 6 adımlı kübik keyframe yatay sarsılma (`-10, +10, -8, +8, -4, 0`, toplam `360ms`).
@@ -325,11 +326,12 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
   - `ShakeModifier`: Reduce Motion açıksa sarsılma animasyonunu tamamen atlar.
   - `MatchBoardTileSlot`: Dinlenme açısını `.zero` yapar, pozisyon/seçim/belirme animasyonlarını kapatır.
   - `PopBurstView`: Parçacık ve halka kutlama çizimini tamamen devre dışı bırakır.
+  - `LevelResetMenuOverlay`: Reduce Motion açıksa kart büyütme/yay hareketi yerine sade opaklık geçişi (`0.16s` açılış / `0.12s` kapanış) kullanır.
   - `AssistantDrawerContainer`: Reduce Motion açıksa yatay kayma hareketi yerine yumuşak opaklık geçişi (`0.2s` crossfade) kullanır.
   - `SplashView` & `ContentView`: Reduce Motion açıksa açılış ambleminin nefes alma/ölçek animasyonu ve `550ms` minimum bekleme süresi atlanır; önyükleme biter bitmez anında haritaya geçilir.
 - **VoiceOver & Semantik Etiketler:**
   - `SplashView`: Amblem + marka başlığı (`"SynPop, Eş Anlam Ormanı"`) ve dinamik yükleme durum metni birleştirilmiş VoiceOver öğeleri olarak sunulur.
-  - `LevelCardView`: Duruma göre zenginleştirilmiş Türkçe `.accessibilityLabel` (kilitli, kayıtlı etap, tamamlandı + yıldız, oyna).
+  - `LevelCardView` & `LevelResetMenuOverlay`: Duruma göre zenginleştirilmiş Türkçe `.accessibilityLabel` (kilitli, kayıtlı etap, tamamlandı + yıldız, oyna) ve kilidi açık kartlarda doğrudan VoiceOver rotor `.accessibilityActions` (`"Resetle"`). Sıfırlama menüsü açıkken harita `ScrollView`'ı `.accessibilityHidden(true)` ile gizlenir, karartma katmanı `"Menüyü kapat"` düğmesi olarak sunulur, aksiyon düğmesi `"<Bölüm> ilerlemesini resetle"` etiketini taşır ve `.accessibilityAction(.escape)` ile iki parmak kaçış hareketiyle kapatma desteklenir.
   - `LevelPlayView`: Seri kapsülünde `"Seri X"`; `AssistantButton`'da `"Kelime Asistanı"` + `.accessibilityHint("Cihaz içi kelime asistanını sağdan açar")`; VoiceOver etkinken (`accessibilityVoiceOverEnabled`) soru açılışı, şık seçimi ve eşleştirme karosu otomatik seslendirmeleri ekran okuyucuyla çakışmamak için atlanır ve şık kilidi uygulanmaz (`"Kelimeyi seslendir"` düğmesi manuel olarak kullanılabilir kalır).
   - `AssistantDrawerContainer`: Çekmece açıkken arkadaki oyun içeriği `.accessibilityHidden(true)` ile gizlenir, soldaki karartma katmanı `"Kelime Asistanını Kapat"` düğmesi olarak sunulur ve `.accessibilityAction(.escape)` ile iki parmak kaçış hareketiyle kapatma desteklenir.
   - `MistakeReviewBannerView`: Çoklu vuruş modunda `"Bu kelime için X / Y doğru"`.
@@ -353,7 +355,7 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
   - `STRING_CATALOG_GENERATE_SYMBOLS`: `YES`, `LOCALIZATION_PREFERS_STRING_CATALOGS`: `YES`
   - `ENABLE_USER_SCRIPT_SANDBOXING`: `YES`
   - Desteklenen yönelimler: iPhone (yalnızca `Portrait` — dikey kilitli), iPad (4 yönün tamamı).
-- **Kullanılan Apple Çerçeveleri:** `SwiftUI`, `UIKit` *(yalnızca `UIGestureRecognizerRepresentable` kenar/çekmece kaydırma köprüsü)*, `Observation`, `Foundation`, `CoreGraphics`, `AVFoundation`, `FoundationModels`, `Translation`.
+- **Kullanılan Apple Çerçeveleri:** `SwiftUI`, `UIKit` *(yalnızca `UIGestureRecognizerRepresentable` kenar/çekmece kaydırma ile kart uzun basma köprüleri ve `UIImpactFeedbackGenerator` ön ısıtması)*, `Observation`, `Foundation`, `CoreGraphics`, `AVFoundation`, `FoundationModels`, `Translation`.
 
 ### 5.2 Mimari Desen ve Bileşen Hiyerarşisi
 Uygulama, **Observation (`@Observable`) tabanlı, tek yönlü callback akışlı MVVM** mimarisi izler. Global singleton veya `@EnvironmentObject` zinciri yerine açık bağımlılık enjeksiyonu (constructor injection) kullanılır.
@@ -373,7 +375,9 @@ flowchart TD
     CV --> Nav["NavigationStack&lt;ActiveLevelSession&gt;"]
 
     Nav --> Map["LevelMapView"]
-    Map --> Card["LevelCardView"]
+    Map --> Card["LevelCardView → LevelCardContentView"]
+    Card --> CardLongPress["CardLongPressGesture (UIGestureRecognizerRepresentable)"]
+    Map -.->|"uzun basma menüsü"| ResetMenu["LevelResetMenuOverlay"]
 
     Nav --> Play["LevelPlayView (.id(session.id))"]
     Play --> Drawer["AssistantDrawerContainer"]
@@ -406,6 +410,7 @@ flowchart TD
 | `isLaunchReady`, `launchProgress`, `launchStatusText` | `Bool`, `Double`, `String` | `ContentView` (`@State`) | Açılış ömrü | Paralel uygulama önyüklemesi ve `SplashView` → `LevelMapView` geçişi |
 | `navigationPath` | `[ActiveLevelSession]` | `ContentView` (`@State`) | Navigasyon | Aktif oyun oturumu yönlendirmesi |
 | `appearanceRawValue` | `String` (`@AppStorage`) | `ContentView` | Kalıcı (`UserDefaults`) | Gündüz/Gece/Sistem tema seçimi (`SplashView` dahil) |
+| `activeResetMenu`, `containerGlobalFrame` | `LevelResetMenuTarget?`, `CGRect` | `LevelMapView` (`@State`) | Harita ekranı ömrü | Kart odaklı saf SwiftUI sıfırlama menüsü hedefi ve ekran konumu |
 | `session` | `LevelSessionModel` (`@Observable`) | `LevelPlayView` (`@State`) | Oturum ömrü (`.id(session.id)`) | Etap/faz durum makinesi, eşleştirme/sınav/tekrar state'i ve ertelenebilir ses sonrası geçişler |
 | `isAssistantOpen` / çekmece durumu | `Bool`, `CGFloat`, `AssistantContext?` | `LevelPlayView` & `AssistantDrawerContainer` (`@State`) | Oturum ömrü | Sağdan açılan asistan çekmecesi ilerleme oranı, kenar sürükleme ve kapanış temizliği |
 | `placements`, `measuredSizes` | `[UUID: CGRect]`, `[UUID: CGSize]` | `MatchBoardView` (`@State`) | Tahta ömrü (`.id(board.id)`) | İki aşamalı karo ölçüm ve yerleşim önbelleği |
@@ -458,6 +463,9 @@ stateDiagram-v2
 | Sağ kenar çekmece aktivasyon bölgesi | `32 pt` | `AssistantDrawerContainer.swift` | Ekranın en sağ kenarından sola kaydırmayı başlatan dokunma bölgesi |
 | Sağ çekmece genişliği ve yay süresi | `min(W × 0.88, 420 pt)` / `0.32 s (bounce: 0)` | `AssistantDrawerContainer.swift` | Taşmasız sağ kenara sabitlenen çekmece genişliği ve açılış/kapanış animasyonu |
 | Çekmece sürükleme karar eşikleri | `380 pt/s` / `%30` açma / `%70` kapama | `AssistantDrawerContainer.swift` | Hızlı savurma veya mesafe eşiğine göre çekmeceyi açık/kapalı konumda kilitleme |
+| Kart uzun basma süresi / hareket eşiği | `380 ms` / `10 pt` | `CardLongPressGesture.swift` | Kaydırma ve hızlı dokunmayla çakışmadan sıfırlama menüsünü tetikleme |
+| Uzun basma sonrası dokunma bastırma penceresi | `120 ms` | `LevelCardView.swift` | Uzun basma bırakılırken yanlışlıkla bölüm açılmasını engelleme |
+| Sıfırlama menüsü açılış / kapanış animasyonu | `0.26 s (bounce: 0.18)` / `0.15 s` | `LevelResetMenuOverlay.swift` | Yükselen kart (`1.04×`) ve `Resetle` menüsü geçiş süreleri (Reduce Motion'da `0.16 s` / `0.12 s` fade) |
 
 ### 5.5 Kalıcılık (Persistence) Şeması
 İlerleme ve tema tercihleri `UserDefaults.standard` üzerinde (`ProgressStore(previewRecords:previewCheckpoints:)` önizleme başlatıcısı `persistsToUserDefaults = false` ile `UserDefaults`'a yazmaz), kalıcı Kelime Asistanı cevap önbelleği ise `Application Support` altında atomik JSON dosyası olarak (`AssistantAnswerCache(fileURL: nil)` önizleme/test başlatıcısı diske yazmaz) saklanır:
@@ -488,7 +496,9 @@ Proje düzeyinde `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` aktiftir.
 - `WordLibrary.configure(with:)` her gruptaki tüm terimlerin `normalizedWord` (parantezli ipucu çıkarılmış temel kelime) değerleri arasında çift yönlü komşuluk kümesi kurar: `relatedWords: [String: Set<String>]`.
 - **Örnekler:**
   - `employ (a method), use` ve `employ (staff), hire` grupları aynı `employ` kökünü paylaştığı için `relatedWords["employ"] = {"employ", "use", "hire"}` olur.
+  - `gradually, slowly (over time)` ve `sluggishly, slowly (low energy)` grupları aynı `slowly` kökünü paylaştığı için `relatedWords["slowly"] = {"slowly", "gradually", "sluggishly"}` olur.
   - `eruption (volcano), explosion` ve `outbreak, eruption (crisis)` grupları aynı `eruption` kökünü paylaştığı için `relatedWords["eruption"] = {"eruption", "explosion", "outbreak"}` olur.
+  - `concur, agree (opinion)` ve `consent, agree (permission)` grupları aynı `agree` kökünü paylaştığı için `relatedWords["agree"] = {"agree", "concur", "consent"}` olur.
 - **Eşleştirmede kullanım:** `groupsConflict(lhs, rhs)` iki grubun herhangi iki teriminin `areRelated` olup olmadığını kontrol eder. `popNextConflictFreePair()` yeni çift eklerken tahtadaki mevcut gruplarla çakışmayan ilk çifti seçer (tüm kalanlar çakışıyorsa son çare `removeFirst()`).
 - **Sınavda kullanım (`makeQuizQuestion`):**
   1. Önce `levelTermPool`, yetmezse `globalTermPool` üzerinden rastgele sondaj yapılır (`min(pool.count * 2, 48)` deneme).
@@ -539,20 +549,20 @@ Eşleştirme tahtası, karoların asla üst üste binmemesini ve her eşleşmede
 
 ## 7. Kod Tabanı Envanteri (Dosya Bazlı Referans)
 
-Toplam **62 Swift dosyası**, **8.318 satır kod** (+ `synonyms.csv`, `daily_synonyms.csv` ve `Assets.xcassets`).
+Toplam **67 Swift dosyası**, **8.932 satır kod** (+ `synonyms.csv`, `daily_synonyms.csv` ve `Assets.xcassets`).
 
 ### 7.1 Giriş Noktası (1 dosya, 20 satır)
 | Dosya | Satır | Sorumluluk |
 |---|---|---|
 | `SynPop/SynPopApp.swift` | 20 | `@main` uygulama girişi; `WordLibrary(deferLoad: true)`, `ProgressStore(deferLoad: true)`, `WordAssistantModel` ve paylaşımlı `WordSpeaker` kök `@State` örneklerini oluşturup `ContentView`'a enjekte eder. |
 
-### 7.2 Modeller ve İş Mantığı — `SynPop/Models/` (33 dosya, 3.720 satır)
+### 7.2 Modeller ve İş Mantığı — `SynPop/Models/` (34 dosya, 3.732 satır)
 | Dosya | Satır | Tür / Rol | Kritik Semboller |
 |---|---|---|---|
 | `WordAssistantModel.swift` | 946 | `@Observable` AI denetleyicisi | `FoundationModels` streaming, termal kontrol, 80ms throttle, KV-cache sıfırlama, `syncContext(key:)`, `clearMessages(resettingContext:)`, `presentCachedTermIfAvailable`, `presentCachedSendIfAvailable`, `regenerate(messageID:)`, önbellek takip köprüsü, hata kurtarma |
 | `LevelSessionModel.swift` | 906 | `@Observable` oyun motoru | 4 fazlı FSM, sabit 25'lik etap kurulumu, her etaba girişte taze etap içi eşleştirme/sınav karıştırma, tur bazlı stage-local tekrar, `MatchTileTapOutcome` / `QuizSelectionOutcome`, ertelenebilir eşleştirme/sınav faz geçişleri (`deferPhaseAdvance`, `completePendingMatchPhaseAdvance`, `deferAdvance`, `completePendingQuizAdvance`), checkpoint tetikleme, `sessionID`, `assistantContextKey`, `cancelPendingTasks()`, doğruluk/yıldız/seri |
-| `WordLibrary.swift` | 273 | `@Observable` kelime deposu | Ertelenebilir asenkron çift CSV yükleme (`deferLoad`, `loadBundleIfNeeded()`, `synonyms.csv` + `daily_synonyms.csv`), `relatedWords` grafı, `groupsConflict`, CSV sırasına göre sabit 100'lük bölüm ve 25'lik etap bölme (`partitionIntoEtaps`), checkpoint doğrulama, günlük imza (`dailyDeckSignature`) |
 | `WordSpeaker.swift` | 371 | `@Observable` TTS yöneticisi | Splash sessiz ön ısıtma (`warmUp()`, `.mixWithOthers`, `volume = 0.0`, `3.0s` üst sınır), paylaşımlı `AVSpeechSynthesizer`, `0.9×` okuma hızı, `speak(_:)` ve `async speakAndWait(_:)`, `activeUtterance` güçlü kimlik + `willSpeakRangeOfSpeechString` düşen `didFinish` kurtarması, seri kuyruklu `1.5s` gecikmeli `AVAudioSession` pasifleştirme, arka planda ses seçimi (`en-US`/`en-GB`), `nonisolated` delegate köprüsü |
+| `WordLibrary.swift` | 273 | `@Observable` kelime deposu | Ertelenebilir asenkron çift CSV yükleme (`deferLoad`, `loadBundleIfNeeded()`, `synonyms.csv` + `daily_synonyms.csv`), `relatedWords` grafı, `groupsConflict`, CSV sırasına göre sabit 100'lük bölüm ve 25'lik etap bölme (`partitionIntoEtaps`), checkpoint doğrulama, günlük imza (`dailyDeckSignature`) |
 | `AssistantAnswerCache.swift` | 255 | `@MainActor` kalıcı önbellek | RAM + `Application Support` atomik JSON (`1.000` terim LRU), `preload()`, `350ms` debounced sıraya dizilmiş arka plan yazımı, `flush()`, `promptVersion` doğrulaması, `isExcludedFromBackup` |
 | `AssistantQueryNormalizer.swift` | 254 | Sorgu normalizasyon motoru | `resolveLookupTerm(from:visibleTerms:)`, `cacheKey(for:languageCode:)`, ekrandaki bağlam eşleştirme, Türkçe/İngilizce soru kalıbı soyma, kıvrık apostrof normalizasyonu, takip sorusu ayrımı |
 | `ProgressStore.swift` | 175 | `@Observable` kalıcılık deposu | Ertelenebilir asenkron `UserDefaults` JSON I/O (`deferLoad`, `loadIfNeeded()`, `records`, `checkpoints`), günlük deste imza senkronizasyonu (`syncDailyDeck`), kilit kontrolü, en iyi skor güncelleme, bölüm sıfırlama |
@@ -575,26 +585,29 @@ Toplam **62 Swift dosyası**, **8.318 satır kod** (+ `synonyms.csv`, `daily_syn
 | `MistakeReviewItem.swift` | 14 | Tekrar takip modeli | `group`, `requiredCleanHits`, `cleanHits`, `lastPromptID`, `isMastered` |
 | `ActiveLevelSession.swift` | 13 | Navigasyon hedefi | Benzersiz `id: UUID`, `level`, `checkpoint?` |
 | `MatchTile.swift` | 13 | Karo modeli | Benzersiz `id: UUID`, `groupID`, `term` |
+| `LevelResetMenuTarget.swift` | 12 | Sıfırlama menüsü hedef modeli | Uzun basılan kartın `level`, durum metrikleri ve `LevelMapView` içi `cardFrame` konumu |
 | `AssistantContextKey.swift` | 10 | Asistan bağlam anahtarı | `sessionID`, `etapIndex`, `phase`, `isLevelComplete`, `stageID`, `visibleTileIDs` |
 | `CachedAssistantAnswer.swift` | 9 | `nonisolated` önbellek kaydı (`Codable`, `Sendable`) | `answer`, `languageCode`, `promptVersion`, `updatedAt`, `lastAccessedAt` |
 | `AssistantCachePayload.swift` | 8 | `nonisolated` disk zarfı (`Codable`, `Sendable`) | `currentSchemaVersion = 1`, `schemaVersion`, `entries` |
 | `LevelRecord.swift` | 7 | Bölüm rekoru (`Codable`) | `isCompleted`, `bestStars`, `bestAccuracy` |
 | `QuizSelectionOutcome.swift` | 7 | Sınav şık seçim sonucu | `.ignored`, `.wrong(SynonymTerm)`, `.correct(SynonymTerm)` |
-| `MatchStageData.swift` | 6 | Tahta veri sarmalayıcısı | Benzersiz `id: UUID`, `pairs: [MatchPair]` |
 | `AssistantRole.swift` | 6 | Mesaj rolü (`Sendable`) | `.user`, `.assistant` |
+| `MatchStageData.swift` | 6 | Tahta veri sarmalayıcısı | Benzersiz `id: UUID`, `pairs: [MatchPair]` |
 
-### 7.3 Ekranlar — `SynPop/Views/` (17 dosya, 3.603 satır)
+### 7.3 Ekranlar — `SynPop/Views/` (19 dosya, 4.065 satır)
 | Dosya | Satır | Sorumluluk |
 |---|---|---|
 | `LevelPlayView.swift` | 718 | Ana oyun ekranı: `AssistantDrawerContainer` sarmalayıcısı, HUD, faz geçişleri, callout balonu, `PopBurstView`, asistan bağlamı ve `AssistantContextKey` senkronizasyonu, paylaşımlı `WordSpeaker` entegrasyonu, `activeSpeechTaskID` + `defer` korumalı eşleştirme/sınav ses kilidi ve kesinti kurtarması (`resumeAudioFlowIfNeeded`), kapanışta görev iptali, günlük/normal bölüm tamamlama kaydı |
-| `LevelCardView.swift` | 328 | Harita kartı (Günlük + Normal): 4 görsel durum, eşit yükseklikli `"Günlük"` / numara gösterimi, kilitli sarsılma, `Resetle` context menu, VoiceOver etiketi |
+| `LevelMapView.swift` | 346 | Ana harita ekranı: marka başlığı, tema geçişi, normal havuz yıldız/bölüm/kelime sayaçları, 1. sırada Günlük kartı + ardından normal bölümler (`LazyVGrid`), global çerçeve bazlı `LevelResetMenuOverlay` orkestrasyonu ve bölüm sıfırlama |
 | `WordAssistantView.swift` | 318 | Asistan çekmece içeriği: başlık, uyarı bandı, kelime çipleri, önbellek öncelikli çip/metin yönlendirmesi, `LazyVStack` sohbet, yerinde yenileme köprüsü, throttled auto-scroll, composer, `dismissKeyboardTrigger` ve `onClose` köprüsü, `.translationPresentation`, `scenePhase` kaynak salımı |
 | `AssistantDrawerContainer.swift` | 306 | Sağdan açılan asistan çekmecesi kapsayıcısı: sağ kenar ipucu hapı, karartmalı arka plan düğmesi, `0.32s` taşmasız yay animasyonu, `TrailingDrawerPanGesture` 1:1 interaktif açma/kapama, nesil korumalı kapanış temizliği (`onDidClose`), klavye izolasyonu ve Reduce Motion / VoiceOver erişilebilirliği |
+| `LevelCardView.swift` | 248 | Harita kartı etkileşim kapsayıcısı: `LevelCardContentView` + kilitli sarsılma, `CardLongPressGesture` (`380ms`) uzun basma köprüsü, `120ms` dokunma bastırma koruması, VoiceOver etiketi ve `Resetle` rotor aksiyonu |
+| `LevelResetMenuOverlay.swift` | 245 | Blur'süz saf SwiftUI kart sıfırlama menüsü: karartma katmanı, yerinde `1.04×` yükselen `LevelCardContentView` önizlemesi, ekran kenarlarına kenetlenen akıllı alt/üst yerleşimli `Resetle` menüsü, Reduce Motion ve VoiceOver `.escape` desteği |
 | `AssistantMessageBubble.swift` | 241 | Kullanıcı/asistan sohbet balonu: `@State` önbellekli inline Markdown (`AttributedString`), `"Düşünüyor..."` durumu, `"Kayıtlı"` göstergesi, `"Yeniden oluştur"` ve çevrimdışı çeviri butonları (`ViewThatFits`) |
-| `ContentView.swift` | 233 | Kök navigasyon, görünüm modu (`@AppStorage`), paralel açılış önyüklemesi (`runAppBootstrap()`), `SplashView` → `LevelMapView` geçişi, haritaya dönüşte sohbet temizliği, günlük deste imza senkronizasyonu, paylaşımlı `WordAssistantModel` & `WordSpeaker` enjeksiyonu, sabit bölüm/checkpoint oturum orkestrasyonu |
-| `LevelMapView.swift` | 228 | Ana harita ekranı: marka başlığı, tema geçişi, normal havuz yıldız/bölüm/kelime sayaçları, 1. sırada Günlük kartı + ardından normal bölümler (`LazyVGrid`), bölüm sıfırlama |
+| `ContentView.swift` | 234 | Kök navigasyon, görünüm modu (`@AppStorage`), paralel açılış önyüklemesi (`runAppBootstrap()` + `CardLongPressGesture.warmUpHaptics()`), `SplashView` → `LevelMapView` geçişi, haritaya dönüşte sohbet temizliği, günlük deste imza senkronizasyonu, paylaşımlı `WordAssistantModel` & `WordSpeaker` enjeksiyonu, sabit bölüm/checkpoint oturum orkestrasyonu |
 | `MatchBoardView.swift` | 227 | Dağınık eşleştirme arenası: hafif gizli ölçüm katmanı, `ScatteredPlacementEngine` entegrasyonu, konuşma sırasında renk soluklaşması yapmayan `.allowsHitTesting(!isInteractionLocked)` kilidi, `boardSize` histerezisi, `pruneStaleMeasurements()` |
 | `LevelVictoryView.swift` | 188 | Bölüm ve Günlük tamamlama kartı: 3 aşamalı yıldız animasyonu, kilit açma veya günlük tamamlama bildirimi, 3 istatistik hapı, sonraki/tekrar/harita aksiyonları |
+| `LevelCardContentView.swift` | 178 | Paylaşımlı harita kartı görsel gövdesi (Günlük + Normal): 4 görsel durum, eşit yükseklikli `"Günlük"` / numara gösterimi, yükseltilmiş menü önizleme gölgesi (`isElevatedPreview`) |
 | `MatchTileButton.swift` | 175 | 3D dokunsal kelime karosu: taban dudağı, üst parlama, normal/seçili/yanlış durumları, `ShakeModifier` |
 | `QuizStageView.swift` | 148 | Çoktan seçmeli soru kartı + seslendirme butonu + A–D `QuizOptionButton` listesi (konuşma sırasında renk soluklaşması yapmayan `.allowsHitTesting` kilidi) |
 | `QuizOptionButton.swift` | 126 | A–D şık butonu: harf rozeti, doğru/yanlış renk ve ikonlar, `ShakeModifier`, pasiflik kilidi |
@@ -611,10 +624,11 @@ Toplam **62 Swift dosyası**, **8.318 satır kod** (+ `synonyms.csv`, `daily_syn
 | `WordFlowLayout.swift` | 70 | SwiftUI `Layout` protokolü ile satır sarımlı kapsül çip yerleşimi (`horizontalSpacing: 8`, `verticalSpacing: 8`) |
 | `ScatteredTileItem.swift` | 8 | `nonisolated` giriş struct'ı (`id`, `groupID`, `size`) |
 
-### 7.5 Ortak UI Bileşenleri — `SynPop/Views/Components/` (8 dosya, 523 satır)
+### 7.5 Ortak UI Bileşenleri — `SynPop/Views/Components/` (10 dosya, 663 satır)
 | Dosya | Satır | Sorumluluk |
 |---|---|---|
 | `TrailingDrawerPanGesture.swift` | 156 | `UIGestureRecognizerRepresentable` (`UIPanGestureRecognizer` + `UIGestureRecognizerDelegate`): kapalıyken yalnızca sağ `32pt` kenardan sola kaydırmayı yakalar (dokunmaları engellemez), açıkken dikey `ScrollView` kaydırmasını ve `UITextField` düzenlemesini koruyarak sağa kaydırmayla çekmeceyi kapatır |
+| `CardLongPressGesture.swift` | 127 | `UIGestureRecognizerRepresentable` (`UILongPressGestureRecognizer` + `UIGestureRecognizerDelegate`): yalnızca kilidi açık kartlarda `380ms` / `10pt` uzun basmayı algılar, `UIScrollView` kaydırma ve normal dokunmayla çakışmaz, global kart çerçevesini yalnızca basma anında hesaplar ve dokunma/açılışta haptik motorunu ısıtır (`warmUpHaptics()`) |
 | `PopBurstView.swift` | 105 | `TimelineView` + `Canvas` genişleyen halka ve 26 (kutlama) / 14 (kısa) parçacık patlaması; `reduceMotion` ve `.critical` termal korumalı |
 | `TermLabelView.swift` | 64 | Kelime + opsiyonel bağlam ipucu (`compact: true` sade alt satır, `compact: false` kapsül rozet) |
 | `SynPopBackground.swift` | 58 | Gündüz/gece gradyanı + 3 blur'süz `RadialGradient` atmosferik orb, tema değişiminde `0.6s` geçiş |
@@ -622,6 +636,7 @@ Toplam **62 Swift dosyası**, **8.318 satır kod** (+ `synonyms.csv`, `daily_syn
 | `VictoryStatPill.swift` | 36 | Zafer ekranı istatistik kutusu (`DOĞRULUK`, `MAX SERİ`, `HATA`) |
 | `AssistantButton.swift` | 33 | Oyun içi `sparkles` asistan çekmecesini sağdan açan dairesel buton |
 | `ShakeModifier.swift` | 25 | `keyframeAnimator` tabanlı yatay sarsılma `ViewModifier`ı (`reduceMotion` uyumlu) |
+| `ResetMenuRowButtonStyle.swift` | 13 | Kart sıfırlama menüsündeki `Resetle` satırı için `ForestColor.errorSurface` basılma vurgusu sağlayan `ButtonStyle` |
 
 ---
 
@@ -637,15 +652,16 @@ Toplam **62 Swift dosyası**, **8.318 satır kod** (+ `synonyms.csv`, `daily_syn
 5. **Harita Dönüşünde Sıfır Yeniden Bölme Maliyeti (`WordLibrary` & `ContentView`):** Bölümler (100'lük) ve etaplar (25'lik) CSV sırasına göre sabit tutulduğundan haritaya dönüşte veya sıfırlamada tüm kelime havuzu yeniden karıştırılıp yeniden dilimlenmez; `NavigationStack` pop animasyonunda ek CPU/UI güncelleme yükü oluşmaz, rastgeleleştirme yalnızca etaba girilirken o etabın 25 kelimesi üzerinde yapılır.
 6. **Tembel Listeler:** `LevelMapView` içinde `LazyVGrid`, `WordAssistantView` içinde `LazyVStack` kullanılır.
 7. **Düşük GPU Maliyetli Sağ Çekmece (`AssistantDrawerContainer`):** Çekmece gölgesi yalnızca düz arka plan `Rectangle` katmanına uygulanır (sohbet `ScrollView` içeriği için ekran dışı alfa maskeleme yapılmaz); kapalıyken `WordAssistantView` ağaçtan tamamen kaldırılır (`activeContext = nil`), ve alttaki oyun alanı `.ignoresSafeArea(.keyboard)` ile izole edilerek klavye açılışında `MatchBoardView` yerleşim motorunun yeniden tetiklenmesi önlenir.
+8. **Soğuk Başlatmasız Kart Sıfırlama Menüsü (`LevelResetMenuOverlay` & `CardLongPressGesture`):** Harita kartlarında ilk uzun basmada donmaya yol açan sistem `.contextMenu` (`UIContextMenuInteraction` / Liquid Glass / arka plan blur shader derlemesi ve `UICollectionView` menü önizleme hattı) kaldırılıp yerine blur'süz, düz karartmalı, doğrudan kartın konumuna kenetlenen saf SwiftUI `LevelResetMenuOverlay` getirilir. `CardLongPressGesture` kart koordinatını kaydırma sırasında değil yalnızca uzun basma anında `.global - .local` farkıyla hesaplar; Taptic Engine bağlantısı ise açılışta (`CardLongPressGesture.warmUpHaptics()`) ve dokunma anında (`.prepare()`) önceden ısıtılarak ilk uzun basma dahil sıfır gecikme sağlanır.
 
 #### Cihaz İçi Yapay Zeka, Termal ve Bellek Yönetimi
-8. **Termal Durum Adaptasyonu (`ProcessInfo.ThermalState`):**
+9. **Termal Durum Adaptasyonu (`ProcessInfo.ThermalState`):**
    - `WordAssistantModel`: `.critical` sıcaklıkta yapay zeka çıkarımı tamamen duraklatılır ve kullanıcı çevrimdışı `Translation` aracına yönlendirilir. `.serious` sıcaklıkta `maximumResponseTokens` `160 → 110`'a düşürülür ve otomatik yeniden deneme hakkı `1 → 0`'a çekilir.
    - `PopBurstView`: `.critical` sıcaklıkta Canvas parçacık animasyonu atlanır.
-9. **80ms Akış (Stream) Throttling (`WordAssistantModel`):** LLM token akışı her token'da değil, `ContinuousClock` ile en fazla 80ms aralıklarla (~12.5 Hz) SwiftUI state'ine yansıtılır; son parça akış bitiminde garanti altına alınır.
-10. **180ms Otomatik Kaydırma Throttling (`WordAssistantView`):** Streaming sırasında `proxy.scrollTo` en fazla ~5.5 Hz frekansta çalışır.
-11. **Önbellekli Markdown Ayrıştırma (`AssistantMessageBubble`):** `AttributedString(markdown:)` her `body` değerlendirmesinde değil, yalnızca `init` ve `.onChange(of: message.text)` anında çalışır.
-12. **KV-Cache, Kalıcı Önbellek ve Bellek Hijyeni (`WordAssistantModel` & `AssistantAnswerCache`):**
+10. **80ms Akış (Stream) Throttling (`WordAssistantModel`):** LLM token akışı her token'da değil, `ContinuousClock` ile en fazla 80ms aralıklarla (~12.5 Hz) SwiftUI state'ine yansıtılır; son parça akış bitiminde garanti altına alınır.
+11. **180ms Otomatik Kaydırma Throttling (`WordAssistantView`):** Streaming sırasında `proxy.scrollTo` en fazla ~5.5 Hz frekansta çalışır.
+12. **Önbellekli Markdown Ayrıştırma (`AssistantMessageBubble`):** `AttributedString(markdown:)` her `body` değerlendirmesinde değil, yalnızca `init` ve `.onChange(of: message.text)` anında çalışır.
+13. **KV-Cache, Kalıcı Önbellek ve Bellek Hijyeni (`WordAssistantModel` & `AssistantAnswerCache`):**
     - Her kelime aramasında ve en fazla 4 turda bir `LanguageModelSession` sıfırlanır; bağlam penceresi büyümez ve TTFT (ilk token gecikmesi) düşük kalır.
     - Sayfa veya ekrandaki görünür kelimeler değiştiğinde (`AssistantContextKey`) ve haritaya dönüşte/bölüm geçişlerinde `syncContext(key:)` / `clearMessages(resettingContext:)` ile sohbet mesajları ve aktif oturum temizlenerek bellek birikimi önlenir.
     - Çekmece kapatıldığında (`onDisappear`) ve uygulama arka plana alındığında (`scenePhase == .background`) `releaseSession()` çağrılarak model oturumu belleği serbest bırakılır ve bekleyen önbellek yazımları `answerCache.flush()` ile diske aktarılır.
@@ -653,15 +669,15 @@ Toplam **62 Swift dosyası**, **8.318 satır kod** (+ `synonyms.csv`, `daily_syn
     - `AssistantAnswerCache` (en fazla `1.000` giriş, gerçek LRU tahliyesi, okuma isabetlerinde sıfır disk yazımı, `350 ms` debounce + sıraya dizilmiş atomik JSON yazımı) tekrar sorulan kelimeleri **O(1)** sürede sıfır Neural Engine maliyetiyle yanıtlar.
 
 #### Veri Yapısı ve Sistem Kaynak Optimizasyonları
-13. **`@ObservationIgnored` Tembel Havuzlar (`LevelSessionModel`):** `levelTermPool` ve `globalTermPool` lazy oluşturulur ve `@ObservationIgnored` işaretlenerek SwiftUI gözlem izleme maliyetinden muaf tutulur.
-14. **Ölçüm Temizliği (`MatchBoardView.pruneStaleMeasurements`):** Eşleşip tahtadan çıkan karoların UUID'leri `measuredSizes` ve `placements` sözlüklerinden silinir; uzun etaplarda sözlük büyümesi sıfırlanır.
-15. **Paralel Açılış Önyüklemesi ve Ön Isıtılmış Ses Motoru (`SplashView` & `WordSpeaker`):** CSV dosyaları (`WordLibrary`), `UserDefaults` ilerlemesi (`ProgressStore`), AI sözlük önbelleği + erişilebilirlik (`WordAssistantModel`) ve sessiz TTS ön ısıtması (`WordSpeaker.warmUp()`) uygulama açılışında tek seferde paralel yürütülür. `WordSpeaker.init()` kendi başına ses donanımı ayırmaz (önizleme ve test dostudur); okuma bitiminde UI kilidi önce açılır, `AVAudioSession` ise `1.5s` boşta kalma sonunda (veya `stop()` / `warmUp()` bitiminde hemen) seri arka plan kuyruğunda `.notifyOthersOnDeactivation` ile pasif edilir.
+14. **`@ObservationIgnored` Tembel Havuzlar (`LevelSessionModel`):** `levelTermPool` ve `globalTermPool` lazy oluşturulur ve `@ObservationIgnored` işaretlenerek SwiftUI gözlem izleme maliyetinden muaf tutulur.
+15. **Ölçüm Temizliği (`MatchBoardView.pruneStaleMeasurements`):** Eşleşip tahtadan çıkan karoların UUID'leri `measuredSizes` ve `placements` sözlüklerinden silinir; uzun etaplarda sözlük büyümesi sıfırlanır.
+16. **Paralel Açılış Önyüklemesi ve Ön Isıtılmış Ses/Haptik Motoru (`SplashView`, `WordSpeaker` & `CardLongPressGesture`):** CSV dosyaları (`WordLibrary`), `UserDefaults` ilerlemesi (`ProgressStore`), AI sözlük önbelleği + erişilebilirlik (`WordAssistantModel`), haptik bağlantısı (`CardLongPressGesture.warmUpHaptics()`) ve sessiz TTS ön ısıtması (`WordSpeaker.warmUp()`) uygulama açılışında tek seferde yürütülür. `WordSpeaker.init()` kendi başına ses donanımı ayırmaz (önizleme ve test dostudur); okuma bitiminde UI kilidi önce açılır, `AVAudioSession` ise `1.5s` boşta kalma sonunda (veya `stop()` / `warmUp()` bitiminde hemen) seri arka plan kuyruğunda `.notifyOthersOnDeactivation` ile pasif edilir.
 
 ### 8.2 Algoritmik Karmaşıklık Tablosu
 
-| İşlem | Zaman Karmaşıklığı | Bellek Karmaşıklığı | Mevcut Pratik Maliyet (143 grup / 14 karo) |
+| İşlem | Zaman Karmaşıklığı | Bellek Karmaşıklığı | Mevcut Pratik Maliyet (185 grup / 14 karo) |
 |---|---|---|---|
-| CSV yükleme + `relatedWords` (`WordLibrary.configure`) | `O(G · T²)` | `O(G · T²)` | `< 1 ms` (`G=143`, günlük `50`, `T≈2.05`) |
+| CSV yükleme + `relatedWords` (`WordLibrary.configure`) | `O(G · T²)` | `O(G · T²)` | `< 1 ms` (`G=185`, günlük `93`, `T≈2.04`) |
 | `groupsConflict` | `O(T₁ · T₂)` | `O(1)` | Sabit (~4 hash lookup) |
 | `popNextConflictFreePair` | `O(R · A · T²)` | `O(A)` | `R ≤ 25`, `A ≤ 7` → mikrosaniye düzeyi |
 | Quiz çeldirici üretimi (`makeQuizQuestion`) | Beklenen `O(1)` (≤48 sonda), en kötü `O(N)` | `O(1)` (en kötü `O(N)`) | `< 0.1 ms` |
@@ -674,7 +690,7 @@ Toplam **62 Swift dosyası**, **8.318 satır kod** (+ `synonyms.csv`, `daily_syn
 
 ### 8.3 Ölçeklenme Darboğazları ve Performans İzleme Noktaları
 1. **`ScatteredPlacementEngine` Ana İş Parçacığı Çalışması:** `MatchBoardView.recomputePlacementsIfReady()` yerleşim motorunu doğrudan `@MainActor` üzerinde senkron çağırır. Normal şartlarda `< 1 ms` sürse de, çok dar alanlarda (ör. küçük ekran, büyük Dynamic Type veya iPad bölünmüş ekran / yatay mod) 4 boşluk × 2 deneme boyunca `denseScanValid`'e düşülürse 120Hz ProMotion (`8.3 ms`) kare bütçesi aşılabilir. `ScatteredPlacementEngine` halihazırda `nonisolated` olduğu için gerekirse kolayca arka plan görevine taşınabilir.
-2. **Çok Büyük Veri Setlerinde CSV Ayrıştırma (`WordLibrary.loadBundleIfNeeded`):** CSV dosyalarının diskten okunması `SplashView` sırasında arka iş parçacığına taşınmış olsa da, `parseCSV` ve `configure` hâlâ `@MainActor` üzerinde çalışır; 143 grupta `< 1 ms` sürer ancak veri seti 5.000+ satıra çıkarsa ayrıştırma aşaması da `nonisolated` olarak arka plana taşınabilir.
+2. **Çok Büyük Veri Setlerinde CSV Ayrıştırma (`WordLibrary.loadBundleIfNeeded`):** CSV dosyalarının diskten okunması `SplashView` sırasında arka iş parçacığına taşınmış olsa da, `parseCSV` ve `configure` hâlâ `@MainActor` üzerinde çalışır; 185 grupta `< 1 ms` sürer ancak veri seti 5.000+ satıra çıkarsa ayrıştırma aşaması da `nonisolated` olarak arka plana taşınabilir.
 3. **14 Eşzamanlı Dinamik Karo Gölgesi (`MatchTileButton`):** Aktif 14 karonun her biri kendi `.shadow()` ve `strokeBorder` katmanlarıyla eşzamanlı `.position` + `.rotationEffect` animasyonuna girer. Profiling sırasında GPU kompozisyon maliyeti yükselirse gölge yarıçapı veya rasterizasyon optimize edilebilir.
 4. **`WordFlowLayout` Çift Ölçüm:** `sizeThatFits` ve `placeSubviews` içinde `subview.sizeThatFits(.unspecified)` her geçişte tekrarlanır (`cache: inout ()` kullanılmaz). 5–14 çipte önemsizdir; çip sayısı onlarcaya çıkarsa `Layout.Cache` eklenmelidir.
 5. **`UserDefaults` Tam Sözlük Yazımı:** Her etap checkpoint'inde tüm `checkpoints` sözlüğü yeniden JSON'a kodlanıp `UserDefaults`'a yazılır; çok sayıda bölümde (yüzlerce) dosya/SQLite depolamaya geçiş düşünülebilir.

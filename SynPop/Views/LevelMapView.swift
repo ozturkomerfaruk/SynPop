@@ -1,3 +1,4 @@
+import CoreGraphics
 import SwiftUI
 
 struct LevelMapView: View {
@@ -8,6 +9,9 @@ struct LevelMapView: View {
     let onSelectLevel: (GameLevel) -> Void
 
     @State private var resetFeedbackTrigger = 0
+    @State private var menuOpenFeedbackTrigger = 0
+    @State private var activeResetMenu: LevelResetMenuTarget?
+    @State private var containerGlobalFrame: CGRect = .zero
 
     private let columns = [
         GridItem(.adaptive(minimum: 104, maximum: 136), spacing: 12)
@@ -28,6 +32,10 @@ struct LevelMapView: View {
 
     private var maxPossibleStars: Int {
         library.levels.count * 3
+    }
+
+    private var isResetMenuOpen: Bool {
+        activeResetMenu != nil
     }
 
     var body: some View {
@@ -141,20 +149,36 @@ struct LevelMapView: View {
                     LazyVGrid(columns: columns, spacing: 12) {
                         if let dailyLevel = library.dailyLevel {
                             let dailyCompleted = progress.isCompleted(levelNumber: dailyLevel.number)
+                            let dailyStars = progress.stars(for: dailyLevel.number)
+                            let dailyAccuracy = progress.accuracy(for: dailyLevel.number)
+                            let dailyCheckpoint = progress.checkpoint(for: dailyLevel.number)
 
                             LevelCardView(
                                 level: dailyLevel,
                                 isUnlocked: true,
                                 isCompleted: dailyCompleted,
                                 isCurrentFrontier: !dailyCompleted,
-                                stars: progress.stars(for: dailyLevel.number),
-                                accuracy: progress.accuracy(for: dailyLevel.number),
-                                checkpoint: progress.checkpoint(for: dailyLevel.number),
+                                stars: dailyStars,
+                                accuracy: dailyAccuracy,
+                                checkpoint: dailyCheckpoint,
+                                isMenuOpen: isResetMenuOpen,
+                                isHiddenForMenu: activeResetMenu?.level.number == dailyLevel.number,
                                 onReset: {
                                     resetLevel(dailyLevel.number)
                                 },
+                                onLongPress: { globalFrame in
+                                    presentResetMenu(
+                                        for: dailyLevel,
+                                        isCompleted: dailyCompleted,
+                                        isCurrentFrontier: !dailyCompleted,
+                                        stars: dailyStars,
+                                        accuracy: dailyAccuracy,
+                                        checkpoint: dailyCheckpoint,
+                                        cardGlobalFrame: globalFrame
+                                    )
+                                },
                                 onTap: {
-                                    onSelectLevel(dailyLevel)
+                                    openLevelIfAllowed(dailyLevel)
                                 }
                             )
                         }
@@ -163,20 +187,36 @@ struct LevelMapView: View {
                             let unlocked = progress.isUnlocked(levelNumber: level.number)
                             let completed = progress.isCompleted(levelNumber: level.number)
                             let isFrontier = level.number == frontierLevelNumber && !completed
+                            let stars = progress.stars(for: level.number)
+                            let accuracy = progress.accuracy(for: level.number)
+                            let checkpoint = progress.checkpoint(for: level.number)
 
                             LevelCardView(
                                 level: level,
                                 isUnlocked: unlocked,
                                 isCompleted: completed,
                                 isCurrentFrontier: isFrontier,
-                                stars: progress.stars(for: level.number),
-                                accuracy: progress.accuracy(for: level.number),
-                                checkpoint: progress.checkpoint(for: level.number),
+                                stars: stars,
+                                accuracy: accuracy,
+                                checkpoint: checkpoint,
+                                isMenuOpen: isResetMenuOpen,
+                                isHiddenForMenu: activeResetMenu?.level.number == level.number,
                                 onReset: {
                                     resetLevel(level.number)
                                 },
+                                onLongPress: { globalFrame in
+                                    presentResetMenu(
+                                        for: level,
+                                        isCompleted: completed,
+                                        isCurrentFrontier: isFrontier,
+                                        stars: stars,
+                                        accuracy: accuracy,
+                                        checkpoint: checkpoint,
+                                        cardGlobalFrame: globalFrame
+                                    )
+                                },
                                 onTap: {
-                                    onSelectLevel(level)
+                                    openLevelIfAllowed(level)
                                 }
                             )
                         }
@@ -189,8 +229,86 @@ struct LevelMapView: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
+            .scrollDisabled(isResetMenuOpen)
+            .allowsHitTesting(!isResetMenuOpen)
+            .accessibilityHidden(isResetMenuOpen)
+
+            if let menuTarget = activeResetMenu {
+                LevelResetMenuOverlay(
+                    target: menuTarget,
+                    containerSize: containerGlobalFrame.size,
+                    onReset: {
+                        commitReset(for: menuTarget.level.number)
+                    },
+                    onDismiss: dismissResetMenu
+                )
+            }
         }
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .global)
+        } action: { newFrame in
+            let sizeChanged = abs(newFrame.width - containerGlobalFrame.width) > 4
+                || abs(newFrame.height - containerGlobalFrame.height) > 4
+            let originChanged = abs(newFrame.minX - containerGlobalFrame.minX) > 1
+                || abs(newFrame.minY - containerGlobalFrame.minY) > 1
+            if sizeChanged || originChanged {
+                containerGlobalFrame = newFrame
+                if sizeChanged, activeResetMenu != nil {
+                    activeResetMenu = nil
+                }
+            }
+        }
+        .sensoryFeedback(.impact(weight: .medium), trigger: menuOpenFeedbackTrigger)
         .sensoryFeedback(.warning, trigger: resetFeedbackTrigger)
+    }
+
+    private func openLevelIfAllowed(_ level: GameLevel) {
+        guard activeResetMenu == nil else { return }
+        onSelectLevel(level)
+    }
+
+    private func presentResetMenu(
+        for level: GameLevel,
+        isCompleted: Bool,
+        isCurrentFrontier: Bool,
+        stars: Int,
+        accuracy: Int?,
+        checkpoint: LevelCheckpoint?,
+        cardGlobalFrame: CGRect
+    ) {
+        guard activeResetMenu == nil,
+              progress.isUnlocked(levelNumber: level.number),
+              containerGlobalFrame.width > 0,
+              containerGlobalFrame.height > 0 else {
+            return
+        }
+
+        let localFrame = CGRect(
+            x: cardGlobalFrame.minX - containerGlobalFrame.minX,
+            y: cardGlobalFrame.minY - containerGlobalFrame.minY,
+            width: cardGlobalFrame.width,
+            height: cardGlobalFrame.height
+        )
+
+        activeResetMenu = LevelResetMenuTarget(
+            level: level,
+            isCompleted: isCompleted,
+            isCurrentFrontier: isCurrentFrontier,
+            stars: stars,
+            accuracy: accuracy,
+            checkpoint: checkpoint,
+            cardFrame: localFrame
+        )
+        menuOpenFeedbackTrigger += 1
+    }
+
+    private func commitReset(for levelNumber: Int) {
+        activeResetMenu = nil
+        resetLevel(levelNumber)
+    }
+
+    private func dismissResetMenu() {
+        activeResetMenu = nil
     }
 
     private func resetLevel(_ levelNumber: Int) {
