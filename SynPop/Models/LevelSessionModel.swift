@@ -218,26 +218,28 @@ final class LevelSessionModel {
         prepareCurrentEtap()
     }
 
-    func tapMatchTile(_ tile: MatchTile) {
+    @discardableResult
+    func tapMatchTile(_ tile: MatchTile) -> MatchTileTapOutcome {
         guard currentPhase.isMatchStage,
               currentMatchData != nil,
               activeMatchTiles.contains(where: { $0.id == tile.id }) else {
-            return
+            return .ignored
         }
 
         guard let currentSelection = selectedTile else {
             wrongTileIDs = []
             selectedTile = tile
-            return
+            return .selected(tile)
         }
 
         if currentSelection.id == tile.id {
             selectedTile = nil
-            return
+            return .deselected(tile)
         }
 
         if currentSelection.groupID == tile.groupID {
             handleCorrectMatch(groupID: tile.groupID)
+            return .matched(tile)
         } else {
             selectedTile = nil
             wrongTileIDs = [currentSelection.id, tile.id]
@@ -245,15 +247,44 @@ final class LevelSessionModel {
             recordMatchMistakeGroup(tile.groupID)
             registerMistake()
             scheduleWrongTileReset()
+            return .mismatched(tile)
         }
     }
 
-    func selectQuizOption(_ option: SynonymTerm) {
+    @discardableResult
+    func selectQuizOption(_ option: SynonymTerm, deferAdvance: Bool = false) -> QuizSelectionOutcome {
         switch currentPhase {
         case .quiz:
-            handleStandardQuizSelection(option)
+            return handleStandardQuizSelection(option, deferAdvance: deferAdvance)
         case .quizMistakeReview:
-            handleMistakeReviewSelection(option)
+            return handleMistakeReviewSelection(option, deferAdvance: deferAdvance)
+        case .match, .matchMistakeReview:
+            return .ignored
+        }
+    }
+
+    func completePendingQuizAdvance() {
+        transitionTask?.cancel()
+        guard selectedCorrectOptionID != nil else { return }
+
+        switch currentPhase {
+        case .quiz:
+            advanceStandardQuizNow()
+        case .quizMistakeReview:
+            advanceReviewQuizNow()
+        case .match, .matchMistakeReview:
+            return
+        }
+    }
+
+    func schedulePendingQuizAdvance(delayMilliseconds: Int) {
+        guard selectedCorrectOptionID != nil else { return }
+
+        switch currentPhase {
+        case .quiz:
+            scheduleQuizAdvance(delayMilliseconds: delayMilliseconds)
+        case .quizMistakeReview:
+            scheduleReviewAdvance(delayMilliseconds: delayMilliseconds)
         case .match, .matchMistakeReview:
             return
         }
@@ -328,32 +359,42 @@ final class LevelSessionModel {
 
     // MARK: - Quiz & Mistake Review Handlers
 
-    private func handleStandardQuizSelection(_ option: SynonymTerm) {
+    private func handleStandardQuizSelection(
+        _ option: SynonymTerm,
+        deferAdvance: Bool
+    ) -> QuizSelectionOutcome {
         guard let question = activeQuizQuestion,
               selectedCorrectOptionID == nil,
               !selectedWrongOptionIDs.contains(option.id) else {
-            return
+            return .ignored
         }
 
         if option.id == question.correctAnswer.id {
             selectedCorrectOptionID = option.id
             let cleanHit = selectedWrongOptionIDs.isEmpty
             registerSuccess(incrementCompletedSteps: true, incrementStreak: cleanHit)
-            scheduleQuizAdvance(delayMilliseconds: cleanHit ? 240 : 300)
+            if !deferAdvance {
+                scheduleQuizAdvance(delayMilliseconds: cleanHit ? 240 : 300)
+            }
+            return .correct(option)
         } else {
             selectedWrongOptionIDs.insert(option.id)
             recordQuizMistakeGroup(question.groupID)
             registerMistake()
+            return .wrong(option)
         }
     }
 
-    private func handleMistakeReviewSelection(_ option: SynonymTerm) {
+    private func handleMistakeReviewSelection(
+        _ option: SynonymTerm,
+        deferAdvance: Bool
+    ) -> QuizSelectionOutcome {
         guard let question = currentReviewQuestion,
               let itemID = currentReviewItemID,
               let itemIndex = mistakeReviewItems.firstIndex(where: { $0.id == itemID }),
               selectedCorrectOptionID == nil,
               !selectedWrongOptionIDs.contains(option.id) else {
-            return
+            return .ignored
         }
 
         if option.id == question.correctAnswer.id {
@@ -365,12 +406,16 @@ final class LevelSessionModel {
                 registerSuccess(incrementCompletedSteps: false, incrementStreak: true)
             }
 
-            scheduleReviewAdvance(delayMilliseconds: cleanHit ? 200 : 280)
+            if !deferAdvance {
+                scheduleReviewAdvance(delayMilliseconds: cleanHit ? 200 : 280)
+            }
+            return .correct(option)
         } else {
             selectedWrongOptionIDs.insert(option.id)
             mistakeReviewItems[itemIndex].cleanHits = 0
             mistakeReviewItems[itemIndex].requiredCleanHits = quizReviewMasteryHits
             registerMistake()
+            return .wrong(option)
         }
     }
 
@@ -667,21 +712,31 @@ final class LevelSessionModel {
         }
     }
 
+    private func advanceStandardQuizNow() {
+        guard currentPhase == .quiz else { return }
+        selectedCorrectOptionID = nil
+        selectedWrongOptionIDs = []
+
+        if currentQuestionIndex + 1 < currentEtapQuizQuestions.count {
+            currentQuestionIndex += 1
+        } else {
+            enterQuizMistakeReviewOrCompleteEtap()
+        }
+    }
+
+    private func advanceReviewQuizNow() {
+        guard currentPhase == .quizMistakeReview else { return }
+        selectedCorrectOptionID = nil
+        selectedWrongOptionIDs = []
+        pickNextReviewQuestion()
+    }
+
     private func scheduleQuizAdvance(delayMilliseconds: Int) {
         transitionTask?.cancel()
         transitionTask = Task {
             try? await Task.sleep(for: .milliseconds(delayMilliseconds))
             guard !Task.isCancelled else { return }
-
-            guard currentPhase == .quiz else { return }
-            selectedCorrectOptionID = nil
-            selectedWrongOptionIDs = []
-
-            if currentQuestionIndex + 1 < currentEtapQuizQuestions.count {
-                currentQuestionIndex += 1
-            } else {
-                enterQuizMistakeReviewOrCompleteEtap()
-            }
+            advanceStandardQuizNow()
         }
     }
 
@@ -690,11 +745,7 @@ final class LevelSessionModel {
         transitionTask = Task {
             try? await Task.sleep(for: .milliseconds(delayMilliseconds))
             guard !Task.isCancelled else { return }
-
-            guard currentPhase == .quizMistakeReview else { return }
-            selectedCorrectOptionID = nil
-            selectedWrongOptionIDs = []
-            pickNextReviewQuestion()
+            advanceReviewQuizNow()
         }
     }
 

@@ -14,6 +14,7 @@ struct AssistantDrawerContainer<Content: View>: View {
     let assistant: WordAssistantModel
     let theme: LevelTheme
     let onPrepareOpen: () -> AssistantContext
+    var onDidClose: () -> Void = {}
     @ViewBuilder let content: Content
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -230,6 +231,7 @@ struct AssistantDrawerContainer<Content: View>: View {
             return
         }
         activeContext = nil
+        onDidClose()
     }
 }
 

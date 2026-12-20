@@ -36,7 +36,7 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 3. **Aşama İçi Anında Hata Telafisi (Stage-Local Mistake Review):** Hata yapılan kelimeler bölüm sonuna ertelenmez; hem Eşleştirme hem de Sınav fazının hemen ardından kısa ve odaklı bir **Yanlış Tekrarı** turu açılarak pekiştirme anında yapılır.
 4. **Bağlam Ayrıştırması (Disambiguation):** Birden fazla anlama sahip kelimeler parantezli bağlam ipuçlarıyla ayrılır (ör. `employ (a method)` → `use`, `employ (staff)` → `hire`) ve çakışma grafı sayesinde aynı anda ekranda kafa karıştırmaz.
 5. **Spoylersiz Cihaz İçi Yapay Zeka (Anti-Spoiler On-Device AI):** Kullanıcı takıldığı kelimenin anlamını Apple Intelligence (`FoundationModels`) tabanlı **Kelime Asistanı** üzerinden sorabilir; asistan kelimenin Türkçe anlamını ve örnek cümlesini verir ancak oyunu bozmamak için **İngilizce eş anlamlılarını kesinlikle söylemez**.
-6. **İşitsel Pekiştirme:** Her çoktan seçmeli soru kartı açıldığında (`QuizStageView`) hedef kelimenin İngilizce telaffuzu (`AVSpeechSynthesizer`) çevrimdışı olarak otomatik bir kez dinletilir; kullanıcı dilerse karttaki seslendirme düğmesiyle telaffuzu istediği kadar tekrar edebilir.
+6. **İşitsel Pekiştirme:** Çoktan seçmeli soru kartı açıldığında (`QuizStageView`) hedef kelimenin İngilizce telaffuzu (`AVSpeechSynthesizer`, `0.9×` hız) çevrimdışı olarak otomatik bir kez dinletilir ve okuma bitene kadar şıklar kilitli tutulur; seçilen her şık da (yanlış veya doğru) seslendirilir ve okuma tamamlanmadan yeni şık seçilemez ya da sonraki soruya geçilmez. Eşleştirme tahtasında (`MatchBoardView`) seçilen her karo da dokunuşta bir kez seslendirilir.
 
 ---
 
@@ -93,10 +93,10 @@ Uygulama doğrudan `LevelMapView` ile açılır (navigasyon çubuğu gizlidir: `
 - **Çift Üretimi:** Her `SynonymGroup` içinden rastgele 2 terim seçilir (`makeMatchPair`). Çoklu eş anlamlı gruplarda (ör. 4 kelimeli `cope with` grubu) o etapta rastgele 2'si eşleşmeye çıkar.
 - **Çakışmasız Akış (Streaming Refill):** Tahtadaki çift sayısı 7'nin altına düştüğünde `popNextConflictFreePair()` kalan havuzdan aktif gruplarla çakışmayan ilk çifti seçip tahtaya ekler.
 - **Etkileşim Kuralları:**
-  - İlk karoya dokunma: Karo seçilir (`selectedTile`), yükselme/renk değişimi (`scaleEffect(1.04)`, tema gradyanı, düz açı `0°`).
-  - Aynı karoya tekrar dokunma: Seçim iptal edilir.
-  - Doğru eşleşme (`currentSelection.groupID == tile.groupID`): İki karo tahtadan kaldırılır, `matchedPairsInEtap += 1`, `completedSteps += 1`, `streak += 1`, yeni çift akıtılır ve `matchLayoutRevision += 1` ile mevcut karolar yeni konumlarına kayarken (`easeInOut 0.24s`) yeni karolar doğrudan yerlerinde belirir (`opacity 0→1, 0.18s`).
-  - Yanlış eşleşme: Seçim temizlenir, iki karo `wrongTileIDs` içine alınarak kırmızı hata stiline ve sarsılma animasyonuna (`ShakeModifier`) girer; 280ms sonra hata görünümü sıfırlanır. **Her iki karoya ait grup ID'si** `matchMistakeGroupIDs` kümesine kaydedilir, `streak = 0`, `mistakes += 1`.
+  - İlk karoya dokunma: Karo seçilir (`selectedTile`), yükselme/renk değişimi (`scaleEffect(1.04)`, tema gradyanı, düz açı `0°`) ve kelimenin gövdesi (`tile.term.word`) bir kez seslendirilir (VoiceOver kapalıyken).
+  - Aynı karoya tekrar dokunma: Seçim iptal edilir (tekrar seslendirilmez).
+  - Doğru eşleşme (`currentSelection.groupID == tile.groupID`): İkinci karonun kelimesi de bir kez seslendirilir; iki karo tahtadan kaldırılır, `matchedPairsInEtap += 1`, `completedSteps += 1`, `streak += 1`, yeni çift akıtılır ve `matchLayoutRevision += 1` ile mevcut karolar yeni konumlarına kayarken (`easeInOut 0.24s`) yeni karolar doğrudan yerlerinde belirir (`opacity 0→1, 0.18s`).
+  - Yanlış eşleşme: İkinci karonun kelimesi bir kez seslendirilir; seçim temizlenir, iki karo `wrongTileIDs` içine alınarak kırmızı hata stiline ve sarsılma animasyonuna (`ShakeModifier`) girer; 280ms sonra hata görünümü sıfırlanır. **Her iki karoya ait grup ID'si** `matchMistakeGroupIDs` kümesine kaydedilir, `streak = 0`, `mistakes += 1`.
 - **Faz Bitişi:** Tahta ve bekleyen çift havuzu boşaldığında 180ms sonra:
   - `matchMistakeGroupIDs` doluysa → **Faz 2 (`.matchMistakeReview`)**
   - Boşsa → doğrudan **Faz 3 (`.quiz`)**
@@ -113,11 +113,11 @@ Uygulama doğrudan `LevelMapView` ile açılır (navigasyon çubuğu gizlidir: `
 - Etap içindeki tüm gruplardan sorular üretilir ve karıştırılır (`buildQuizQuestions`):
   - **2 terimli grup:** Rastgele yönde **1 soru** (A sorulup B istenir veya B sorulup A istenir).
   - **3+ terimli grup (`terms.count > 2`):** Gruptaki **her bir terim için 1 soru** üretilir; cevap olarak o gruptaki diğer terimlerden biri rastgele seçilir (ör. 4 kelimeli `cope with` grubundan 4 soru çıkar).
-- **Soru Kartı (`QuizStageView`):** `"Eş anlamlısını seç"`, büyük puntolu hedef kelime (`27pt`, varsa parantezli bağlam ipucu kapsülü) ve sağ üstte seslendirme düğmesi (`speaker.wave.2.fill`, aktifken `.symbolEffect(.variableColor.iterative)`). Soru kartı açıldıktan `160ms` sonra hedef kelime otomatik olarak bir kez seslendirilir (VoiceOver kapalı ve uygulama aktifken); kullanıcı düğmeye dokunarak istediği zaman tekrar dinleyebilir.
+- **Soru Kartı (`QuizStageView`):** `"Eş anlamlısını seç"`, büyük puntolu hedef kelime (`27pt`, varsa parantezli bağlam ipucu kapsülü) ve sağ üstte seslendirme düğmesi (`speaker.wave.2.fill`, yalnızca hedef kelime okunurken `.symbolEffect(.variableColor.iterative)`). Soru kartı açıldığında (VoiceOver kapalı ve uygulama aktifken) şıklar anında kilitlenir, `160ms` sonra hedef kelime otomatik olarak bir kez seslendirilir ve **okuma tamamlanmadan hiçbir şık seçilemez**; kullanıcı düğmeye dokunarak istediği zaman hedef kelimeyi tekrar dinleyebilir.
 - **Seçenekler (`QuizOptionButton`):** A, B, C, D etiketli 4 seçenek (en az 1 doğru + en fazla 3 çakışmasız çeldirici).
 - **Etkileşim Kuralları:**
-  - Yanlış seçenek seçildiğinde: Seçenek kırmızıya döner, sarsılır, soluklaşır (`opacity 0.65`) ve devre dışı kalır; sorunun grubu `quizMistakeGroupIDs` kümesine eklenir, `streak = 0`, `mistakes += 1`. Kullanıcı doğru cevabı bulana kadar kalan şıklardan seçim yapmaya devam eder.
-  - Doğru seçenek seçildiğinde: Seçenek yeşile döner (`ForestColor.successSurface` + `checkmark.circle.fill`). Tüm şıklar kilitlenir. İlk denemede bilindiyse (`cleanHit = selectedWrongOptionIDs.isEmpty`) `streak += 1` ve `240ms` sonra sonraki soruya geçilir; önceki yanlış sonrası bilindiyse `streak` artmaz ve `300ms` sonra geçilir. Her iki durumda da `completedSteps += 1`.
+  - Yanlış seçenek seçildiğinde: Seçenek kırmızıya döner, sarsılır, soluklaşır (`opacity 0.65`) ve devre dışı kalır; sorunun grubu `quizMistakeGroupIDs` kümesine eklenir, `streak = 0`, `mistakes += 1`. Seçilen şıkkın kelimesi (`option.word`) seslendirilir ve **okuma bitene kadar diğer şıklar ile hoparlör düğmesi kilitlenir**; okuma tamamlanınca kullanıcı kalan şıklardan seçim yapmaya devam eder.
+  - Doğru seçenek seçildiğinde: Seçenek yeşile döner (`ForestColor.successSurface` + `checkmark.circle.fill`). Tüm şıklar ve hoparlör düğmesi kilitlenir; `completedSteps += 1` ve ilk denemede bilindiyse (`cleanHit = selectedWrongOptionIDs.isEmpty`) `streak += 1` işlenir. VoiceOver kapalıyken seçilen doğru şıkkın kelimesi seslendirilir ve **okuma tamamen bitmeden sonraki soruya geçilmez** (okuma bitiminden `140ms` sonra geçilir); VoiceOver açıkken otomatik seslendirme atlandığı için doğrudan `240ms` (temiz) / `300ms` (yanlış sonrası) gecikmeyle geçilir.
 - **Faz Bitişi:** Tüm sorular bitince:
   - `quizMistakeGroupIDs` doluysa → **Faz 4 (`.quizMistakeReview`)**
   - Boşsa → `completeCurrentEtap()`
@@ -129,8 +129,8 @@ Uygulama doğrudan `LevelMapView` ile açılır (navigasyon çubuğu gizlidir: `
   - Henüz ustalaşılmamış (`!isMastered`) öğeler arasından, mümkünse bir önceki sorudan farklı grup (`lastReviewedGroupID`) seçilir.
   - Aynı grup tekrar sorulduğunda, mümkünse önceki sorudaki kelimeden farklı bir yön/terim (`lastPromptID`) sorulur.
 - **Ustalık Kuralı:**
-  - Tek seferde doğru (`cleanHit`): `cleanHits += 1`, `streak += 1` (`completedSteps` artmaz), `200ms` sonra sonraki soru.
-  - Yanlış seçim: `cleanHits = 0` sıfırlanır, `mistakes += 1`, `streak = 0`. Doğru şık bulununca `280ms` sonra sıradaki soruya geçilir ancak bu kelime ustalaşmamış olarak havuzda kalır.
+  - Tek seferde doğru (`cleanHit`): `cleanHits += 1`, `streak += 1` (`completedSteps` artmaz). Seçilen doğru şık seslendirilir ve okuma bitiminden `140ms` sonra (VoiceOver açıkken `200ms` sonra) sonraki soruya geçilir.
+  - Yanlış seçim: `cleanHits = 0` sıfırlanır, `mistakes += 1`, `streak = 0`; seçilen yanlış şık seslendirilir ve okuma bitene kadar diğer şıklar kilitlenir. Doğru şık bulununca onun da okunması beklenip `140ms` sonra (VoiceOver açıkken `280ms` sonra) sıradaki soruya geçilir ancak bu kelime ustalaşmamış olarak havuzda kalır.
 - Tüm öğeler `isMastered` olduğunda `completeCurrentEtap()` çağrılır.
 
 #### Etap Tamamlanması, Checkpoint ve Zafer Ekranı
@@ -186,13 +186,19 @@ Uygulama doğrudan `LevelMapView` ile açılır (navigasyon çubuğu gizlidir: `
   4. **Hata veya Kritik Sıcaklık Durumu:** Hata mesaj balonunun altında **`Çevrimdışı Çevir`** düğmesi görünür ve doğrudan ilgili kelimeyi (`fallbackQuery`) çeviri sheet'ine aktarır.
 
 ### 2.6 İngilizce Telaffuz (`WordSpeaker`)
-- **Otomatik Tek Seferlik Seslendirme:** Çoktan seçmeli her soru açıldığında (hem `.quiz` hem `.quizMistakeReview` fazlarında), soru kartının geçiş animasyonuna uyumlu olarak `160ms` sonra hedef kelimenin yalnızca ana gövdesi (`question.prompt.word`, parantezli ipucu hariç) otomatik olarak bir kez okunur. `LevelPlayView` içindeki `lastAutoSpokenQuestionID` takibi, aynı soru üzerinde yanlış şık seçildiğinde, asistan kapatıldığında veya uygulama ön plana geri döndüğünde otomatik seslendirmenin tekrarlanmasını engeller.
-- **Manuel Tekrar:** Sınav kartındaki hoparlör simgesine basıldığında bekleyen otomatik zamanlama iptal edilerek hedef kelime anında tekrar okunur.
-- **VoiceOver Koruması:** VoiceOver etkinken (`accessibilityVoiceOverEnabled`) ekran okuyucuyla ses çakışmasını önlemek için yalnızca otomatik seslendirme atlanır; hoparlör düğmesiyle manuel dinleme aktif kalır.
+- **Çoktan Seçmeli Soru Açılışı ve Ses Kilidi:** Çoktan seçmeli her soru açıldığında (hem `.quiz` hem `.quizMistakeReview` fazlarında, VoiceOver kapalı ve uygulama aktifken) şıklar anında kilitlenir (`isQuizInteractionLocked = true`), soru kartının geçiş animasyonuna uyumlu olarak `160ms` sonra hedef kelimenin yalnızca ana gövdesi (`question.prompt.word`, parantezli ipucu hariç) `speaker.speakAndWait(_:)` ile bir kez okunur ve okuma tamamlandığında şık kilidi açılır. `lastAutoSpokenQuestionID` takibi, aynı soru üzerinde yanlış şık seçildiğinde, asistan kapatıldığında veya uygulama ön plana geri döndüğünde soru kelimesinin gereksiz tekrar okunmasını engeller.
+- **Şık Seçimi Telaffuzu ve Geçiş Bekletmesi:** Bir şık seçildiğinde (`handleQuizOptionSelection`) şıkkın ana kelimesi (`option.word`) anında okunur:
+  - Yanlış şıkta: Okuma bitene kadar diğer şıklar ve hoparlör düğmesi kilitli kalır; okuma tamamlanınca kilidi açılır.
+  - Doğru şıkta: `LevelSessionModel.selectQuizOption(_:deferAdvance: true)` ile otomatik zamanlayıcı bekletilir (`pendingAdvanceQuestionID`), doğru şıkkın telaffuzu tamamen bitmeden sonraki soruya geçilmez ve okuma bitiminden `140ms` sonra `session.completePendingQuizAdvance()` ile sıradaki soruya geçilir.
+  - Doğru şık okunurken asistan çekmecesi açılır, sağ kenar sürüklemesi iptal edilir veya uygulama arka plana alınırsa konuşma durdurulur; çekmece kapanınca (`AssistantDrawerContainer.onDidClose`) ya da uygulama tekrar aktif olunca (`resumeQuizFlowIfNeeded`) bekleyen soru geçişi güvenle tamamlanır.
+- **Eşleştirme Karosu Telaffuzu:** Eşleştirme fazlarında (`.match` ve `.matchMistakeReview`) dokunularak seçilen/eşleştirilen her karonun ana kelimesi (`MatchTileTapOutcome.spokenTerm?.word`) tahtayı kilitlemeden bir kez seslendirilir; seçili bir karoya tekrar basıp seçimi iptal ederken (`.deselected`) seslendirme yapılmaz.
+- **Manuel Tekrar:** Sınav kartındaki hoparlör simgesine basıldığında (aktif konuşma ve doğru seçim kilidi yokken) hedef kelime tekrar okunur ve okuma bitene kadar şıklar kilitli tutulur.
+- **VoiceOver Koruması:** VoiceOver etkinken (`accessibilityVoiceOverEnabled`) ekran okuyucuyla ses çakışmasını önlemek için tüm otomatik seslendirmeler (soru açılışı, şık seçimi ve eşleştirme karosu) atlanır ve şık kilidi uygulanmaz; hoparlör düğmesiyle manuel dinleme aktif kalır.
 - Ses seçim sırası: `en-US` → `en-GB` → sistemdeki ilk `en*` sesi.
-- Konuşma hızı: `AVSpeechUtteranceDefaultSpeechRate * 0.92` (öğrenme için hafif yavaşlatılmış, net telaffuz), `pitchMultiplier = 1.0`, sıfır ön/arka gecikme.
-- Ses oturumu: `.playback`, mode `.spokenAudio`, opsiyon `.duckOthers` (arka planda müzik çalıyorsa kısar, bitince `.notifyOthersOnDeactivation` ile geri yükseltir).
-- Otomatik durdurma: Soru değiştiğinde, faz değiştiğinde, uygulama aktif olmaktan çıktığında (`scenePhase != .active`), asistan açıldığında veya `LevelPlayView` kapatıldığında/ekrandan kalktığında bekleyen `autoSpeakTask` iptal edilir ve `speaker.stop()` çağrılır.
+- Konuşma hızı: `AVSpeechUtteranceDefaultSpeechRate * 0.9` (`speechRateMultiplier = 0.9`, öğrenme için net telaffuz), `pitchMultiplier = 1.0`, sıfır ön/arka gecikme.
+- **Güvenlik Zaman Aşımı (`safetyTimeoutTask`):** `AVSpeechSynthesizer` sistem delegate'inin olağan dışı durumlarda `didFinish` göndermemesi ihtimaline karşı kelime uzunluğuna göre `3.5–7.0 s` güvenlik zaman aşımı uygulanır; böylece şık kilidi veya soru geçişi asla kilitli kalmaz.
+- Ses oturumu: `.playback`, mode `.spokenAudio`, opsiyon `.duckOthers` (arka planda müzik çalıyorsa kısar, bitince `.notifyOthersOnDeactivation` ile geri yükseltir; art arda konuşmalarda oturum gereksiz kapatılıp açılmaz).
+- Otomatik durdurma: Soru değiştiğinde, faz değiştiğinde, uygulama aktif olmaktan çıktığında (`scenePhase != .active`), asistan açıldığında veya `LevelPlayView` kapatıldığında/ekrandan kalktığında bekleyen `quizSpeechTask` iptal edilir ve `speaker.stop()` çağrılır.
 
 ---
 
@@ -314,7 +320,7 @@ Uygulama doğrudan `LevelMapView` ile açılır (navigasyon çubuğu gizlidir: `
   - `AssistantDrawerContainer`: Reduce Motion açıksa yatay kayma hareketi yerine yumuşak opaklık geçişi (`0.2s` crossfade) kullanır.
 - **VoiceOver & Semantik Etiketler:**
   - `LevelCardView`: Duruma göre zenginleştirilmiş Türkçe `.accessibilityLabel` (kilitli, kayıtlı etap, tamamlandı + yıldız, oyna).
-  - `LevelPlayView`: Seri kapsülünde `"Seri X"`; `AssistantButton`'da `"Kelime Asistanı"` + `.accessibilityHint("Cihaz içi kelime asistanını sağdan açar")`; VoiceOver etkinken (`accessibilityVoiceOverEnabled`) soru açılışındaki otomatik seslendirme ekran okuyucuyla çakışmamak için atlanır (`"Kelimeyi seslendir"` düğmesi manuel olarak kullanılabilir kalır).
+  - `LevelPlayView`: Seri kapsülünde `"Seri X"`; `AssistantButton`'da `"Kelime Asistanı"` + `.accessibilityHint("Cihaz içi kelime asistanını sağdan açar")`; VoiceOver etkinken (`accessibilityVoiceOverEnabled`) soru açılışı, şık seçimi ve eşleştirme karosu otomatik seslendirmeleri ekran okuyucuyla çakışmamak için atlanır ve şık kilidi uygulanmaz (`"Kelimeyi seslendir"` düğmesi manuel olarak kullanılabilir kalır).
   - `AssistantDrawerContainer`: Çekmece açıkken arkadaki oyun içeriği `.accessibilityHidden(true)` ile gizlenir, soldaki karartma katmanı `"Kelime Asistanını Kapat"` düğmesi olarak sunulur ve `.accessibilityAction(.escape)` ile iki parmak kaçış hareketiyle kapatma desteklenir.
   - `MistakeReviewBannerView`: Çoklu vuruş modunda `"Bu kelime için X / Y doğru"`.
   - `MatchBoardView`: Gizli ölçüm katmanı `.accessibilityHidden(true)` ve `.allowsHitTesting(false)` ile ekran okuyucudan gizlenir.
@@ -417,10 +423,13 @@ stateDiagram-v2
 | `quizReviewMasteryHits` | `1` | `LevelSessionModel.swift` | Sınav yanlış tekrarında ustalık için gereken temiz doğru sayısı |
 | Yanlış karo sıfırlama | `280 ms` | `LevelSessionModel.swift` | Kırmızı vurgu ve sarsılma sonrası `wrongTileIDs` temizliği |
 | Eşleştirme faz geçişi | `180 ms` | `LevelSessionModel.swift` | Match / MatchReview → yeni MatchReview turu veya Quiz geçiş gecikmesi |
-| Sınav geçişi (temiz / yanlışlı) | `240 ms` / `300 ms` | `LevelSessionModel.swift` | Doğru şık sonrası sonraki soruya geçiş |
-| Tekrar geçişi (temiz / yanlışlı) | `200 ms` / `280 ms` | `LevelSessionModel.swift` | Sınav tekrarında sonraki soruya geçiş |
+| Sınav geçişi (temiz / yanlışlı — VoiceOver/ses kapalı) | `240 ms` / `300 ms` | `LevelSessionModel.swift` | Otomatik seslendirme atlandığında doğru şık sonrası sonraki soruya geçiş |
+| Tekrar geçişi (temiz / yanlışlı — VoiceOver/ses kapalı) | `200 ms` / `280 ms` | `LevelSessionModel.swift` | Otomatik seslendirme atlandığında sınav tekrarında sonraki soruya geçiş |
 | Etap kaydı balonu süresi | `900 ms` | `LevelPlayView.swift` | `"ETAP X KAYDEDİLDİ!"` görünür kalma süresi |
-| Otomatik soru seslendirme gecikmesi | `160 ms` | `LevelPlayView.swift` | Çoktan seçmeli soru kartı açıldığında tek seferlik otomatik telaffuz gecikmesi |
+| Otomatik soru seslendirme gecikmesi | `160 ms` | `LevelPlayView.swift` | Çoktan seçmeli soru kartı açıldığında tek seferlik otomatik telaffuz başlangıç gecikmesi |
+| Doğru şık telaffuzu sonrası geçiş gecikmesi | `140 ms` | `LevelPlayView.swift` | Doğru şıkkın okunması tamamlandıktan sonra sonraki soruya geçiş beklemesi |
+| Telaffuz hız çarpanı (`speechRateMultiplier`) | `0.9` | `WordSpeaker.swift` | `AVSpeechUtteranceDefaultSpeechRate * 0.9` İngilizce okuma hızı |
+| Telaffuz güvenlik zaman aşımı | `3.5–7.0 s` | `WordSpeaker.swift` | Delegate çağrısı gelmezse ses kilidini açan üst koruma süresi |
 | Yıldız açılış aralığı | `160 ms × 3` | `LevelVictoryView.swift` | Zafer ekranında 1→2→3 yıldız sıralı belirme |
 | Kutlama / kısa patlama süresi | `1.15 s` / `0.58 s` | `PopBurstView.swift` | Canvas parçacık animasyonu süresi |
 | AI stream UI güncelleme aralığı | `80 ms` | `WordAssistantModel.swift` | `ContinuousClock` tabanlı UI throttling |
@@ -513,23 +522,23 @@ Eşleştirme tahtası, karoların asla üst üste binmemesini ve her eşleşmede
 
 ## 7. Kod Tabanı Envanteri (Dosya Bazlı Referans)
 
-Toplam **59 Swift dosyası**, **7.395 satır kod** (+ `synonyms.csv`, `daily_synonyms.csv` ve `Assets.xcassets`).
+Toplam **61 Swift dosyası**, **7.716 satır kod** (+ `synonyms.csv`, `daily_synonyms.csv` ve `Assets.xcassets`).
 
 ### 7.1 Giriş Noktası (1 dosya, 13 satır)
 | Dosya | Satır | Sorumluluk |
 |---|---|---|
 | `SynPop/SynPopApp.swift` | 13 | `@main` uygulama girişi; `WordLibrary` ve `ProgressStore` kök `@State` örneklerini oluşturup `ContentView`'a enjekte eder. |
 
-### 7.2 Modeller ve İş Mantığı — `SynPop/Models/` (31 dosya, 3.286 satır)
+### 7.2 Modeller ve İş Mantığı — `SynPop/Models/` (33 dosya, 3.435 satır)
 | Dosya | Satır | Tür / Rol | Kritik Semboller |
 |---|---|---|---|
 | `WordAssistantModel.swift` | 946 | `@Observable` AI denetleyicisi | `FoundationModels` streaming, termal kontrol, 80ms throttle, KV-cache sıfırlama, `syncContext(key:)`, `clearMessages(resettingContext:)`, `presentCachedTermIfAvailable`, `presentCachedSendIfAvailable`, `regenerate(messageID:)`, önbellek takip köprüsü, hata kurtarma |
-| `LevelSessionModel.swift` | 812 | `@Observable` oyun motoru | 4 fazlı FSM, sabit 25'lik etap kurulumu, her etaba girişte taze etap içi eşleştirme/sınav karıştırma, tur bazlı stage-local tekrar, checkpoint tetikleme, `sessionID`, `assistantContextKey`, `cancelPendingTasks()`, doğruluk/yıldız/seri |
+| `LevelSessionModel.swift` | 863 | `@Observable` oyun motoru | 4 fazlı FSM, sabit 25'lik etap kurulumu, her etaba girişte taze etap içi eşleştirme/sınav karıştırma, tur bazlı stage-local tekrar, `MatchTileTapOutcome` / `QuizSelectionOutcome`, ertelenebilir sınav geçişi (`deferAdvance`, `completePendingQuizAdvance`, `schedulePendingQuizAdvance`), checkpoint tetikleme, `sessionID`, `assistantContextKey`, `cancelPendingTasks()`, doğruluk/yıldız/seri |
 | `AssistantAnswerCache.swift` | 255 | `@MainActor` kalıcı önbellek | RAM + `Application Support` atomik JSON (`1.000` terim LRU), lazy `preload()`, `350ms` debounced sıraya dizilmiş arka plan yazımı, `flush()`, `promptVersion` doğrulaması, `isExcludedFromBackup` |
 | `AssistantQueryNormalizer.swift` | 254 | Sorgu normalizasyon motoru | `resolveLookupTerm(from:visibleTerms:)`, `cacheKey(for:languageCode:)`, ekrandaki bağlam eşleştirme, Türkçe/İngilizce soru kalıbı soyma, kıvrık apostrof normalizasyonu, takip sorusu ayrımı |
 | `WordLibrary.swift` | 243 | `@Observable` kelime deposu | Çift CSV yükleme (`synonyms.csv` + `daily_synonyms.csv`), `relatedWords` grafı, `groupsConflict`, CSV sırasına göre sabit 100'lük bölüm ve 25'lik etap bölme (`partitionIntoEtaps`), checkpoint doğrulama, günlük imza (`dailyDeckSignature`) |
+| `WordSpeaker.swift` | 188 | `@Observable` TTS yöneticisi | Lazy `AVSpeechSynthesizer`, `0.9×` okuma hızı, `speak(_:)` ve `async speakAndWait(_:)`, `3.5–7.0s` güvenlik zaman aşımı, `en-US`/`en-GB` ses seçimi, `AVAudioSession` `.duckOthers`, `nonisolated` delegate köprüsü |
 | `ProgressStore.swift` | 146 | `@Observable` kalıcılık deposu | `UserDefaults` JSON I/O (`records`, `checkpoints`), günlük deste imza senkronizasyonu (`syncDailyDeck`), kilit kontrolü, en iyi skor güncelleme, bölüm sıfırlama |
-| `WordSpeaker.swift` | 115 | `@Observable` TTS yöneticisi | Lazy `AVSpeechSynthesizer`, `en-US`/`en-GB` ses seçimi, `AVAudioSession` `.duckOthers`, `nonisolated` delegate köprüsü |
 | `LevelTheme.swift` | 62 | Tema değer tipi | 6 `Woodland*` renk çifti + `LevelTheme.daily` (`WoodlandDaily*`), gradyan, SF Symbol, `forLevel(_:)` |
 | `AssistantAvailability.swift` | 51 | AI durum enum'u | `.ready`, `.deviceNotEligible`, `.appleIntelligenceNotEnabled`, `.modelNotReady` + Türkçe metin/ikon |
 | `AssistantMessage.swift` | 41 | Mesaj modeli (`Sendable`) | `role`, `text`, `isStreaming`, `isError`, `fallbackQuery`, `isCached`, `isEnglishFallback`, `lookupRawTerm`, `cacheKey`, `timestamp` |
@@ -541,6 +550,7 @@ Toplam **59 Swift dosyası**, **7.395 satır kod** (+ `synonyms.csv`, `daily_syn
 | `GameLevel.swift` | 23 | Bölüm değer tipi | `dailyNumber = 0`, `isDaily`, `number`, `groups`, `theme`, `title` ("Günlük" / "Bölüm N"), `previewWords` |
 | `EtapPhase.swift` | 21 | Faz enum'u | `.match`, `.matchMistakeReview`, `.quiz`, `.quizMistakeReview`, `.mode`, `.isMatchStage` |
 | `LevelCheckpoint.swift` | 20 | Kayıt modeli (`Codable`) | `roundGroupIDs`, `completedEtapCount`, `completedSteps`, `mistakes`, `maxStreak`, `streak`, `nextEtapNumber` |
+| `MatchTileTapOutcome.swift` | 18 | Eşleştirme dokunma sonucu | `.ignored`, `.selected`, `.deselected`, `.matched`, `.mismatched`, `spokenTerm` |
 | `QuizQuestion.swift` | 17 | Soru modeli | `groupID`, `prompt`, `correctAnswer`, `options` |
 | `SynonymGroup.swift` | 16 | Eş anlamlı grubu | `terms`, deterministik kanonik `id`, `isMultiSynonym` |
 | `AppAppearance.swift` | 15 | Tema modu enum'u | `.system`, `.light`, `.dark` → `ColorScheme?` |
@@ -552,22 +562,23 @@ Toplam **59 Swift dosyası**, **7.395 satır kod** (+ `synonyms.csv`, `daily_syn
 | `CachedAssistantAnswer.swift` | 9 | `nonisolated` önbellek kaydı (`Codable`, `Sendable`) | `answer`, `languageCode`, `promptVersion`, `updatedAt`, `lastAccessedAt` |
 | `AssistantCachePayload.swift` | 8 | `nonisolated` disk zarfı (`Codable`, `Sendable`) | `currentSchemaVersion = 1`, `schemaVersion`, `entries` |
 | `LevelRecord.swift` | 7 | Bölüm rekoru (`Codable`) | `isCompleted`, `bestStars`, `bestAccuracy` |
+| `QuizSelectionOutcome.swift` | 7 | Sınav şık seçim sonucu | `.ignored`, `.wrong(SynonymTerm)`, `.correct(SynonymTerm)` |
 | `MatchStageData.swift` | 6 | Tahta veri sarmalayıcısı | Benzersiz `id: UUID`, `pairs: [MatchPair]` |
 | `AssistantRole.swift` | 6 | Mesaj rolü (`Sendable`) | `.user`, `.assistant` |
 
-### 7.3 Ekranlar — `SynPop/Views/` (16 dosya, 3.121 satır)
+### 7.3 Ekranlar — `SynPop/Views/` (16 dosya, 3.293 satır)
 | Dosya | Satır | Sorumluluk |
 |---|---|---|
-| `LevelPlayView.swift` | 481 | Ana oyun ekranı: `AssistantDrawerContainer` sarmalayıcısı, HUD, faz geçişleri, callout balonu, `PopBurstView`, asistan bağlamı ve `AssistantContextKey` senkronizasyonu, `WordSpeaker` yaşam döngüsü ve soru açılışında tek seferlik otomatik seslendirme (`scenePhase`/VoiceOver/çekmece korumalı), kapanışta görev iptali, günlük/normal bölüm tamamlama kaydı |
+| `LevelPlayView.swift` | 647 | Ana oyun ekranı: `AssistantDrawerContainer` sarmalayıcısı, HUD, faz geçişleri, callout balonu, `PopBurstView`, asistan bağlamı ve `AssistantContextKey` senkronizasyonu, `WordSpeaker` yaşam döngüsü, soru açılış/şık seçim ses kilidi ve telaffuz sonrası geçiş koordinasyonu, eşleştirme karosu seslendirmesi (`scenePhase`/VoiceOver/çekmece korumalı), kapanışta görev iptali, günlük/normal bölüm tamamlama kaydı |
 | `LevelCardView.swift` | 328 | Harita kartı (Günlük + Normal): 4 görsel durum, eşit yükseklikli `"Günlük"` / numara gösterimi, kilitli sarsılma, `Resetle` context menu, VoiceOver etiketi |
 | `WordAssistantView.swift` | 318 | Asistan çekmece içeriği: başlık, uyarı bandı, kelime çipleri, önbellek öncelikli çip/metin yönlendirmesi, `LazyVStack` sohbet, yerinde yenileme köprüsü, throttled auto-scroll, composer, `dismissKeyboardTrigger` ve `onClose` köprüsü, `.translationPresentation`, `scenePhase` kaynak salımı |
-| `AssistantDrawerContainer.swift` | 304 | Sağdan açılan asistan çekmecesi kapsayıcısı: sağ kenar ipucu hapı, karartmalı arka plan düğmesi, `0.32s` taşmasız yay animasyonu, `TrailingDrawerPanGesture` 1:1 interaktif açma/kapama, nesil korumalı kapanış temizliği, klavye izolasyonu ve Reduce Motion / VoiceOver erişilebilirliği |
+| `AssistantDrawerContainer.swift` | 306 | Sağdan açılan asistan çekmecesi kapsayıcısı: sağ kenar ipucu hapı, karartmalı arka plan düğmesi, `0.32s` taşmasız yay animasyonu, `TrailingDrawerPanGesture` 1:1 interaktif açma/kapama, nesil korumalı kapanış temizliği (`onDidClose`), klavye izolasyonu ve Reduce Motion / VoiceOver erişilebilirliği |
 | `AssistantMessageBubble.swift` | 241 | Kullanıcı/asistan sohbet balonu: `@State` önbellekli inline Markdown (`AttributedString`), `"Düşünüyor..."` durumu, `"Kayıtlı"` göstergesi, `"Yeniden oluştur"` ve çevrimdışı çeviri butonları (`ViewThatFits`) |
 | `LevelMapView.swift` | 228 | Ana harita ekranı: marka başlığı, tema geçişi, normal havuz yıldız/bölüm/kelime sayaçları, 1. sırada Günlük kartı + ardından normal bölümler (`LazyVGrid`), bölüm sıfırlama |
 | `MatchBoardView.swift` | 225 | Dağınık eşleştirme arenası: hafif gizli ölçüm katmanı, `ScatteredPlacementEngine` entegrasyonu, `boardSize` histerezisi, `pruneStaleMeasurements()` |
 | `LevelVictoryView.swift` | 188 | Bölüm ve Günlük tamamlama kartı: 3 aşamalı yıldız animasyonu, kilit açma veya günlük tamamlama bildirimi, 3 istatistik hapı, sonraki/tekrar/harita aksiyonları |
 | `MatchTileButton.swift` | 175 | 3D dokunsal kelime karosu: taban dudağı, üst parlama, normal/seçili/yanlış durumları, `ShakeModifier` |
-| `QuizStageView.swift` | 143 | Çoktan seçmeli soru kartı + seslendirme butonu + A–D `QuizOptionButton` listesi |
+| `QuizStageView.swift` | 147 | Çoktan seçmeli soru kartı + seslendirme butonu + A–D `QuizOptionButton` listesi (konuşma sırasında `isInteractionLocked` kilidi) |
 | `QuizOptionButton.swift` | 126 | A–D şık butonu: harf rozeti, doğru/yanlış renk ve ikonlar, `ShakeModifier`, pasiflik kilidi |
 | `ContentView.swift` | 122 | Kök navigasyon, görünüm modu (`@AppStorage`), `WordAssistantModel` sahipliği ve `LevelPlayView`'a enjeksiyonu, haritaya dönüşte sohbet temizliği, günlük deste imza senkronizasyonu, sabit bölüm/checkpoint oturum orkestrasyonu |
 | `MistakeReviewBannerView.swift` | 72 | Yanlış tekrarı üst şeridi: kalan kelime sayacı veya `requiredCleanHits > 1` için nokta ilerleme göstergesi |
@@ -626,7 +637,7 @@ Toplam **59 Swift dosyası**, **7.395 satır kod** (+ `synonyms.csv`, `daily_syn
 #### Veri Yapısı ve Sistem Kaynak Optimizasyonları
 13. **`@ObservationIgnored` Tembel Havuzlar (`LevelSessionModel`):** `levelTermPool` ve `globalTermPool` lazy oluşturulur ve `@ObservationIgnored` işaretlenerek SwiftUI gözlem izleme maliyetinden muaf tutulur.
 14. **Ölçüm Temizliği (`MatchBoardView.pruneStaleMeasurements`):** Eşleşip tahtadan çıkan karoların UUID'leri `measuredSizes` ve `placements` sözlüklerinden silinir; uzun etaplarda sözlük büyümesi sıfırlanır.
-15. **Tembel Ses Motoru (`WordSpeaker`):** `AVSpeechSynthesizer` ve ses seçimi ilk çoktan seçmeli soru seslendirmesine (otomatik veya manuel) kadar oluşturulmaz (eşleştirme fazında ses kaynakları hiç ayrılmaz); konuşma bitince/iptal edilince `AVAudioSession` hemen pasif edilir.
+15. **Tembel Ses Motoru (`WordSpeaker`):** `AVSpeechSynthesizer` ve ses seçimi ilk seslendirme çağrısına (eşleştirme karosu dokunuşu veya sınav sorusu/şık seslendirmesi) kadar oluşturulmaz; konuşma bitince/iptal edilince `AVAudioSession` hemen pasif edilir (art arda konuşmalarda oturum gereksiz kapatılıp açılmaz).
 
 ### 8.2 Algoritmik Karmaşıklık Tablosu
 

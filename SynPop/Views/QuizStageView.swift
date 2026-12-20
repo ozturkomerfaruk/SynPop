@@ -6,6 +6,7 @@ struct QuizStageView: View {
     let selectedCorrectID: String?
     let selectedWrongIDs: Set<String>
     let isSpeaking: Bool
+    let isInteractionLocked: Bool
     let onSpeak: () -> Void
     let onSelect: (SynonymTerm) -> Void
 
@@ -65,6 +66,7 @@ struct QuizStageView: View {
                     .padding(6)
                     .contentShape(.rect)
                     .buttonStyle(.plain)
+                    .disabled(isInteractionLocked || selectedCorrectID != nil)
                     .padding(4)
             }
 
@@ -80,7 +82,7 @@ struct QuizStageView: View {
                         theme: theme,
                         isCorrect: isCorrect,
                         isWrong: isWrong,
-                        isDisabled: selectedCorrectID != nil || isWrong
+                        isDisabled: isInteractionLocked || selectedCorrectID != nil || isWrong
                     ) {
                         onSelect(option)
                     }
@@ -109,6 +111,7 @@ struct QuizStageView: View {
             selectedCorrectID: nil,
             selectedWrongIDs: [],
             isSpeaking: false,
+            isInteractionLocked: false,
             onSpeak: {}
         ) { _ in }
         .padding()
@@ -135,6 +138,7 @@ struct QuizStageView: View {
             selectedCorrectID: nil,
             selectedWrongIDs: [],
             isSpeaking: true,
+            isInteractionLocked: true,
             onSpeak: {}
         ) { _ in }
         .padding()

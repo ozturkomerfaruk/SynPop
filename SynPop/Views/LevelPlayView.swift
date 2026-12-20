@@ -19,10 +19,14 @@ struct LevelPlayView: View {
     @State private var visibleCallout = ""
     @State private var isShowingCallout = false
     @State private var calloutTask: Task<Void, Never>?
-    @State private var autoSpeakTask: Task<Void, Never>?
+    @State private var quizSpeechTask: Task<Void, Never>?
     @State private var lastAutoSpokenQuestionID: UUID?
+    @State private var isQuizInteractionLocked = false
+    @State private var isPromptSpeaking = false
+    @State private var pendingAdvanceQuestionID: UUID?
 
     private let autoSpeakDelayMilliseconds = 160
+    private let postAnswerSpeechAdvanceDelayMilliseconds = 140
 
     init(
         level: GameLevel,
@@ -63,7 +67,8 @@ struct LevelPlayView: View {
             isOpen: $isAssistantOpen,
             assistant: assistant,
             theme: level.theme,
-            onPrepareOpen: prepareAssistantContext
+            onPrepareOpen: prepareAssistantContext,
+            onDidClose: resumeQuizFlowIfNeeded
         ) {
             ZStack {
                 SynPopBackground(theme: level.theme)
@@ -195,7 +200,7 @@ struct LevelPlayView: View {
                             theme: level.theme,
                             selectedTile: session.selectedTile,
                             wrongTileIDs: session.wrongTileIDs,
-                            onTap: session.tapMatchTile
+                            onTap: handleMatchTileTap
                         )
                         .id(board.id)
                         .padding(.horizontal, 6)
@@ -217,11 +222,12 @@ struct LevelPlayView: View {
                                 theme: level.theme,
                                 selectedCorrectID: session.selectedCorrectOptionID,
                                 selectedWrongIDs: session.selectedWrongOptionIDs,
-                                isSpeaking: speaker.isSpeaking,
+                                isSpeaking: isPromptSpeaking,
+                                isInteractionLocked: isQuizInteractionLocked,
                                 onSpeak: {
                                     speakQuestionManually(question)
                                 },
-                                onSelect: session.selectQuizOption
+                                onSelect: handleQuizOptionSelection
                             )
                             .id(question.id)
                             .transition(.asymmetric(
@@ -282,7 +288,11 @@ struct LevelPlayView: View {
         }
         .onDisappear {
             calloutTask?.cancel()
-            autoSpeakTask?.cancel()
+            quizSpeechTask?.cancel()
+            quizSpeechTask = nil
+            isPromptSpeaking = false
+            isQuizInteractionLocked = false
+            pendingAdvanceQuestionID = nil
             session.cancelPendingTasks()
             speaker.stop()
         }
@@ -325,61 +335,214 @@ struct LevelPlayView: View {
         }
     }
 
+    private func handleMatchTileTap(_ tile: MatchTile) {
+        let outcome = session.tapMatchTile(tile)
+        guard !isVoiceOverEnabled,
+              scenePhase == .active,
+              !isAssistantOpen,
+              let spokenTerm = outcome.spokenTerm else {
+            return
+        }
+        speaker.speak(spokenTerm.word)
+    }
+
     private func handleQuizQuestionChange() {
-        autoSpeakTask?.cancel()
+        quizSpeechTask?.cancel()
+        quizSpeechTask = nil
+        pendingAdvanceQuestionID = nil
+        isPromptSpeaking = false
         speaker.stop()
 
-        guard let question = session.activeQuizQuestion else { return }
+        guard let question = session.activeQuizQuestion else {
+            isQuizInteractionLocked = false
+            return
+        }
+
         scheduleAutoSpeak(for: question)
     }
 
     private func handleScenePhaseChange(_ newPhase: ScenePhase) {
         if newPhase != .active {
-            autoSpeakTask?.cancel()
+            quizSpeechTask?.cancel()
+            quizSpeechTask = nil
+            isPromptSpeaking = false
+            isQuizInteractionLocked = false
             speaker.stop()
-        } else if !isAssistantOpen,
-                  let question = session.activeQuizQuestion,
-                  session.selectedCorrectOptionID == nil {
+        } else {
+            resumeQuizFlowIfNeeded()
+        }
+    }
+
+    private func resumeQuizFlowIfNeeded() {
+        guard scenePhase == .active, !isAssistantOpen else { return }
+
+        if let pendingID = pendingAdvanceQuestionID,
+           session.activeQuizQuestion?.id == pendingID {
+            pendingAdvanceQuestionID = nil
+            isQuizInteractionLocked = false
+            session.schedulePendingQuizAdvance(delayMilliseconds: postAnswerSpeechAdvanceDelayMilliseconds)
+            return
+        }
+
+        if let question = session.activeQuizQuestion,
+           session.selectedCorrectOptionID == nil {
             scheduleAutoSpeak(for: question)
         }
     }
 
     private func scheduleAutoSpeak(for question: QuizQuestion) {
-        guard scenePhase == .active,
-              !isVoiceOverEnabled,
-              lastAutoSpokenQuestionID != question.id else {
+        guard !isVoiceOverEnabled,
+              scenePhase == .active,
+              !isAssistantOpen,
+              lastAutoSpokenQuestionID != question.id,
+              session.selectedCorrectOptionID == nil else {
+            isPromptSpeaking = false
+            isQuizInteractionLocked = false
             return
         }
 
-        autoSpeakTask?.cancel()
+        quizSpeechTask?.cancel()
+        isPromptSpeaking = false
+        isQuizInteractionLocked = true
+
         let questionID = question.id
         let word = question.prompt.word
 
-        autoSpeakTask = Task {
+        quizSpeechTask = Task {
             try? await Task.sleep(for: .milliseconds(autoSpeakDelayMilliseconds))
             guard !Task.isCancelled,
                   scenePhase == .active,
                   !isVoiceOverEnabled,
+                  !isAssistantOpen,
                   session.activeQuizQuestion?.id == questionID,
                   session.selectedCorrectOptionID == nil,
                   lastAutoSpokenQuestionID != questionID else {
+                if session.activeQuizQuestion?.id == questionID,
+                   session.selectedCorrectOptionID == nil {
+                    isPromptSpeaking = false
+                    isQuizInteractionLocked = false
+                }
                 return
             }
-            lastAutoSpokenQuestionID = questionID
-            speaker.speak(word)
+
+            isPromptSpeaking = true
+            let finished = await speaker.speakAndWait(word)
+
+            guard !Task.isCancelled,
+                  session.activeQuizQuestion?.id == questionID else {
+                return
+            }
+
+            if finished {
+                lastAutoSpokenQuestionID = questionID
+            }
+            isPromptSpeaking = false
+            isQuizInteractionLocked = false
+        }
+    }
+
+    private func handleQuizOptionSelection(_ option: SynonymTerm) {
+        guard !isQuizInteractionLocked,
+              let question = session.activeQuizQuestion else {
+            return
+        }
+
+        let shouldSpeakOption = !isVoiceOverEnabled && scenePhase == .active && !isAssistantOpen
+        let outcome = session.selectQuizOption(option, deferAdvance: shouldSpeakOption)
+
+        switch outcome {
+        case .ignored:
+            return
+        case .wrong(let tappedOption):
+            guard shouldSpeakOption else { return }
+            speakSelectedQuizOption(
+                tappedOption.word,
+                questionID: question.id,
+                advanceAfterSpeech: false
+            )
+        case .correct(let tappedOption):
+            guard shouldSpeakOption else { return }
+            pendingAdvanceQuestionID = question.id
+            speakSelectedQuizOption(
+                tappedOption.word,
+                questionID: question.id,
+                advanceAfterSpeech: true
+            )
+        }
+    }
+
+    private func speakSelectedQuizOption(
+        _ word: String,
+        questionID: UUID,
+        advanceAfterSpeech: Bool
+    ) {
+        quizSpeechTask?.cancel()
+        isPromptSpeaking = false
+        isQuizInteractionLocked = true
+
+        quizSpeechTask = Task {
+            let finished = await speaker.speakAndWait(word)
+
+            guard !Task.isCancelled,
+                  session.activeQuizQuestion?.id == questionID else {
+                return
+            }
+
+            if advanceAfterSpeech {
+                if finished {
+                    try? await Task.sleep(for: .milliseconds(postAnswerSpeechAdvanceDelayMilliseconds))
+                }
+                guard !Task.isCancelled,
+                      scenePhase == .active,
+                      !isAssistantOpen,
+                      pendingAdvanceQuestionID == questionID,
+                      session.activeQuizQuestion?.id == questionID else {
+                    return
+                }
+
+                pendingAdvanceQuestionID = nil
+                isQuizInteractionLocked = false
+                session.completePendingQuizAdvance()
+            } else {
+                isQuizInteractionLocked = false
+            }
         }
     }
 
     private func speakQuestionManually(_ question: QuizQuestion) {
-        autoSpeakTask?.cancel()
+        guard !isQuizInteractionLocked,
+              session.selectedCorrectOptionID == nil,
+              session.activeQuizQuestion?.id == question.id else {
+            return
+        }
+
+        quizSpeechTask?.cancel()
         lastAutoSpokenQuestionID = question.id
-        speaker.speak(question.prompt.word)
+        isPromptSpeaking = true
+        isQuizInteractionLocked = true
+
+        let questionID = question.id
+        let word = question.prompt.word
+
+        quizSpeechTask = Task {
+            _ = await speaker.speakAndWait(word)
+            guard !Task.isCancelled,
+                  session.activeQuizQuestion?.id == questionID else {
+                return
+            }
+            isPromptSpeaking = false
+            isQuizInteractionLocked = false
+        }
     }
 
     private func closeLevel() {
         isAssistantOpen = false
         calloutTask?.cancel()
-        autoSpeakTask?.cancel()
+        quizSpeechTask?.cancel()
+        quizSpeechTask = nil
+        isPromptSpeaking = false
+        isQuizInteractionLocked = false
+        pendingAdvanceQuestionID = nil
         session.cancelPendingTasks()
         speaker.stop()
         onClose()
@@ -390,7 +553,10 @@ struct LevelPlayView: View {
     }
 
     private func prepareAssistantContext() -> AssistantContext {
-        autoSpeakTask?.cancel()
+        quizSpeechTask?.cancel()
+        quizSpeechTask = nil
+        isPromptSpeaking = false
+        isQuizInteractionLocked = false
         speaker.stop()
         if let questionID = session.activeQuizQuestion?.id {
             lastAutoSpokenQuestionID = questionID
