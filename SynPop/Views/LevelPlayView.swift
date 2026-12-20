@@ -6,6 +6,7 @@ struct LevelPlayView: View {
     let library: WordLibrary
     let progress: ProgressStore
     let assistant: WordAssistantModel
+    let speaker: WordSpeaker
     let onSelectNextLevel: (GameLevel) -> Void
     let onReplay: () -> Void
     let onClose: () -> Void
@@ -14,13 +15,13 @@ struct LevelPlayView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverEnabled
     @State private var session: LevelSessionModel
-    @State private var speaker = WordSpeaker()
     @State private var isAssistantOpen = false
     @State private var visibleCallout = ""
     @State private var isShowingCallout = false
     @State private var calloutTask: Task<Void, Never>?
-    @State private var quizSpeechTask: Task<Void, Never>?
+    @State private var speechTask: Task<Void, Never>?
     @State private var lastAutoSpokenQuestionID: UUID?
+    @State private var isMatchInteractionLocked = false
     @State private var isQuizInteractionLocked = false
     @State private var isPromptSpeaking = false
     @State private var pendingAdvanceQuestionID: UUID?
@@ -34,6 +35,7 @@ struct LevelPlayView: View {
         library: WordLibrary,
         progress: ProgressStore,
         assistant: WordAssistantModel,
+        speaker: WordSpeaker? = nil,
         onSelectNextLevel: @escaping (GameLevel) -> Void,
         onReplay: @escaping () -> Void,
         onClose: @escaping () -> Void
@@ -43,6 +45,7 @@ struct LevelPlayView: View {
         self.library = library
         self.progress = progress
         self.assistant = assistant
+        self.speaker = speaker ?? WordSpeaker()
         self.onSelectNextLevel = onSelectNextLevel
         self.onReplay = onReplay
         self.onClose = onClose
@@ -68,7 +71,7 @@ struct LevelPlayView: View {
             assistant: assistant,
             theme: level.theme,
             onPrepareOpen: prepareAssistantContext,
-            onDidClose: resumeQuizFlowIfNeeded
+            onDidClose: resumeAudioFlowIfNeeded
         ) {
             ZStack {
                 SynPopBackground(theme: level.theme)
@@ -200,6 +203,7 @@ struct LevelPlayView: View {
                             theme: level.theme,
                             selectedTile: session.selectedTile,
                             wrongTileIDs: session.wrongTileIDs,
+                            isInteractionLocked: isMatchInteractionLocked,
                             onTap: handleMatchTileTap
                         )
                         .id(board.id)
@@ -279,6 +283,9 @@ struct LevelPlayView: View {
         }
         .onChange(of: session.popCalloutID, triggerCallout)
         .onChange(of: session.isLevelComplete, handleLevelCompletion)
+        .onChange(of: session.currentMatchData?.id) {
+            isMatchInteractionLocked = false
+        }
         .onChange(of: session.activeQuizQuestion?.id, initial: true) {
             handleQuizQuestionChange()
         }
@@ -288,9 +295,10 @@ struct LevelPlayView: View {
         }
         .onDisappear {
             calloutTask?.cancel()
-            quizSpeechTask?.cancel()
-            quizSpeechTask = nil
+            speechTask?.cancel()
+            speechTask = nil
             isPromptSpeaking = false
+            isMatchInteractionLocked = false
             isQuizInteractionLocked = false
             pendingAdvanceQuestionID = nil
             session.cancelPendingTasks()
@@ -336,21 +344,55 @@ struct LevelPlayView: View {
     }
 
     private func handleMatchTileTap(_ tile: MatchTile) {
-        let outcome = session.tapMatchTile(tile)
-        guard !isVoiceOverEnabled,
-              scenePhase == .active,
-              !isAssistantOpen,
-              let spokenTerm = outcome.spokenTerm else {
+        guard !isMatchInteractionLocked else { return }
+
+        let shouldSpeak = !isVoiceOverEnabled && scenePhase == .active && !isAssistantOpen
+        let outcome = session.tapMatchTile(tile, deferPhaseAdvance: shouldSpeak)
+        guard shouldSpeak, let spokenTerm = outcome.spokenTerm else {
             return
         }
-        speaker.speak(spokenTerm.word)
+
+        let boardID = session.currentMatchData?.id
+        let shouldAdvancePhaseAfterSpeech = session.hasPendingMatchPhaseAdvance
+
+        speechTask?.cancel()
+        isPromptSpeaking = false
+        isMatchInteractionLocked = true
+
+        speechTask = Task {
+            let finished = await speaker.speakAndWait(spokenTerm.word)
+
+            guard !Task.isCancelled,
+                  session.currentMatchData?.id == boardID else {
+                return
+            }
+
+            if shouldAdvancePhaseAfterSpeech && session.hasPendingMatchPhaseAdvance {
+                if finished {
+                    try? await Task.sleep(for: .milliseconds(postAnswerSpeechAdvanceDelayMilliseconds))
+                }
+                guard !Task.isCancelled,
+                      scenePhase == .active,
+                      !isAssistantOpen,
+                      session.currentMatchData?.id == boardID,
+                      session.hasPendingMatchPhaseAdvance else {
+                    return
+                }
+
+                isMatchInteractionLocked = false
+                session.completePendingMatchPhaseAdvance()
+            } else {
+                isMatchInteractionLocked = false
+            }
+        }
     }
 
     private func handleQuizQuestionChange() {
-        quizSpeechTask?.cancel()
-        quizSpeechTask = nil
+        speechTask?.cancel()
+        speechTask = nil
         pendingAdvanceQuestionID = nil
         isPromptSpeaking = false
+        isMatchInteractionLocked = false
         speaker.stop()
 
         guard let question = session.activeQuizQuestion else {
@@ -363,18 +405,25 @@ struct LevelPlayView: View {
 
     private func handleScenePhaseChange(_ newPhase: ScenePhase) {
         if newPhase != .active {
-            quizSpeechTask?.cancel()
-            quizSpeechTask = nil
+            speechTask?.cancel()
+            speechTask = nil
             isPromptSpeaking = false
+            isMatchInteractionLocked = false
             isQuizInteractionLocked = false
             speaker.stop()
         } else {
-            resumeQuizFlowIfNeeded()
+            resumeAudioFlowIfNeeded()
         }
     }
 
-    private func resumeQuizFlowIfNeeded() {
+    private func resumeAudioFlowIfNeeded() {
         guard scenePhase == .active, !isAssistantOpen else { return }
+
+        if session.hasPendingMatchPhaseAdvance {
+            isMatchInteractionLocked = false
+            session.schedulePendingMatchPhaseAdvance(delayMilliseconds: postAnswerSpeechAdvanceDelayMilliseconds)
+            return
+        }
 
         if let pendingID = pendingAdvanceQuestionID,
            session.activeQuizQuestion?.id == pendingID {
@@ -401,14 +450,14 @@ struct LevelPlayView: View {
             return
         }
 
-        quizSpeechTask?.cancel()
+        speechTask?.cancel()
         isPromptSpeaking = false
         isQuizInteractionLocked = true
 
         let questionID = question.id
         let word = question.prompt.word
 
-        quizSpeechTask = Task {
+        speechTask = Task {
             try? await Task.sleep(for: .milliseconds(autoSpeakDelayMilliseconds))
             guard !Task.isCancelled,
                   scenePhase == .active,
@@ -476,11 +525,11 @@ struct LevelPlayView: View {
         questionID: UUID,
         advanceAfterSpeech: Bool
     ) {
-        quizSpeechTask?.cancel()
+        speechTask?.cancel()
         isPromptSpeaking = false
         isQuizInteractionLocked = true
 
-        quizSpeechTask = Task {
+        speechTask = Task {
             let finished = await speaker.speakAndWait(word)
 
             guard !Task.isCancelled,
@@ -516,7 +565,7 @@ struct LevelPlayView: View {
             return
         }
 
-        quizSpeechTask?.cancel()
+        speechTask?.cancel()
         lastAutoSpokenQuestionID = question.id
         isPromptSpeaking = true
         isQuizInteractionLocked = true
@@ -524,7 +573,7 @@ struct LevelPlayView: View {
         let questionID = question.id
         let word = question.prompt.word
 
-        quizSpeechTask = Task {
+        speechTask = Task {
             _ = await speaker.speakAndWait(word)
             guard !Task.isCancelled,
                   session.activeQuizQuestion?.id == questionID else {
@@ -538,9 +587,10 @@ struct LevelPlayView: View {
     private func closeLevel() {
         isAssistantOpen = false
         calloutTask?.cancel()
-        quizSpeechTask?.cancel()
-        quizSpeechTask = nil
+        speechTask?.cancel()
+        speechTask = nil
         isPromptSpeaking = false
+        isMatchInteractionLocked = false
         isQuizInteractionLocked = false
         pendingAdvanceQuestionID = nil
         session.cancelPendingTasks()
@@ -553,9 +603,10 @@ struct LevelPlayView: View {
     }
 
     private func prepareAssistantContext() -> AssistantContext {
-        quizSpeechTask?.cancel()
-        quizSpeechTask = nil
+        speechTask?.cancel()
+        speechTask = nil
         isPromptSpeaking = false
+        isMatchInteractionLocked = false
         isQuizInteractionLocked = false
         speaker.stop()
         if let questionID = session.activeQuizQuestion?.id {

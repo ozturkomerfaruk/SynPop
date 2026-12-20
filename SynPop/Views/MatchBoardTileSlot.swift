@@ -7,6 +7,7 @@ struct MatchBoardTileSlot: View {
     let theme: LevelTheme
     let isSelected: Bool
     let isWrong: Bool
+    let isDisabled: Bool
     let reduceMotion: Bool
     let onTap: () -> Void
 
@@ -26,6 +27,7 @@ struct MatchBoardTileSlot: View {
             theme: theme,
             isSelected: isSelected,
             isWrong: isWrong,
+            isDisabled: isDisabled,
             action: onTap
         )
         .frame(maxWidth: maxTileWidth)

@@ -1,13 +1,41 @@
 import SwiftUI
 
 struct ContentView: View {
+    private enum StartupTaskKind: Sendable {
+        case libraryAndProgress
+        case assistant
+        case speaker
+    }
+
     let library: WordLibrary
     let progress: ProgressStore
+    let assistant: WordAssistantModel
+    let speaker: WordSpeaker
 
     @AppStorage("SynPop.AppAppearance") private var appearanceRawValue = AppAppearance.system.rawValue
     @Environment(\.colorScheme) private var systemColorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverEnabled
     @State private var navigationPath: [ActiveLevelSession] = []
-    @State private var assistant = WordAssistantModel()
+    @State private var isLaunchReady: Bool
+    @State private var launchProgress: Double = 0.12
+    @State private var launchStatusText = "Kelimeler yükleniyor..."
+
+    private let minimumSplashMilliseconds = 550
+
+    init(
+        library: WordLibrary,
+        progress: ProgressStore,
+        assistant: WordAssistantModel? = nil,
+        speaker: WordSpeaker? = nil,
+        skipSplash: Bool = false
+    ) {
+        self.library = library
+        self.progress = progress
+        self.assistant = assistant ?? WordAssistantModel()
+        self.speaker = speaker ?? WordSpeaker()
+        _isLaunchReady = State(initialValue: skipSplash)
+    }
 
     private var appearance: AppAppearance {
         AppAppearance(rawValue: appearanceRawValue) ?? .system
@@ -22,37 +50,116 @@ struct ContentView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $navigationPath) {
-            LevelMapView(
-                library: library,
-                progress: progress,
-                isDarkMode: isDarkMode,
-                onToggleAppearance: toggleAppearance,
-                onSelectLevel: openLevel
-            )
-            .toolbarVisibility(.hidden, for: .navigationBar)
-            .navigationDestination(for: ActiveLevelSession.self) { session in
-                LevelPlayView(
-                    level: session.level,
-                    checkpoint: session.checkpoint,
-                    library: library,
-                    progress: progress,
-                    assistant: assistant,
-                    onSelectNextLevel: openLevel,
-                    onReplay: { replayLevel(numbered: session.level.number) },
-                    onClose: closeLevel
+        ZStack {
+            if isLaunchReady {
+                NavigationStack(path: $navigationPath) {
+                    LevelMapView(
+                        library: library,
+                        progress: progress,
+                        isDarkMode: isDarkMode,
+                        onToggleAppearance: toggleAppearance,
+                        onSelectLevel: openLevel
+                    )
+                    .toolbarVisibility(.hidden, for: .navigationBar)
+                    .navigationDestination(for: ActiveLevelSession.self) { session in
+                        LevelPlayView(
+                            level: session.level,
+                            checkpoint: session.checkpoint,
+                            library: library,
+                            progress: progress,
+                            assistant: assistant,
+                            speaker: speaker,
+                            onSelectNextLevel: openLevel,
+                            onReplay: { replayLevel(numbered: session.level.number) },
+                            onClose: closeLevel
+                        )
+                        .id(session.id)
+                        .toolbarVisibility(.hidden, for: .navigationBar)
+                    }
+                }
+                .transition(.opacity)
+            } else {
+                SplashView(
+                    progress: launchProgress,
+                    statusText: launchStatusText
                 )
-                .id(session.id)
-                .toolbarVisibility(.hidden, for: .navigationBar)
+                .transition(.opacity)
             }
         }
         .preferredColorScheme(appearance.colorScheme)
-        .task(id: library.dailyDeckSignature) {
-            progress.syncDailyDeck(signature: library.dailyDeckSignature)
+        .task {
+            await runAppBootstrap()
         }
         .onChange(of: navigationPath.isEmpty) { _, isEmpty in
             guard isEmpty else { return }
             assistant.clearMessages(resettingContext: true)
+        }
+    }
+
+    private func runAppBootstrap() async {
+        guard !isLaunchReady else { return }
+
+        let clock = ContinuousClock()
+        let launchStart = clock.now
+        let minimumDuration: Duration = reduceMotion ? .zero : .milliseconds(minimumSplashMilliseconds)
+        let shouldWarmSpeaker = !isVoiceOverEnabled
+
+        launchStatusText = "Kelimeler yükleniyor..."
+        launchProgress = 0.12
+
+        await withTaskGroup(of: StartupTaskKind.self) { group in
+            group.addTask { @MainActor in
+                async let loadLibrary: Void = library.loadBundleIfNeeded()
+                async let loadProgress: Void = progress.loadIfNeeded()
+                _ = await (loadLibrary, loadProgress)
+                progress.syncDailyDeck(signature: library.dailyDeckSignature)
+                return .libraryAndProgress
+            }
+
+            group.addTask { @MainActor in
+                await assistant.prepareSession()
+                return .assistant
+            }
+
+            group.addTask { @MainActor in
+                if shouldWarmSpeaker {
+                    await speaker.warmUp()
+                }
+                return .speaker
+            }
+
+            var completedWeight = 0.12
+            for await completed in group {
+                switch completed {
+                case .libraryAndProgress:
+                    completedWeight += 0.28
+                    if completedWeight < 0.99 {
+                        launchStatusText = "Ses motoru hazırlanıyor..."
+                    }
+                case .assistant:
+                    completedWeight += 0.25
+                case .speaker:
+                    completedWeight += 0.35
+                }
+                launchProgress = min(1.0, completedWeight)
+            }
+        }
+
+        launchProgress = 1.0
+        launchStatusText = "Hazır!"
+
+        let elapsed = clock.now - launchStart
+        if elapsed < minimumDuration {
+            try? await Task.sleep(for: minimumDuration - elapsed)
+        }
+        guard !Task.isCancelled else { return }
+
+        if reduceMotion {
+            isLaunchReady = true
+        } else {
+            withAnimation(.easeOut(duration: 0.30)) {
+                isLaunchReady = true
+            }
         }
     }
 
@@ -103,7 +210,9 @@ struct ContentView: View {
     ]
     ContentView(
         library: WordLibrary(groups: groups, dailyGroups: Array(groups.prefix(2))),
-        progress: ProgressStore(previewRecords: [:])
+        progress: ProgressStore(previewRecords: [:]),
+        assistant: WordAssistantModel(previewMessages: []),
+        skipSplash: true
     )
     .preferredColorScheme(.light)
 }
@@ -116,7 +225,9 @@ struct ContentView: View {
     ]
     ContentView(
         library: WordLibrary(groups: groups, dailyGroups: Array(groups.prefix(2))),
-        progress: ProgressStore(previewRecords: [:])
+        progress: ProgressStore(previewRecords: [:]),
+        assistant: WordAssistantModel(previewMessages: []),
+        skipSplash: true
     )
     .preferredColorScheme(.dark)
 }

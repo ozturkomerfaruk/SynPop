@@ -6,15 +6,19 @@ import Observation
 final class ProgressStore {
     private(set) var records: [Int: LevelRecord] = [:]
     private(set) var checkpoints: [Int: LevelCheckpoint] = [:]
+    private(set) var hasLoaded = false
 
     private let storageKey = "SynPop.LevelProgress.v3"
     private let checkpointStorageKey = "SynPop.LevelCheckpoints.v1"
     private let dailySignatureStorageKey = "SynPop.DailyDeckSignature.v1"
     private let persistsToUserDefaults: Bool
 
-    init() {
+    init(deferLoad: Bool = false) {
         self.persistsToUserDefaults = true
-        load()
+        if !deferLoad {
+            load()
+            hasLoaded = true
+        }
     }
 
     init(
@@ -24,6 +28,24 @@ final class ProgressStore {
         self.persistsToUserDefaults = false
         self.records = previewRecords
         self.checkpoints = previewCheckpoints
+        self.hasLoaded = true
+    }
+
+    func loadIfNeeded() async {
+        guard persistsToUserDefaults, !hasLoaded else { return }
+
+        let recordsKey = storageKey
+        let checkpointsKey = checkpointStorageKey
+        let rawPayload = await Task.detached(priority: .userInitiated) {
+            (
+                recordsData: UserDefaults.standard.data(forKey: recordsKey),
+                checkpointsData: UserDefaults.standard.data(forKey: checkpointsKey)
+            )
+        }.value
+
+        guard !hasLoaded else { return }
+        applyLoadedData(recordsData: rawPayload.recordsData, checkpointsData: rawPayload.checkpointsData)
+        hasLoaded = true
     }
 
     func totalStars(for levels: [GameLevel]) -> Int {
@@ -133,13 +155,20 @@ final class ProgressStore {
     }
 
     private func load() {
-        if let data = UserDefaults.standard.data(forKey: storageKey),
-           let decoded = try? JSONDecoder().decode([Int: LevelRecord].self, from: data) {
+        applyLoadedData(
+            recordsData: UserDefaults.standard.data(forKey: storageKey),
+            checkpointsData: UserDefaults.standard.data(forKey: checkpointStorageKey)
+        )
+    }
+
+    private func applyLoadedData(recordsData: Data?, checkpointsData: Data?) {
+        if let recordsData,
+           let decoded = try? JSONDecoder().decode([Int: LevelRecord].self, from: recordsData) {
             records = decoded
         }
 
-        if let data = UserDefaults.standard.data(forKey: checkpointStorageKey),
-           let decoded = try? JSONDecoder().decode([Int: LevelCheckpoint].self, from: data) {
+        if let checkpointsData,
+           let decoded = try? JSONDecoder().decode([Int: LevelCheckpoint].self, from: checkpointsData) {
             checkpoints = decoded
         }
     }

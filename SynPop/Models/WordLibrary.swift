@@ -6,27 +6,51 @@ import Observation
 final class WordLibrary {
     nonisolated static let maxGroupsPerLevel = 100
     nonisolated static let maxGroupsPerEtap = 25
-    static let mainCSVName = "synonyms"
-    static let dailyCSVName = "daily_synonyms"
+    nonisolated static let mainCSVName = "synonyms"
+    nonisolated static let dailyCSVName = "daily_synonyms"
 
     private(set) var groups: [SynonymGroup] = []
     private(set) var levels: [GameLevel] = []
     private(set) var dailyGroups: [SynonymGroup] = []
     private(set) var dailyLevel: GameLevel?
+    private(set) var hasLoaded = false
 
     private var groupsByID: [String: SynonymGroup] = [:]
     private var dailyGroupIDs: Set<String> = []
     private var relatedWords: [String: Set<String>] = [:]
     private let groupsPerLevel = WordLibrary.maxGroupsPerLevel
 
-    init() {
+    init(deferLoad: Bool = false) {
+        guard !deferLoad else { return }
         let parsedMain = Self.loadBundleCSV(named: Self.mainCSVName)
         let parsedDaily = Self.loadBundleCSV(named: Self.dailyCSVName)
         configure(with: parsedMain, dailyRawGroups: parsedDaily)
+        hasLoaded = true
     }
 
     init(groups: [SynonymGroup], dailyGroups: [SynonymGroup] = []) {
         configure(with: groups, dailyRawGroups: dailyGroups)
+        hasLoaded = true
+    }
+
+    func loadBundleIfNeeded() async {
+        guard !hasLoaded else { return }
+
+        let mainName = Self.mainCSVName
+        let dailyName = Self.dailyCSVName
+
+        let contents = await Task.detached(priority: .userInitiated) {
+            (
+                main: Self.readBundleCSVContent(named: mainName),
+                daily: Self.readBundleCSVContent(named: dailyName)
+            )
+        }.value
+
+        guard !hasLoaded else { return }
+        let parsedMain = contents.main.map(Self.parseCSV) ?? []
+        let parsedDaily = contents.daily.map(Self.parseCSV) ?? []
+        configure(with: parsedMain, dailyRawGroups: parsedDaily)
+        hasLoaded = true
     }
 
     var totalGroupCount: Int {
@@ -193,9 +217,15 @@ final class WordLibrary {
         return result
     }
 
+    nonisolated private static func readBundleCSVContent(named resourceName: String) -> String? {
+        guard let url = Bundle.main.url(forResource: resourceName, withExtension: "csv") else {
+            return nil
+        }
+        return try? String(contentsOf: url, encoding: .utf8)
+    }
+
     private static func loadBundleCSV(named resourceName: String) -> [SynonymGroup] {
-        guard let url = Bundle.main.url(forResource: resourceName, withExtension: "csv"),
-              let content = try? String(contentsOf: url, encoding: .utf8) else {
+        guard let content = readBundleCSVContent(named: resourceName) else {
             return []
         }
         return parseCSV(content)
