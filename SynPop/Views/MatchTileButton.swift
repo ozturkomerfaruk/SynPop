@@ -5,7 +5,6 @@ struct MatchTileButton: View {
     let theme: LevelTheme
     let isSelected: Bool
     let isWrong: Bool
-    var isDisabled: Bool = false
     let action: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -58,7 +57,6 @@ struct MatchTileButton: View {
             .padding(.bottom, Self.bottomLipPadding)
         }
         .buttonStyle(.plain)
-        .disabled(isDisabled)
         .animation(.snappy(duration: 0.18), value: isSelected)
         .animation(.snappy(duration: 0.16), value: isWrong)
         .onChange(of: isWrong) { _, nowWrong in

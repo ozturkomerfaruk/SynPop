@@ -122,11 +122,11 @@ struct MatchBoardView: View {
                                 theme: theme,
                                 isSelected: selectedTile?.id == tile.id,
                                 isWrong: wrongTileIDs.contains(tile.id),
-                                isDisabled: isInteractionLocked,
                                 reduceMotion: reduceMotion
                             ) {
                                 onTap(tile)
                             }
+                            .allowsHitTesting(!isInteractionLocked)
                         }
                     }
                 }

@@ -14,17 +14,25 @@ final class WordSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     private(set) var isSpeaking = false
 
     private let speechRateMultiplier: Float = 0.9
-    private let warmUpTimeoutSeconds: Double = 1.8
+    private let warmUpTimeoutSeconds: Double = 3.0
+    private let idleAudioSessionDeactivationSeconds: Double = 1.5
 
     private var synthesizer: AVSpeechSynthesizer?
     private var preferredVoice: AVSpeechSynthesisVoice?
     private var hasResolvedVoice = false
     private var hasWarmedUp = false
     private var isWarmingUp = false
-    private var activeUtteranceID: ObjectIdentifier?
+    private var activeUtterance: AVSpeechUtterance?
+    private var activeUtteranceUTF16Length = 0
+    private var activeUtteranceToken: UInt64 = 0
     private var activeCompletion: ((Bool) -> Void)?
     private var safetyTimeoutTask: Task<Void, Never>?
+    private var idleDeactivationTask: Task<Void, Never>?
     private var audioSessionMode: AudioSessionMode = .inactive
+    nonisolated private let audioSessionQueue = DispatchQueue(
+        label: "SynPop.WordSpeaker.AudioSession",
+        qos: .userInitiated
+    )
 
     override init() {
         super.init()
@@ -47,6 +55,8 @@ final class WordSpeaker: NSObject, AVSpeechSynthesizerDelegate {
 
         guard !Task.isCancelled, !isSpeaking else { return }
 
+        idleDeactivationTask?.cancel()
+        idleDeactivationTask = nil
         configureAudioSession(mode: .warmUp)
         let activeSynthesizer = getOrCreateSynthesizer()
 
@@ -58,17 +68,19 @@ final class WordSpeaker: NSObject, AVSpeechSynthesizerDelegate {
         utterance.preUtteranceDelay = 0
         utterance.postUtteranceDelay = 0
 
-        let utteranceID = ObjectIdentifier(utterance)
-        activeUtteranceID = utteranceID
+        activeUtteranceToken &+= 1
+        let token = activeUtteranceToken
+        activeUtterance = utterance
+        activeUtteranceUTF16Length = 1
         isWarmingUp = true
-        scheduleSafetyTimeout(for: utteranceID, durationSeconds: warmUpTimeoutSeconds)
+        scheduleSafetyTimeout(for: token, durationSeconds: warmUpTimeoutSeconds)
         activeSynthesizer.speak(utterance)
 
         await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                if Task.isCancelled || self.activeUtteranceID != utteranceID {
-                    if self.activeUtteranceID == utteranceID {
-                        self.cancelUtterance(id: utteranceID)
+                if Task.isCancelled || self.activeUtteranceToken != token || self.activeUtterance == nil {
+                    if self.activeUtteranceToken == token {
+                        self.cancelUtterance(token: token)
                     }
                     continuation.resume()
                     return
@@ -80,11 +92,12 @@ final class WordSpeaker: NSObject, AVSpeechSynthesizerDelegate {
             }
         } onCancel: {
             Task { @MainActor [weak self] in
-                self?.cancelUtterance(id: utteranceID)
+                self?.cancelUtterance(token: token)
             }
         }
 
         isWarmingUp = false
+        deactivateAudioSessionAsync(expectedMode: .warmUp)
     }
 
     func speak(_ text: String) {
@@ -98,13 +111,13 @@ final class WordSpeaker: NSObject, AVSpeechSynthesizerDelegate {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !Task.isCancelled else { return false }
 
-        let utteranceID = startSpeaking(trimmed)
+        let token = startSpeaking(trimmed)
 
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-                if Task.isCancelled || self.activeUtteranceID != utteranceID {
-                    if self.activeUtteranceID == utteranceID {
-                        self.cancelUtterance(id: utteranceID)
+                if Task.isCancelled || self.activeUtteranceToken != token || self.activeUtterance == nil {
+                    if self.activeUtteranceToken == token {
+                        self.cancelUtterance(token: token)
                     }
                     continuation.resume(returning: false)
                     return
@@ -116,20 +129,30 @@ final class WordSpeaker: NSObject, AVSpeechSynthesizerDelegate {
             }
         } onCancel: {
             Task { @MainActor [weak self] in
-                self?.cancelUtterance(id: utteranceID)
+                self?.cancelUtterance(token: token)
             }
         }
     }
 
     func stop() {
+        idleDeactivationTask?.cancel()
+        idleDeactivationTask = nil
         if let synthesizer, synthesizer.isSpeaking || synthesizer.isPaused {
             synthesizer.stopSpeaking(at: .immediate)
         }
-        finishActiveUtterance(matching: nil, finishedNaturally: false, deactivateSession: true)
+        finishActiveUtterance(matching: nil, finishedNaturally: false, sessionAction: .deactivateNow)
     }
 
-    private func startSpeaking(_ trimmed: String) -> ObjectIdentifier {
-        finishActiveUtterance(matching: nil, finishedNaturally: false, deactivateSession: false)
+    private enum SessionEndAction {
+        case keepActive
+        case scheduleIdleDeactivation
+        case deactivateNow
+    }
+
+    private func startSpeaking(_ trimmed: String) -> UInt64 {
+        idleDeactivationTask?.cancel()
+        idleDeactivationTask = nil
+        finishActiveUtterance(matching: nil, finishedNaturally: false, sessionAction: .keepActive)
         configureAudioSession(mode: .playback)
 
         let activeSynthesizer = getOrCreateSynthesizer()
@@ -144,57 +167,87 @@ final class WordSpeaker: NSObject, AVSpeechSynthesizerDelegate {
         utterance.preUtteranceDelay = 0
         utterance.postUtteranceDelay = 0
 
-        let utteranceID = ObjectIdentifier(utterance)
-        activeUtteranceID = utteranceID
+        activeUtteranceToken &+= 1
+        let token = activeUtteranceToken
+        activeUtterance = utterance
+        activeUtteranceUTF16Length = trimmed.utf16.count
         isWarmingUp = false
         isSpeaking = true
-        let timeoutSeconds = max(3.5, min(7.0, Double(trimmed.count) * 0.18 + 2.5))
-        scheduleSafetyTimeout(for: utteranceID, durationSeconds: timeoutSeconds)
+        let timeoutSeconds = max(2.2, min(4.8, Double(trimmed.count) * 0.14 + 1.6))
+        scheduleSafetyTimeout(for: token, durationSeconds: timeoutSeconds)
         activeSynthesizer.speak(utterance)
-        return utteranceID
+        return token
     }
 
-    private func cancelUtterance(id: ObjectIdentifier) {
-        guard activeUtteranceID == id else { return }
+    private func cancelUtterance(token: UInt64) {
+        guard activeUtteranceToken == token, activeUtterance != nil else { return }
         if let synthesizer, synthesizer.isSpeaking || synthesizer.isPaused {
             synthesizer.stopSpeaking(at: .immediate)
         }
-        finishActiveUtterance(matching: id, finishedNaturally: false, deactivateSession: true)
+        finishActiveUtterance(matching: token, finishedNaturally: false, sessionAction: .scheduleIdleDeactivation)
     }
 
     private func finishActiveUtterance(
-        matching id: ObjectIdentifier?,
+        matching token: UInt64?,
         finishedNaturally: Bool,
-        deactivateSession: Bool
+        sessionAction: SessionEndAction
     ) {
-        if let id, activeUtteranceID != id {
+        if let token, activeUtteranceToken != token || activeUtterance == nil {
             return
         }
 
         safetyTimeoutTask?.cancel()
         safetyTimeoutTask = nil
-        activeUtteranceID = nil
+        activeUtterance = nil
+        activeUtteranceUTF16Length = 0
         isWarmingUp = false
         isSpeaking = false
 
-        if deactivateSession {
-            deactivateAudioSession()
-        }
-
+        // Always resume waiting UI callers FIRST so interaction never waits on CoreAudio teardown.
         let completion = activeCompletion
         activeCompletion = nil
         completion?(finishedNaturally)
+
+        switch sessionAction {
+        case .keepActive:
+            break
+        case .scheduleIdleDeactivation:
+            scheduleIdleAudioSessionDeactivation()
+        case .deactivateNow:
+            deactivateAudioSessionAsync(expectedMode: nil)
+        }
     }
 
-    private func scheduleSafetyTimeout(for utteranceID: ObjectIdentifier, durationSeconds: Double) {
+    private func scheduleSafetyTimeout(for token: UInt64, durationSeconds: Double) {
         safetyTimeoutTask?.cancel()
         safetyTimeoutTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(durationSeconds))
-            guard !Task.isCancelled, let self, self.activeUtteranceID == utteranceID else { return }
+            guard !Task.isCancelled,
+                  let self,
+                  self.activeUtteranceToken == token,
+                  self.activeUtterance != nil else {
+                return
+            }
             if let synthesizer = self.synthesizer, synthesizer.isSpeaking || synthesizer.isPaused {
                 synthesizer.stopSpeaking(at: .immediate)
             }
-            self.finishActiveUtterance(matching: utteranceID, finishedNaturally: true, deactivateSession: true)
+            let action: SessionEndAction = self.isWarmingUp ? .deactivateNow : .scheduleIdleDeactivation
+            self.finishActiveUtterance(matching: token, finishedNaturally: true, sessionAction: action)
+        }
+    }
+
+    private func scheduleIdleAudioSessionDeactivation() {
+        idleDeactivationTask?.cancel()
+        let delay = idleAudioSessionDeactivationSeconds
+        idleDeactivationTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled,
+                  let self,
+                  !self.isSpeaking,
+                  !self.isWarmingUp else {
+                return
+            }
+            self.deactivateAudioSessionAsync(expectedMode: .playback)
         }
     }
 
@@ -231,19 +284,49 @@ final class WordSpeaker: NSObject, AVSpeechSynthesizerDelegate {
 
     private func configureAudioSession(mode: AudioSessionMode) {
         guard audioSessionMode != mode else { return }
-        let session = AVAudioSession.sharedInstance()
         let options: AVAudioSession.CategoryOptions = mode == .warmUp ? [.mixWithOthers] : [.duckOthers]
-        try? session.setCategory(.playback, mode: .spokenAudio, options: options)
-        if (try? session.setActive(true)) != nil {
+        let activated = audioSessionQueue.sync {
+            let session = AVAudioSession.sharedInstance()
+            try? session.setCategory(.playback, mode: .spokenAudio, options: options)
+            return (try? session.setActive(true)) != nil
+        }
+        if activated {
             audioSessionMode = mode
         }
     }
 
-    private func deactivateAudioSession() {
+    private func deactivateAudioSessionAsync(expectedMode: AudioSessionMode?) {
         guard audioSessionMode != .inactive else { return }
+        if let expectedMode, audioSessionMode != expectedMode {
+            return
+        }
         audioSessionMode = .inactive
-        let session = AVAudioSession.sharedInstance()
-        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        let queue = audioSessionQueue
+        queue.async {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+    }
+
+    nonisolated func speechSynthesizer(
+        _ synthesizer: AVSpeechSynthesizer,
+        willSpeakRangeOfSpeechString characterRange: NSRange,
+        utterance: AVSpeechUtterance
+    ) {
+        let utteranceID = ObjectIdentifier(utterance)
+        let rangeEnd = characterRange.location + characterRange.length
+        let wordLength = characterRange.length
+        Task { @MainActor [weak self] in
+            guard let self,
+                  !self.isWarmingUp,
+                  let active = self.activeUtterance,
+                  ObjectIdentifier(active) == utteranceID,
+                  rangeEnd >= self.activeUtteranceUTF16Length else {
+                return
+            }
+            // Final word has begun speaking; tighten fallback in case iOS drops `didFinish`.
+            let fallbackSeconds = max(0.80, min(2.2, Double(wordLength) * 0.095 + 0.52))
+            self.scheduleSafetyTimeout(for: self.activeUtteranceToken, durationSeconds: fallbackSeconds)
+        }
     }
 
     nonisolated func speechSynthesizer(
@@ -252,7 +335,17 @@ final class WordSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     ) {
         let utteranceID = ObjectIdentifier(utterance)
         Task { @MainActor [weak self] in
-            self?.finishActiveUtterance(matching: utteranceID, finishedNaturally: true, deactivateSession: true)
+            guard let self,
+                  let active = self.activeUtterance,
+                  ObjectIdentifier(active) == utteranceID else {
+                return
+            }
+            let action: SessionEndAction = self.isWarmingUp ? .deactivateNow : .scheduleIdleDeactivation
+            self.finishActiveUtterance(
+                matching: self.activeUtteranceToken,
+                finishedNaturally: true,
+                sessionAction: action
+            )
         }
     }
 
@@ -262,7 +355,17 @@ final class WordSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     ) {
         let utteranceID = ObjectIdentifier(utterance)
         Task { @MainActor [weak self] in
-            self?.finishActiveUtterance(matching: utteranceID, finishedNaturally: false, deactivateSession: true)
+            guard let self,
+                  let active = self.activeUtterance,
+                  ObjectIdentifier(active) == utteranceID else {
+                return
+            }
+            let action: SessionEndAction = self.isWarmingUp ? .deactivateNow : .scheduleIdleDeactivation
+            self.finishActiveUtterance(
+                matching: self.activeUtteranceToken,
+                finishedNaturally: false,
+                sessionAction: action
+            )
         }
     }
 }

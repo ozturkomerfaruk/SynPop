@@ -20,6 +20,7 @@ struct LevelPlayView: View {
     @State private var isShowingCallout = false
     @State private var calloutTask: Task<Void, Never>?
     @State private var speechTask: Task<Void, Never>?
+    @State private var activeSpeechTaskID: UUID?
     @State private var lastAutoSpokenQuestionID: UUID?
     @State private var isMatchInteractionLocked = false
     @State private var isQuizInteractionLocked = false
@@ -27,7 +28,7 @@ struct LevelPlayView: View {
     @State private var pendingAdvanceQuestionID: UUID?
 
     private let autoSpeakDelayMilliseconds = 160
-    private let postAnswerSpeechAdvanceDelayMilliseconds = 140
+    private let postAnswerSpeechAdvanceDelayMilliseconds = 60
 
     init(
         level: GameLevel,
@@ -295,14 +296,9 @@ struct LevelPlayView: View {
         }
         .onDisappear {
             calloutTask?.cancel()
-            speechTask?.cancel()
-            speechTask = nil
-            isPromptSpeaking = false
-            isMatchInteractionLocked = false
-            isQuizInteractionLocked = false
+            cancelSpeechAndUnlock()
             pendingAdvanceQuestionID = nil
             session.cancelPendingTasks()
-            speaker.stop()
         }
     }
 
@@ -343,6 +339,16 @@ struct LevelPlayView: View {
         }
     }
 
+    private func cancelSpeechAndUnlock() {
+        speechTask?.cancel()
+        speechTask = nil
+        activeSpeechTaskID = nil
+        isPromptSpeaking = false
+        isMatchInteractionLocked = false
+        isQuizInteractionLocked = false
+        speaker.stop()
+    }
+
     private func handleMatchTileTap(_ tile: MatchTile) {
         guard !isMatchInteractionLocked else { return }
 
@@ -354,15 +360,25 @@ struct LevelPlayView: View {
 
         let boardID = session.currentMatchData?.id
         let shouldAdvancePhaseAfterSpeech = session.hasPendingMatchPhaseAdvance
+        let taskID = UUID()
 
         speechTask?.cancel()
+        activeSpeechTaskID = taskID
         isPromptSpeaking = false
         isMatchInteractionLocked = true
 
         speechTask = Task {
+            defer {
+                if activeSpeechTaskID == taskID {
+                    activeSpeechTaskID = nil
+                    isMatchInteractionLocked = false
+                }
+            }
+
             let finished = await speaker.speakAndWait(spokenTerm.word)
 
             guard !Task.isCancelled,
+                  activeSpeechTaskID == taskID,
                   session.currentMatchData?.id == boardID else {
                 return
             }
@@ -372,6 +388,7 @@ struct LevelPlayView: View {
                     try? await Task.sleep(for: .milliseconds(postAnswerSpeechAdvanceDelayMilliseconds))
                 }
                 guard !Task.isCancelled,
+                      activeSpeechTaskID == taskID,
                       scenePhase == .active,
                       !isAssistantOpen,
                       session.currentMatchData?.id == boardID,
@@ -379,24 +396,18 @@ struct LevelPlayView: View {
                     return
                 }
 
+                activeSpeechTaskID = nil
                 isMatchInteractionLocked = false
                 session.completePendingMatchPhaseAdvance()
-            } else {
-                isMatchInteractionLocked = false
             }
         }
     }
 
     private func handleQuizQuestionChange() {
-        speechTask?.cancel()
-        speechTask = nil
+        cancelSpeechAndUnlock()
         pendingAdvanceQuestionID = nil
-        isPromptSpeaking = false
-        isMatchInteractionLocked = false
-        speaker.stop()
 
         guard let question = session.activeQuizQuestion else {
-            isQuizInteractionLocked = false
             return
         }
 
@@ -405,12 +416,7 @@ struct LevelPlayView: View {
 
     private func handleScenePhaseChange(_ newPhase: ScenePhase) {
         if newPhase != .active {
-            speechTask?.cancel()
-            speechTask = nil
-            isPromptSpeaking = false
-            isMatchInteractionLocked = false
-            isQuizInteractionLocked = false
-            speaker.stop()
+            cancelSpeechAndUnlock()
         } else {
             resumeAudioFlowIfNeeded()
         }
@@ -450,7 +456,9 @@ struct LevelPlayView: View {
             return
         }
 
+        let taskID = UUID()
         speechTask?.cancel()
+        activeSpeechTaskID = taskID
         isPromptSpeaking = false
         isQuizInteractionLocked = true
 
@@ -458,19 +466,23 @@ struct LevelPlayView: View {
         let word = question.prompt.word
 
         speechTask = Task {
+            defer {
+                if activeSpeechTaskID == taskID {
+                    activeSpeechTaskID = nil
+                    isPromptSpeaking = false
+                    isQuizInteractionLocked = false
+                }
+            }
+
             try? await Task.sleep(for: .milliseconds(autoSpeakDelayMilliseconds))
             guard !Task.isCancelled,
+                  activeSpeechTaskID == taskID,
                   scenePhase == .active,
                   !isVoiceOverEnabled,
                   !isAssistantOpen,
                   session.activeQuizQuestion?.id == questionID,
                   session.selectedCorrectOptionID == nil,
                   lastAutoSpokenQuestionID != questionID else {
-                if session.activeQuizQuestion?.id == questionID,
-                   session.selectedCorrectOptionID == nil {
-                    isPromptSpeaking = false
-                    isQuizInteractionLocked = false
-                }
                 return
             }
 
@@ -478,6 +490,7 @@ struct LevelPlayView: View {
             let finished = await speaker.speakAndWait(word)
 
             guard !Task.isCancelled,
+                  activeSpeechTaskID == taskID,
                   session.activeQuizQuestion?.id == questionID else {
                 return
             }
@@ -485,8 +498,6 @@ struct LevelPlayView: View {
             if finished {
                 lastAutoSpokenQuestionID = questionID
             }
-            isPromptSpeaking = false
-            isQuizInteractionLocked = false
         }
     }
 
@@ -525,14 +536,24 @@ struct LevelPlayView: View {
         questionID: UUID,
         advanceAfterSpeech: Bool
     ) {
+        let taskID = UUID()
         speechTask?.cancel()
+        activeSpeechTaskID = taskID
         isPromptSpeaking = false
         isQuizInteractionLocked = true
 
         speechTask = Task {
+            defer {
+                if activeSpeechTaskID == taskID {
+                    activeSpeechTaskID = nil
+                    isQuizInteractionLocked = false
+                }
+            }
+
             let finished = await speaker.speakAndWait(word)
 
             guard !Task.isCancelled,
+                  activeSpeechTaskID == taskID,
                   session.activeQuizQuestion?.id == questionID else {
                 return
             }
@@ -542,6 +563,7 @@ struct LevelPlayView: View {
                     try? await Task.sleep(for: .milliseconds(postAnswerSpeechAdvanceDelayMilliseconds))
                 }
                 guard !Task.isCancelled,
+                      activeSpeechTaskID == taskID,
                       scenePhase == .active,
                       !isAssistantOpen,
                       pendingAdvanceQuestionID == questionID,
@@ -550,10 +572,9 @@ struct LevelPlayView: View {
                 }
 
                 pendingAdvanceQuestionID = nil
+                activeSpeechTaskID = nil
                 isQuizInteractionLocked = false
                 session.completePendingQuizAdvance()
-            } else {
-                isQuizInteractionLocked = false
             }
         }
     }
@@ -565,7 +586,9 @@ struct LevelPlayView: View {
             return
         }
 
+        let taskID = UUID()
         speechTask?.cancel()
+        activeSpeechTaskID = taskID
         lastAutoSpokenQuestionID = question.id
         isPromptSpeaking = true
         isQuizInteractionLocked = true
@@ -574,27 +597,29 @@ struct LevelPlayView: View {
         let word = question.prompt.word
 
         speechTask = Task {
+            defer {
+                if activeSpeechTaskID == taskID {
+                    activeSpeechTaskID = nil
+                    isPromptSpeaking = false
+                    isQuizInteractionLocked = false
+                }
+            }
+
             _ = await speaker.speakAndWait(word)
             guard !Task.isCancelled,
+                  activeSpeechTaskID == taskID,
                   session.activeQuizQuestion?.id == questionID else {
                 return
             }
-            isPromptSpeaking = false
-            isQuizInteractionLocked = false
         }
     }
 
     private func closeLevel() {
         isAssistantOpen = false
         calloutTask?.cancel()
-        speechTask?.cancel()
-        speechTask = nil
-        isPromptSpeaking = false
-        isMatchInteractionLocked = false
-        isQuizInteractionLocked = false
+        cancelSpeechAndUnlock()
         pendingAdvanceQuestionID = nil
         session.cancelPendingTasks()
-        speaker.stop()
         onClose()
     }
 
@@ -603,12 +628,7 @@ struct LevelPlayView: View {
     }
 
     private func prepareAssistantContext() -> AssistantContext {
-        speechTask?.cancel()
-        speechTask = nil
-        isPromptSpeaking = false
-        isMatchInteractionLocked = false
-        isQuizInteractionLocked = false
-        speaker.stop()
+        cancelSpeechAndUnlock()
         if let questionID = session.activeQuizQuestion?.id {
             lastAutoSpokenQuestionID = questionID
         }

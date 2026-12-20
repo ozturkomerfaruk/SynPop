@@ -66,7 +66,7 @@ struct QuizStageView: View {
                     .padding(6)
                     .contentShape(.rect)
                     .buttonStyle(.plain)
-                    .disabled(isInteractionLocked || selectedCorrectID != nil)
+                    .allowsHitTesting(!isInteractionLocked && selectedCorrectID == nil)
                     .padding(4)
             }
 
@@ -82,12 +82,13 @@ struct QuizStageView: View {
                         theme: theme,
                         isCorrect: isCorrect,
                         isWrong: isWrong,
-                        isDisabled: isInteractionLocked || selectedCorrectID != nil || isWrong
+                        isDisabled: isWrong
                     ) {
                         onSelect(option)
                     }
                 }
             }
+            .allowsHitTesting(!isInteractionLocked && selectedCorrectID == nil)
         }
     }
 }
