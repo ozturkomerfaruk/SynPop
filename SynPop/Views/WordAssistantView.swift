@@ -109,7 +109,10 @@ struct WordAssistantView: View {
                                         message: message,
                                         theme: context.theme,
                                         showTranslateAction: assistant.usesEnglishFallbackMode,
-                                        onTranslate: openTranslation
+                                        canRegenerate: assistant.availability.isReady,
+                                        isGenerating: assistant.isGenerating,
+                                        onTranslate: openTranslation,
+                                        onRegenerate: regenerateMessage
                                     )
                                 }
                             }
@@ -192,8 +195,12 @@ struct WordAssistantView: View {
         isInputFocused = false
         sendFeedbackTrigger += 1
 
+        if assistant.presentCachedSendIfAvailable(query, visibleTerms: context.visibleTerms) {
+            return
+        }
+
         if assistant.availability.isReady {
-            assistant.send(query)
+            assistant.send(query, visibleTerms: context.visibleTerms)
         } else {
             fallbackTranslationText = query
             isShowingFallbackTranslation = true
@@ -205,12 +212,23 @@ struct WordAssistantView: View {
         isInputFocused = false
         sendFeedbackTrigger += 1
 
+        if assistant.presentCachedTermIfAvailable(term) {
+            return
+        }
+
         if assistant.availability.isReady {
             assistant.askTerm(term)
         } else {
             fallbackTranslationText = term.word
             isShowingFallbackTranslation = true
         }
+    }
+
+    private func regenerateMessage(_ messageID: UUID) {
+        guard !assistant.isGenerating else { return }
+        isInputFocused = false
+        sendFeedbackTrigger += 1
+        assistant.regenerate(messageID: messageID)
     }
 
     private func stopGenerating() {
@@ -278,7 +296,9 @@ struct WordAssistantView: View {
                 AssistantMessage(role: .user, text: "\"indispensable\" ne demek?"),
                 AssistantMessage(
                     role: .assistant,
-                    text: "**Anlamı:** Vazgeçilmez, kesinlikle gerekli (sıfat).\n\n**Örnek:** *Good sleep is indispensable for memory.*\n*(İyi uyku hafıza için vazgeçilmezdir.)*"
+                    text: "**Anlamı:** Vazgeçilmez, kesinlikle gerekli (sıfat).\n\n**Örnek:** *Good sleep is indispensable for memory.*\n*(İyi uyku hafıza için vazgeçilmezdir.)*",
+                    isCached: true,
+                    lookupRawTerm: "indispensable"
                 ),
             ]
         ),

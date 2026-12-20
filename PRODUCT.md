@@ -102,11 +102,12 @@ Uygulama doğrudan `LevelMapView` ile açılır (navigasyon çubuğu gizlidir: `
   - Boşsa → doğrudan **Faz 3 (`.quiz`)**
 
 #### Faz 2: Eşleştirme Yanlış Tekrarı (`.matchMistakeReview`)
-- Yalnızca Faz 1'de hata yapılan gruplardan taze çiftler (`makeMatchPair`) oluşturulur.
+- Yalnızca bir önceki eşleştirme turunda hata yapılan gruplardan taze çiftler (`makeMatchPair`) oluşturulur.
 - Üst başlık kehribar renkte `"Yanlış Tekrarı"` ve tahta radyal gradyanı uyarı tonuna (`ForestColor.warning`) döner.
-- **Kirli Tekrar Kuralı (`dirtyMatchReviewGroupIDs`):** Tekrar turu sırasında bir grupta tekrar hata yapılırsa grup "kirli" işaretlenir. Bu çift daha sonra eşleştirildiğinde tamamlanmış sayılmaz; bunun yerine `dirtyMatchReviewGroupIDs`'den çıkarılır, yeni bir `MatchPair` üretilerek `remainingMatchPairs` sonuna tekrar eklenir. Her hatalı grup **hatasız (temiz)** eşleştirilene kadar Faz 2 bitmez.
-- **Skor Etkisi:** Temiz eşleşmeler `completedSteps`'i artırmaz (`incrementCompletedSteps: false`), ancak `streak` ve `maxStreak`'i artırır. Tekrardaki yanlışlar `mistakes`'i artırır ve `streak`'i sıfırlar.
-- Bitince 180ms sonra **Faz 3 (`.quiz`)** başlar.
+- **Tur Bazlı Tekrar Kuralı (`matchMistakeGroupIDs`):** Tekrar turu sırasında yanlış eşleştirilen her iki karoya ait grup ID'si yeniden `matchMistakeGroupIDs` kümesine kaydedilir; ancak bu çiftler mevcut tur bitmeden tahtaya veya `remainingMatchPairs` kuyruğuna geri eklenmez. Kullanıcı mevcut turdaki tüm kartları eşleştirip tahta tamamen boşaldığında (`activeMatchTiles.isEmpty && remainingMatchPairs.isEmpty`):
+  - `matchMistakeGroupIDs` doluysa → `180ms` sonra yalnızca o turda hata yapılan gruplardan oluşan taze bir **`.matchMistakeReview`** turu başlatılır.
+  - Boşsa (tüm çiftler hatasız/temiz eşleştirildiyse) → `180ms` sonra **Faz 3 (`.quiz`)** başlar.
+- **Skor Etkisi:** Her eşleşme mevcut tur sayacını (`matchedPairsInEtap`) ilerletir ancak `completedSteps`'i artırmaz (`incrementCompletedSteps: false`). Yalnızca o turda hiç hata yapılmamış temiz eşleşmeler (`!matchMistakeGroupIDs.contains(groupID)`) `streak` ve `maxStreak`'i artırır. Tekrardaki yanlışlar `mistakes`'i artırır ve `streak`'i sıfırlar.
 
 #### Faz 3: Çoktan Seçmeli Sınav (`.quiz`)
 - Etap içindeki tüm gruplardan sorular üretilir ve karıştırılır (`buildQuizQuestions`):
@@ -164,11 +165,15 @@ Uygulama doğrudan `LevelMapView` ile açılır (navigasyon çubuğu gizlidir: `
   - Sınav fazında: `[question.prompt] + question.options` tekilleştirilerek gönderilir.
   - Her bağlam, aktif oyun oturumu (`sessionID`), etap, faz, bölüm bitiş durumu, aktif tahta/soru kimliği ve eşleştirme karolarının kimliklerinden oluşan bir `AssistantContextKey` taşır.
 - **Hızlı Kelime Çipleri (`AssistantWordGridView`):** `WordFlowLayout` ile sarılan kapsül çipler; tek dokunuşla `"<term.raw>" ne demek?` sorusunu gönderir.
-- **Serbest Metin Çubuğu (`AssistantComposerBar`):** Kullanıcı istediği başka bir İngilizce kelimeyi veya takip sorusunu yazabilir. Yanıt üretilirken gönder düğmesi kırmızı `Durdur` (`stop.fill`) düğmesine dönüşür.
-- **Sohbet Geçmişi, Otomatik Temizleme & Önbellek:**
+- **Serbest Metin Çubuğu (`AssistantComposerBar`) ve Sorgu Normalizasyonu (`AssistantQueryNormalizer`):** Kullanıcı ekrandaki veya havuz dışındaki bir İngilizce kelimeyi/ifadeyi doğrudan yazabilir (ör. `ubiquitous`, `give up`, `"indispensable" ne demek?`, `employ` → ekrandaki `employ (staff)` ile bağlamsal eşleşme; iOS kıvrık kesme işaretleri `’` → `'` kanonikleştirilir) ya da mevcut kelime üzerine takip sorusu (`başka bir örnek ver`, `daha basit anlat`) sorabilir. Tekil kelime/ifade aramaları kalıcı önbellekten yararlanır; bağlama dayalı takip soruları önbelleklenmeden aktif LLM oturumunda yanıtlanır. Yanıt üretilirken gönder düğmesi kırmızı `Durdur` (`stop.fill`) düğmesine dönüşür.
+- **Sohbet Geçmişi, Kalıcı Yerel Önbellek (`AssistantAnswerCache`) ve Yerinde Yeniden Oluşturma:**
   - `WordAssistantModel`, `ContentView` düzeyinde yaşar ve `LevelPlayView`'a enjekte edilir; aynı sayfada ve aynı kelimeler ekrandayken çekmece kapatılıp tekrar açıldığında mesaj geçmişi korunur.
-  - **Sayfa / Yeni Kelime Değişiminde Otomatik Temizleme:** Bölüm/günlük deste açma-kapama-tekrarlama, etap geçişi, faz değişimi, yeni çoktan seçmeli soru, zafer ekranı veya eşleştirme tahtasında görünür kelimelerin değişmesi (`AssistantContextKey` değişimi) durumunda `WordAssistantModel.syncContext(key:)` / `clearMessages(resettingContext:)` çağrılarak sohbetteki tüm yazılar ve aktif LLM oturumu otomatik silinir. Bu esnada 100 terimlik `cachedTermAnswers` önbelleği korunur; aynı kelime sonraki turlarda tekrar sorulursa anında yanıtlanır.
-  - Üst bardaki `arrow.counterclockwise` düğmesi (`resetConversation`) sohbet mesajlarını, `cachedTermAnswers` önbelleğini ve LLM oturumunu birlikte sıfırlar.
+  - **Kalıcı İki Katmanlı Önbellek (RAM + Atomik JSON):** Onaylanan tüm kelime açıklamaları (hem çipler hem serbest metin tekil kelime/ifade sorguları) dil ve bağlam anahtarıyla (`"tr|employ (staff)"` / `"en|..."`) RAM'de `O(1)` hızda ve arka planda `Application Support/SynPop/assistant-answer-cache-v1.json` dosyasında kalıcı olarak saklanır (**1.000 terim** kapasite, gerçek **LRU** tahliyesi, `promptVersion` doğrulaması, `isExcludedFromBackup = true`). Uygulama açılışında disk okuması yapılmaz; çekmece ilk açıldığında paralel olarak arka planda ön yüklenir (`preload()`).
+  - **Önbellek Öncelikli Çevrimdışı/Termal Erişim:** Daha önce kaydedilmiş bir kelime tekrar sorulduğunda yapay zeka çıkarımı çalıştırılmadan `< 1 ms` içinde anında getirilir; bu akış Apple Intelligence geçici olarak hazır değilken (`!availability.isReady`) veya telefon `.critical` termal durumdayken dahi çalışır.
+  - **Kayıtlı Etiketi ve Yerinde Yeniden Oluşturma:** Önbellekten getirilen balonlarda sade `"Kayıtlı"` (`bolt.fill`) etiketi görünür. Tamamlanan her kelime açıklamasının altında (Apple Intelligence hazırken) **`Yeniden oluştur`** düğmesi bulunur; dokunulduğunda mesaj balonu yerinde yenilenir ve yeni açıklama başarılı olursa disk önbelleğini günceller (iptal/hata/kritik sıcaklık durumunda eski geçerli yanıt ve disk kaydı korunur).
+  - **Önbellek Sonrası Takip Sorusu Köprüsü:** Önbellekten getirilen bir kelimenin hemen ardından kullanıcı takip sorusu yazarsa (`başka bir örnek ver` gibi), son önbellek cevabı yeni `LanguageModelSession` ilk prompt'una spoylersiz biçimde köprülenir (`CachedExchangeContext`).
+  - **Sayfa / Yeni Kelime Değişiminde Otomatik Temizleme:** Bölüm/günlük deste açma-kapama-tekrarlama, etap geçişi, faz değişimi, yeni çoktan seçmeli soru, zafer ekranı veya eşleştirme tahtasında görünür kelimelerin değişmesi (`AssistantContextKey` değişimi) durumunda `WordAssistantModel.syncContext(key:)` / `clearMessages(resettingContext:)` çağrılarak sohbetteki tüm yazılar ve aktif LLM oturumu otomatik silinir; kalıcı sözlük önbelleği (`AssistantAnswerCache`) korunur.
+  - Üst bardaki `arrow.counterclockwise` düğmesi (`resetConversation`) yalnızca ekrandaki sohbet mesajlarını ve aktif LLM oturumunu temizler; kalıcı sözlük önbelleğini silmez.
 - **Spoylersiz Çıktı Formatı (Türkçe Sistem Talimatı):**
   - `**Anlamı:**` Türkçe anlam, kelime türü ve varsa bağlam.
   - `**Örnek:**` Sorulan ifadeyi içeren 1 kısa İngilizce cümle ve Türkçe çevirisi.
@@ -313,7 +318,7 @@ Uygulama doğrudan `LevelMapView` ile açılır (navigasyon çubuğu gizlidir: `
   - `AssistantDrawerContainer`: Çekmece açıkken arkadaki oyun içeriği `.accessibilityHidden(true)` ile gizlenir, soldaki karartma katmanı `"Kelime Asistanını Kapat"` düğmesi olarak sunulur ve `.accessibilityAction(.escape)` ile iki parmak kaçış hareketiyle kapatma desteklenir.
   - `MistakeReviewBannerView`: Çoklu vuruş modunda `"Bu kelime için X / Y doğru"`.
   - `MatchBoardView`: Gizli ölçüm katmanı `.accessibilityHidden(true)` ve `.allowsHitTesting(false)` ile ekran okuyucudan gizlenir.
-  - `AssistantMessageBubble`: Asistan metinleri `.textSelection(.enabled)` ile kopyalanabilir.
+  - `AssistantMessageBubble`: Asistan metinleri `.textSelection(.enabled)` ile kopyalanabilir; önbellekten gelen balonlardaki `"Kayıtlı"` etiketi `"Önbellekten anında getirildi"` VoiceOver etiketiyle birleştirilir, `"Yeniden oluştur"` düğmesi `.accessibilityHint("Bu kelime için yapay zekadan yeni bir açıklama ister")` ipucu taşır ve alt eylem satırı Dynamic Type / dar genişlik için `ViewThatFits(in: .horizontal)` ile uyarlanır.
 
 ---
 
@@ -345,6 +350,8 @@ flowchart TD
 
     CV --> Nav["NavigationStack&lt;ActiveLevelSession&gt;"]
     CV --> AssistModel["WordAssistantModel (@Observable)"]
+    AssistModel --> AssistCache["AssistantAnswerCache (RAM + JSON)"]
+    AssistModel --> AssistNorm["AssistantQueryNormalizer"]
 
     Nav --> Map["LevelMapView"]
     Map --> Card["LevelCardView"]
@@ -375,7 +382,7 @@ flowchart TD
 |---|---|---|---|---|
 | `library` | `WordLibrary` (`@Observable`) | `SynPopApp` (`@State`) | Uygulama ömrü | CSV yükleme, çakışma grafı, bölüm/checkpoint çözümleme |
 | `progress` | `ProgressStore` (`@Observable`) | `SynPopApp` (`@State`) | Uygulama ömrü | `UserDefaults` kayıtları, kilit durumu, yıldızlar, checkpoint'ler |
-| `assistant` | `WordAssistantModel` (`@Observable`) | `ContentView` (`@State`) | Uygulama ömrü | Apple Intelligence oturumu, aktif sayfa/kelime bağlamına göre otomatik temizlenen sohbet geçmişi, 100 terim önbelleği |
+| `assistant` | `WordAssistantModel` (`@Observable`) | `ContentView` (`@State`) | Uygulama ömrü | Apple Intelligence oturumu, aktif sayfa/kelime bağlamına göre otomatik temizlenen sohbet geçmişi, `AssistantAnswerCache` (1.000 terim kalıcı LRU önbellek) ve yerinde yenileme |
 | `navigationPath` | `[ActiveLevelSession]` | `ContentView` (`@State`) | Navigasyon | Aktif oyun oturumu yönlendirmesi |
 | `appearanceRawValue` | `String` (`@AppStorage`) | `ContentView` | Kalıcı (`UserDefaults`) | Gündüz/Gece/Sistem tema seçimi |
 | `session` | `LevelSessionModel` (`@Observable`) | `LevelPlayView` (`@State`) | Oturum ömrü (`.id(session.id)`) | Etap/faz durum makinesi, eşleştirme/sınav/tekrar state'i |
@@ -390,8 +397,8 @@ stateDiagram-v2
     [*] --> Match: prepareCurrentEtap()
     Match --> MatchMistakeReview: tahta bitti && matchMistakeGroupIDs != ∅ (180ms)
     Match --> Quiz: tahta bitti && matchMistakeGroupIDs == ∅ (180ms)
-    MatchMistakeReview --> MatchMistakeReview: kirli çift yeniden kuyruklanır
-    MatchMistakeReview --> Quiz: tüm hatalar temiz eşleşti (180ms)
+    MatchMistakeReview --> MatchMistakeReview: tahta bitti && matchMistakeGroupIDs != ∅ (180ms)
+    MatchMistakeReview --> Quiz: tahta bitti && matchMistakeGroupIDs == ∅ (180ms)
     Quiz --> QuizMistakeReview: sorular bitti && quizMistakeGroupIDs != ∅
     Quiz --> EtapComplete: sorular bitti && quizMistakeGroupIDs == ∅
     QuizMistakeReview --> QuizMistakeReview: cleanHit < requiredCleanHits
@@ -409,7 +416,7 @@ stateDiagram-v2
 | `targetVisiblePairs` | `7` | `LevelSessionModel.swift` | Eşleştirme tahtasındaki maksimum eşzamanlı çift (14 karo) |
 | `quizReviewMasteryHits` | `1` | `LevelSessionModel.swift` | Sınav yanlış tekrarında ustalık için gereken temiz doğru sayısı |
 | Yanlış karo sıfırlama | `280 ms` | `LevelSessionModel.swift` | Kırmızı vurgu ve sarsılma sonrası `wrongTileIDs` temizliği |
-| Eşleştirme faz geçişi | `180 ms` | `LevelSessionModel.swift` | Match → MatchReview / Quiz geçiş gecikmesi |
+| Eşleştirme faz geçişi | `180 ms` | `LevelSessionModel.swift` | Match / MatchReview → yeni MatchReview turu veya Quiz geçiş gecikmesi |
 | Sınav geçişi (temiz / yanlışlı) | `240 ms` / `300 ms` | `LevelSessionModel.swift` | Doğru şık sonrası sonraki soruya geçiş |
 | Tekrar geçişi (temiz / yanlışlı) | `200 ms` / `280 ms` | `LevelSessionModel.swift` | Sınav tekrarında sonraki soruya geçiş |
 | Etap kaydı balonu süresi | `900 ms` | `LevelPlayView.swift` | `"ETAP X KAYDEDİLDİ!"` görünür kalma süresi |
@@ -419,27 +426,31 @@ stateDiagram-v2
 | AI stream UI güncelleme aralığı | `80 ms` | `WordAssistantModel.swift` | `ContinuousClock` tabanlı UI throttling |
 | AI otomatik kaydırma aralığı | `180 ms` | `WordAssistantView.swift` | Streaming sırasında `scrollTo` throttling |
 | AI oturum tur limiti | `4 tur` | `WordAssistantModel.swift` | KV-cache şişmesini önlemek için session yenileme sınırı |
-| AI önbellek kapasitesi | `100 terim` | `WordAssistantModel.swift` | `cachedTermAnswers` üst sınırı |
+| AI önbellek kapasitesi | `1.000 terim` (LRU, %10 tahliye) | `AssistantAnswerCache.swift` | Kalıcı `Application Support` JSON + RAM sözlük üst sınırı |
+| AI önbellek disk yazım debounce | `350 ms` | `AssistantAnswerCache.swift` | Ardışık yazımları birleştiren atomik arka plan JSON yazımı (`releaseSession` sırasında `flush()`) |
+| AI önbellek prompt sürümü | `v1` | `WordAssistantModel.swift` | `cachePromptVersion`; sistem talimatı değişirse eski önbellek kayıtlarını güvenle geçersiz kılar |
 | AI token limiti (Normal / Warm) | `160` / `110` | `WordAssistantModel.swift` | `temperature: 0.4`, `.serious` termal durumda kısılır |
 | Sağ kenar çekmece aktivasyon bölgesi | `32 pt` | `AssistantDrawerContainer.swift` | Ekranın en sağ kenarından sola kaydırmayı başlatan dokunma bölgesi |
 | Sağ çekmece genişliği ve yay süresi | `min(W × 0.88, 420 pt)` / `0.32 s (bounce: 0)` | `AssistantDrawerContainer.swift` | Taşmasız sağ kenara sabitlenen çekmece genişliği ve açılış/kapanış animasyonu |
 | Çekmece sürükleme karar eşikleri | `380 pt/s` / `%30` açma / `%70` kapama | `AssistantDrawerContainer.swift` | Hızlı savurma veya mesafe eşiğine göre çekmeceyi açık/kapalı konumda kilitleme |
 
 ### 5.5 Kalıcılık (Persistence) Şeması
-Tüm kalıcı veriler `UserDefaults.standard` üzerinde saklanır (`ProgressStore(previewRecords:previewCheckpoints:)` önizleme başlatıcısı `persistsToUserDefaults = false` ile `UserDefaults`'a yazmaz):
+İlerleme ve tema tercihleri `UserDefaults.standard` üzerinde (`ProgressStore(previewRecords:previewCheckpoints:)` önizleme başlatıcısı `persistsToUserDefaults = false` ile `UserDefaults`'a yazmaz), kalıcı Kelime Asistanı cevap önbelleği ise `Application Support` altında atomik JSON dosyası olarak (`AssistantAnswerCache(fileURL: nil)` önizleme/test başlatıcısı diske yazmaz) saklanır:
 
-| Anahtar | Veri Tipi / Kodlama | İçerik |
+| Depo / Anahtar | Veri Tipi / Kodlama | İçerik |
 |---|---|---|
-| `"SynPop.LevelProgress.v3"` | JSON (`[Int: LevelRecord]`) | `isCompleted: Bool`, `bestStars: Int (1...3)`, `bestAccuracy: Int (0...100)` (`0` anahtarı Günlük deste içindir, `1...N` normal bölümlerdir) |
-| `"SynPop.LevelCheckpoints.v1"` | JSON (`[Int: LevelCheckpoint]`) | `levelNumber` (`0` = Günlük, `1...N` = normal), `roundGroupIDs: [[String]]`, `completedEtapCount`, `levelMistakeGroupIDs: [String]` *(geriye dönük uyumluluk için daima `[]`)*, `completedSteps`, `mistakes`, `maxStreak`, `streak` |
-| `"SynPop.DailyDeckSignature.v1"` | Düz `String` | `daily_synonyms.csv` içindeki sıralı kanonik grup kimliklerinin imzası; dosya güncellendiğinde yalnızca Günlük (`0`) kaydını/checkpoint'ini sıfırlar |
-| `"SynPop.AppAppearance"` | Düz `String` (`@AppStorage`) | `"system"` \| `"light"` \| `"dark"` |
+| `UserDefaults`: `"SynPop.LevelProgress.v3"` | JSON (`[Int: LevelRecord]`) | `isCompleted: Bool`, `bestStars: Int (1...3)`, `bestAccuracy: Int (0...100)` (`0` anahtarı Günlük deste içindir, `1...N` normal bölümlerdir) |
+| `UserDefaults`: `"SynPop.LevelCheckpoints.v1"` | JSON (`[Int: LevelCheckpoint]`) | `levelNumber` (`0` = Günlük, `1...N` = normal), `roundGroupIDs: [[String]]`, `completedEtapCount`, `levelMistakeGroupIDs: [String]` *(geriye dönük uyumluluk için daima `[]`)*, `completedSteps`, `mistakes`, `maxStreak`, `streak` |
+| `UserDefaults`: `"SynPop.DailyDeckSignature.v1"` | Düz `String` | `daily_synonyms.csv` içindeki sıralı kanonik grup kimliklerinin imzası; dosya güncellendiğinde yalnızca Günlük (`0`) kaydını/checkpoint'ini sıfırlar |
+| `UserDefaults`: `"SynPop.AppAppearance"` | Düz `String` (`@AppStorage`) | `"system"` \| `"light"` \| `"dark"` |
+| `Application Support/SynPop/assistant-answer-cache-v1.json` | Atomik JSON (`AssistantCachePayload`, ISO-8601 tarihler, `isExcludedFromBackup = true`) | `schemaVersion: Int (1)`, `entries: [String: CachedAssistantAnswer]` (`answer`, `languageCode`, `promptVersion`, `updatedAt`, `lastAccessedAt`); anahtar biçimi `"\(tr\|en)\|\(kanonikTerim)"`, en fazla `1.000` terim (LRU) |
 
 ### 5.6 Eşzamanlılık (Concurrency) ve Actor İzolasyonu
 Proje düzeyinde `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` aktiftir.
-- **Açık `@MainActor` Denetleyiciler:** `WordLibrary`, `ProgressStore`, `LevelSessionModel`, `WordAssistantModel`, `WordSpeaker`.
+- **Açık `@MainActor` Denetleyiciler:** `WordLibrary`, `ProgressStore`, `LevelSessionModel`, `WordAssistantModel`, `AssistantAnswerCache`, `WordSpeaker`.
 - **`nonisolated` Sınırlar:**
   - `ScatteredPlacementEngine` ve `ScatteredTileItem` — saf `CoreGraphics` / matematiksel yerleşim kodu, actor bağımsızdır.
+  - `CachedAssistantAnswer`, `AssistantCachePayload` ve `AssistantAnswerCache` dosya I/O yardımcıları (`defaultFileURL()`, `readEntries(from:)`, `writePayload(_:to:)`) — `Task.detached` üzerinden ana iş parçacığı dışında lazy ön yükleme ve sıraya dizilmiş atomik JSON yazımı yapar.
   - `WordAssistantModel.readAvailabilitySnapshot(for:)` — `Task.detached(priority: .userInitiated)` içinden çağrılarak `SystemLanguageModel.availability` ve `supportsLocale` sorgularını ana iş parçacığı dışına taşır.
   - `WordSpeaker.speechSynthesizer(_:didFinish:)` ve `didCancel:` — `AVSpeechSynthesizerDelegate` callback'leri `nonisolated` olarak karşılanır ve `ObjectIdentifier(utterance)` kontrolüyle `Task { @MainActor in ... }` üzerinden güvenli biçimde ana aktöre aktarılır.
 
@@ -480,12 +491,17 @@ Eşleştirme tahtası, karoların asla üst üste binmemesini ve her eşleşmede
    - **Grup Yeniden Merkezleme (`recenterGroup`):** Tüm karoların sınırlayıcı kutusu hesaplanır; merkez ofsetinin `%72`'si + hafif rastgele sapma (`±min(20, W*0.05)`, `±min(26, H*0.05)`) uygulanır ve `edgeInset = 10pt` içinde kırpılır.
    - **Son Çare Paketleyici (`fallbackCenteredPack`):** Tüm kademeler başarısız olursa karolar karıştırılıp `5pt` aralıklı ortalanmış satırlara (`±3pt` dikey jitter ile) dizilir.
 
-### 6.3 Cihaz İçi Yapay Zeka Motoru (`WordAssistantModel`)
+### 6.3 Cihaz İçi Yapay Zeka Motoru ve Kalıcı Önbellek (`WordAssistantModel`, `AssistantAnswerCache` & `AssistantQueryNormalizer`)
 - **Model Yapılandırması:** `SystemLanguageModel(useCase: .general, guardrails: .permissiveContentTransformations)` — `contract (disease)`, `impotent`, `censure`, `demolish`, `exploit` gibi akademik kelimelerin yanlış pozitif güvenlik filtrelerine takılmasını en aza indirir.
+- **İki Katmanlı Kalıcı Önbellek ve Normalizasyon:**
+  - `AssistantAnswerCache`: RAM sözlüğü + `Application Support/SynPop/assistant-answer-cache-v1.json` dosyası (`1.000` terim, gerçek LRU tahliyesi, `promptVersion` doğrulaması, `350 ms` debounce + sıraya dizilmiş atomik arka plan yazımı, `isExcludedFromBackup = true`). Okuma isabetlerinde diske yazılmaz; uygulama açılışında disk I/O yapılmaz, çekmece ilk açıldığında `prepareSession()` içinde `availability` kontrolüyle paralel olarak ön yüklenir (`preload()`).
+  - `AssistantQueryNormalizer`: Serbest metin sorgularını önce ekrandaki `visibleTerms` ile (tam veya tekil bağlam eşleşmesi, kıvrık apostrof `’` → `'` normalizasyonu) eşleştirir; eşleşmezse `"<terim> ne demek?"`, `"what does ... mean?"` gibi kalıpları soyarak 1–4 kelimelik saf İngilizce kelime/ifadeleri kanonik `SynonymTerm`'e dönüştürür. Türkçe/İngilizce sohbet ve takip sorularını (`başka bir örnek ver`, `daha basit anlat`, `another example`) önbellek dışı bırakarak oturum içi sohbete yönlendirir.
+  - **Önbellek Öncelikli Erişim & Takip Köprüsü:** Hem çip hem serbest metin aramalarında `availability.isReady` ve `.critical` termal kontrolünden önce önbelleğe bakılır (AI hazır değilse diğer dildeki kayıt da yedek olarak kontrol edilir). Önbellek isabeti eski `LanguageModelSession`'ı sıfırlayıp `CachedExchangeContext` kaydeder; hemen ardından gelen takip sorusu bu bağlamı spoylersiz biçimde yeni oturuma aktarır.
+  - **Yerinde Yeniden Oluşturma (`regenerate(messageID:)`):** Mevcut balonu yerinde akış moduna alarak taze yanıt üretir ve yalnızca başarılı tamamlanmada disk önbelleğinin üzerine yazar; iptal (`stopGenerating`), hata veya `.critical` termal durumda önceki geçerli metin ve disk kaydı korunur.
 - **Oturum & KV-Cache Stratejisi:**
-  - Kelime çipi tıklandığında (`matchedTerm != nil`) veya `sessionTurnCount >= 4` olduğunda mevcut `LanguageModelSession` sıfırlanır; eski kelimelerin bağlamı KV-cache'i şişirmezken son kelime için takip sorusu sorulabilir.
-  - Sayfa veya ekrandaki kelimeler değiştiğinde (`AssistantContextKey` değişimi) ve haritaya dönüşte/yeni bölüm başlangıcında `syncContext(key:)` / `clearMessages(resettingContext:)` çağrılarak sohbetteki mesajlar ve aktif LLM oturumu temizlenir (`cachedTermAnswers` korunur).
-  - Çekmece kapanıp görünüm ağaçtan kaldırılınca (`onDisappear`) veya uygulama arka plana geçince (`scenePhase == .background`) `releaseSession()` ile oturum ve aktif görev hemen bırakılır.
+  - Kelime araması (`matchedTerm != nil`) veya `sessionTurnCount >= 4` olduğunda mevcut `LanguageModelSession` sıfırlanır; eski kelimelerin bağlamı KV-cache'i şişirmezken son kelime için takip sorusu sorulabilir.
+  - Sayfa veya ekrandaki kelimeler değiştiğinde (`AssistantContextKey` değişimi) ve haritaya dönüşte/yeni bölüm başlangıcında `syncContext(key:)` / `clearMessages(resettingContext:)` çağrılarak sohbetteki mesajlar ve aktif LLM oturumu temizlenir (`AssistantAnswerCache` korunur).
+  - Çekmece kapanıp görünüm ağaçtan kaldırılınca (`onDisappear`) veya uygulama arka plana geçince (`scenePhase == .background`) `releaseSession()` ile oturum/görev bırakılır ve bekleyen önbellek yazımları `answerCache.flush()` ile diske aktarılır.
 - **Hata Kurtarma Ağacı (`streamAnswer`):**
   1. `CancellationError`: Boş mesajı temizler, sessizce sonlandırır.
   2. `LanguageModelError.contextSizeExceeded`: Kalan deneme hakkı varsa oturumu sıfırlayıp tekrar dener; yoksa kullanıcıya sohbeti temizlemesini önerir.
@@ -497,26 +513,28 @@ Eşleştirme tahtası, karoların asla üst üste binmemesini ve her eşleşmede
 
 ## 7. Kod Tabanı Envanteri (Dosya Bazlı Referans)
 
-Toplam **55 Swift dosyası**, **6.380 satır kod** (+ `synonyms.csv`, `daily_synonyms.csv` ve `Assets.xcassets`).
+Toplam **59 Swift dosyası**, **7.395 satır kod** (+ `synonyms.csv`, `daily_synonyms.csv` ve `Assets.xcassets`).
 
 ### 7.1 Giriş Noktası (1 dosya, 13 satır)
 | Dosya | Satır | Sorumluluk |
 |---|---|---|
 | `SynPop/SynPopApp.swift` | 13 | `@main` uygulama girişi; `WordLibrary` ve `ProgressStore` kök `@State` örneklerini oluşturup `ContentView`'a enjekte eder. |
 
-### 7.2 Modeller ve İş Mantığı — `SynPop/Models/` (27 dosya, 2.389 satır)
+### 7.2 Modeller ve İş Mantığı — `SynPop/Models/` (31 dosya, 3.286 satır)
 | Dosya | Satır | Tür / Rol | Kritik Semboller |
 |---|---|---|---|
-| `LevelSessionModel.swift` | 829 | `@Observable` oyun motoru | 4 fazlı FSM, sabit 25'lik etap kurulumu, her etaba girişte taze etap içi eşleştirme/sınav karıştırma, stage-local tekrar, checkpoint tetikleme, `sessionID`, `assistantContextKey`, `cancelPendingTasks()`, doğruluk/yıldız/seri |
-| `WordAssistantModel.swift` | 570 | `@Observable` AI denetleyicisi | `FoundationModels` streaming, termal kontrol, 80ms throttle, KV-cache sıfırlama, `syncContext(key:)`, `clearMessages(resettingContext:)`, hata kurtarma, 100 terim önbelleği |
+| `WordAssistantModel.swift` | 946 | `@Observable` AI denetleyicisi | `FoundationModels` streaming, termal kontrol, 80ms throttle, KV-cache sıfırlama, `syncContext(key:)`, `clearMessages(resettingContext:)`, `presentCachedTermIfAvailable`, `presentCachedSendIfAvailable`, `regenerate(messageID:)`, önbellek takip köprüsü, hata kurtarma |
+| `LevelSessionModel.swift` | 812 | `@Observable` oyun motoru | 4 fazlı FSM, sabit 25'lik etap kurulumu, her etaba girişte taze etap içi eşleştirme/sınav karıştırma, tur bazlı stage-local tekrar, checkpoint tetikleme, `sessionID`, `assistantContextKey`, `cancelPendingTasks()`, doğruluk/yıldız/seri |
+| `AssistantAnswerCache.swift` | 255 | `@MainActor` kalıcı önbellek | RAM + `Application Support` atomik JSON (`1.000` terim LRU), lazy `preload()`, `350ms` debounced sıraya dizilmiş arka plan yazımı, `flush()`, `promptVersion` doğrulaması, `isExcludedFromBackup` |
+| `AssistantQueryNormalizer.swift` | 254 | Sorgu normalizasyon motoru | `resolveLookupTerm(from:visibleTerms:)`, `cacheKey(for:languageCode:)`, ekrandaki bağlam eşleştirme, Türkçe/İngilizce soru kalıbı soyma, kıvrık apostrof normalizasyonu, takip sorusu ayrımı |
 | `WordLibrary.swift` | 243 | `@Observable` kelime deposu | Çift CSV yükleme (`synonyms.csv` + `daily_synonyms.csv`), `relatedWords` grafı, `groupsConflict`, CSV sırasına göre sabit 100'lük bölüm ve 25'lik etap bölme (`partitionIntoEtaps`), checkpoint doğrulama, günlük imza (`dailyDeckSignature`) |
 | `ProgressStore.swift` | 146 | `@Observable` kalıcılık deposu | `UserDefaults` JSON I/O (`records`, `checkpoints`), günlük deste imza senkronizasyonu (`syncDailyDeck`), kilit kontrolü, en iyi skor güncelleme, bölüm sıfırlama |
 | `WordSpeaker.swift` | 115 | `@Observable` TTS yöneticisi | Lazy `AVSpeechSynthesizer`, `en-US`/`en-GB` ses seçimi, `AVAudioSession` `.duckOthers`, `nonisolated` delegate köprüsü |
 | `LevelTheme.swift` | 62 | Tema değer tipi | 6 `Woodland*` renk çifti + `LevelTheme.daily` (`WoodlandDaily*`), gradyan, SF Symbol, `forLevel(_:)` |
 | `AssistantAvailability.swift` | 51 | AI durum enum'u | `.ready`, `.deviceNotEligible`, `.appleIntelligenceNotEnabled`, `.modelNotReady` + Türkçe metin/ikon |
+| `AssistantMessage.swift` | 41 | Mesaj modeli (`Sendable`) | `role`, `text`, `isStreaming`, `isError`, `fallbackQuery`, `isCached`, `isEnglishFallback`, `lookupRawTerm`, `cacheKey`, `timestamp` |
 | `SynonymTerm.swift` | 40 | Terim değer tipi (`Codable`) | Parantezli `(hint)` ayrıştırması, `normalizedWord`, `normalizedFull` |
 | `ForestColor.swift` | 33 | Renk token sabiti | 24 Asset Catalog `Color` statik referansı |
-| `AssistantMessage.swift` | 29 | Mesaj modeli (`Sendable`) | `role`, `text`, `isStreaming`, `isError`, `fallbackQuery`, `timestamp` |
 | `LevelEtap.swift` | 26 | Etap değer tipi | `number`, `groups`, `matchData`, `quizQuestionCount`, `baseStepCount` |
 | `GameMode.swift` | 25 | Mod rozet enum'u | `.match` ("Eşleştir"), `.quiz` ("Seç"), `.review` ("Tekrar") |
 | `AssistantContext.swift` | 24 | Asistan bağlamı | `theme`, `levelTitle?`, `isInActiveGame`, `visibleTerms`, `contextKey?` |
@@ -531,25 +549,27 @@ Toplam **55 Swift dosyası**, **6.380 satır kod** (+ `synonyms.csv`, `daily_syn
 | `ActiveLevelSession.swift` | 13 | Navigasyon hedefi | Benzersiz `id: UUID`, `level`, `checkpoint?` |
 | `MatchTile.swift` | 13 | Karo modeli | Benzersiz `id: UUID`, `groupID`, `term` |
 | `AssistantContextKey.swift` | 10 | Asistan bağlam anahtarı | `sessionID`, `etapIndex`, `phase`, `isLevelComplete`, `stageID`, `visibleTileIDs` |
+| `CachedAssistantAnswer.swift` | 9 | `nonisolated` önbellek kaydı (`Codable`, `Sendable`) | `answer`, `languageCode`, `promptVersion`, `updatedAt`, `lastAccessedAt` |
+| `AssistantCachePayload.swift` | 8 | `nonisolated` disk zarfı (`Codable`, `Sendable`) | `currentSchemaVersion = 1`, `schemaVersion`, `entries` |
 | `LevelRecord.swift` | 7 | Bölüm rekoru (`Codable`) | `isCompleted`, `bestStars`, `bestAccuracy` |
 | `MatchStageData.swift` | 6 | Tahta veri sarmalayıcısı | Benzersiz `id: UUID`, `pairs: [MatchPair]` |
 | `AssistantRole.swift` | 6 | Mesaj rolü (`Sendable`) | `.user`, `.assistant` |
 
-### 7.3 Ekranlar — `SynPop/Views/` (16 dosya, 3.003 satır)
+### 7.3 Ekranlar — `SynPop/Views/` (16 dosya, 3.121 satır)
 | Dosya | Satır | Sorumluluk |
 |---|---|---|
 | `LevelPlayView.swift` | 481 | Ana oyun ekranı: `AssistantDrawerContainer` sarmalayıcısı, HUD, faz geçişleri, callout balonu, `PopBurstView`, asistan bağlamı ve `AssistantContextKey` senkronizasyonu, `WordSpeaker` yaşam döngüsü ve soru açılışında tek seferlik otomatik seslendirme (`scenePhase`/VoiceOver/çekmece korumalı), kapanışta görev iptali, günlük/normal bölüm tamamlama kaydı |
 | `LevelCardView.swift` | 328 | Harita kartı (Günlük + Normal): 4 görsel durum, eşit yükseklikli `"Günlük"` / numara gösterimi, kilitli sarsılma, `Resetle` context menu, VoiceOver etiketi |
+| `WordAssistantView.swift` | 318 | Asistan çekmece içeriği: başlık, uyarı bandı, kelime çipleri, önbellek öncelikli çip/metin yönlendirmesi, `LazyVStack` sohbet, yerinde yenileme köprüsü, throttled auto-scroll, composer, `dismissKeyboardTrigger` ve `onClose` köprüsü, `.translationPresentation`, `scenePhase` kaynak salımı |
 | `AssistantDrawerContainer.swift` | 304 | Sağdan açılan asistan çekmecesi kapsayıcısı: sağ kenar ipucu hapı, karartmalı arka plan düğmesi, `0.32s` taşmasız yay animasyonu, `TrailingDrawerPanGesture` 1:1 interaktif açma/kapama, nesil korumalı kapanış temizliği, klavye izolasyonu ve Reduce Motion / VoiceOver erişilebilirliği |
-| `WordAssistantView.swift` | 298 | Asistan çekmece içeriği: başlık, uyarı bandı, kelime çipleri, `LazyVStack` sohbet, throttled auto-scroll, composer, `dismissKeyboardTrigger` ve `onClose` köprüsü, `.translationPresentation`, `scenePhase` kaynak salımı |
+| `AssistantMessageBubble.swift` | 241 | Kullanıcı/asistan sohbet balonu: `@State` önbellekli inline Markdown (`AttributedString`), `"Düşünüyor..."` durumu, `"Kayıtlı"` göstergesi, `"Yeniden oluştur"` ve çevrimdışı çeviri butonları (`ViewThatFits`) |
 | `LevelMapView.swift` | 228 | Ana harita ekranı: marka başlığı, tema geçişi, normal havuz yıldız/bölüm/kelime sayaçları, 1. sırada Günlük kartı + ardından normal bölümler (`LazyVGrid`), bölüm sıfırlama |
 | `MatchBoardView.swift` | 225 | Dağınık eşleştirme arenası: hafif gizli ölçüm katmanı, `ScatteredPlacementEngine` entegrasyonu, `boardSize` histerezisi, `pruneStaleMeasurements()` |
 | `LevelVictoryView.swift` | 188 | Bölüm ve Günlük tamamlama kartı: 3 aşamalı yıldız animasyonu, kilit açma veya günlük tamamlama bildirimi, 3 istatistik hapı, sonraki/tekrar/harita aksiyonları |
 | `MatchTileButton.swift` | 175 | 3D dokunsal kelime karosu: taban dudağı, üst parlama, normal/seçili/yanlış durumları, `ShakeModifier` |
-| `AssistantMessageBubble.swift` | 143 | Kullanıcı/asistan sohbet balonu: `@State` önbellekli inline Markdown (`AttributedString`), `"Düşünüyor..."` durumu, çevrimdışı çeviri butonu |
 | `QuizStageView.swift` | 143 | Çoktan seçmeli soru kartı + seslendirme butonu + A–D `QuizOptionButton` listesi |
-| `ContentView.swift` | 122 | Kök navigasyon, görünüm modu (`@AppStorage`), `WordAssistantModel` sahipliği ve `LevelPlayView`'a enjeksiyonu, haritaya dönüşte sohbet temizliği, günlük deste imza senkronizasyonu, sabit bölüm/checkpoint oturum orkestrasyonu |
 | `QuizOptionButton.swift` | 126 | A–D şık butonu: harf rozeti, doğru/yanlış renk ve ikonlar, `ShakeModifier`, pasiflik kilidi |
+| `ContentView.swift` | 122 | Kök navigasyon, görünüm modu (`@AppStorage`), `WordAssistantModel` sahipliği ve `LevelPlayView`'a enjeksiyonu, haritaya dönüşte sohbet temizliği, günlük deste imza senkronizasyonu, sabit bölüm/checkpoint oturum orkestrasyonu |
 | `MistakeReviewBannerView.swift` | 72 | Yanlış tekrarı üst şeridi: kalan kelime sayacı veya `requiredCleanHits > 1` için nokta ilerleme göstergesi |
 | `AssistantComposerBar.swift` | 62 | Alt metin giriş alanı + gönder / durdur yuvarlak aksiyon düğmesi |
 | `AssistantWordGridView.swift` | 60 | `WordFlowLayout` içinde ekrandaki görünür kelimelerin tek dokunuşluk kapsül çipleri |
@@ -596,12 +616,12 @@ Toplam **55 Swift dosyası**, **6.380 satır kod** (+ `synonyms.csv`, `daily_syn
 9. **80ms Akış (Stream) Throttling (`WordAssistantModel`):** LLM token akışı her token'da değil, `ContinuousClock` ile en fazla 80ms aralıklarla (~12.5 Hz) SwiftUI state'ine yansıtılır; son parça akış bitiminde garanti altına alınır.
 10. **180ms Otomatik Kaydırma Throttling (`WordAssistantView`):** Streaming sırasında `proxy.scrollTo` en fazla ~5.5 Hz frekansta çalışır.
 11. **Önbellekli Markdown Ayrıştırma (`AssistantMessageBubble`):** `AttributedString(markdown:)` her `body` değerlendirmesinde değil, yalnızca `init` ve `.onChange(of: message.text)` anında çalışır.
-12. **KV-Cache ve Bellek Hijyeni (`WordAssistantModel`):**
-    - Her kelime çipi sorgusunda ve en fazla 4 turda bir `LanguageModelSession` sıfırlanır; bağlam penceresi büyümez ve TTFT (ilk token gecikmesi) düşük kalır.
+12. **KV-Cache, Kalıcı Önbellek ve Bellek Hijyeni (`WordAssistantModel` & `AssistantAnswerCache`):**
+    - Her kelime aramasında ve en fazla 4 turda bir `LanguageModelSession` sıfırlanır; bağlam penceresi büyümez ve TTFT (ilk token gecikmesi) düşük kalır.
     - Sayfa veya ekrandaki görünür kelimeler değiştiğinde (`AssistantContextKey`) ve haritaya dönüşte/bölüm geçişlerinde `syncContext(key:)` / `clearMessages(resettingContext:)` ile sohbet mesajları ve aktif oturum temizlenerek bellek birikimi önlenir.
-    - Çekmece kapatıldığında (`onDisappear`) ve uygulama arka plana alındığında (`scenePhase == .background`) `releaseSession()` çağrılarak model oturumu belleği serbest bırakılır.
-    - `refreshAvailabilityAsync()` sorgusu `Task.detached(priority: .userInitiated)` ile ana iş parçacığı dışında yürütülür.
-    - `cachedTermAnswers` (en fazla 100 giriş) tekrar sorulan kelimeleri **O(1)** sürede sıfır Neural Engine maliyetiyle yanıtlar.
+    - Çekmece kapatıldığında (`onDisappear`) ve uygulama arka plana alındığında (`scenePhase == .background`) `releaseSession()` çağrılarak model oturumu belleği serbest bırakılır ve bekleyen önbellek yazımları `answerCache.flush()` ile diske aktarılır.
+    - `prepareSession()` içinde `answerCache.preload()` ve `refreshAvailabilityAsync()` paralel olarak `Task.detached(priority: .userInitiated)` üzerinde çalışır; uygulama soğuk başlatmasında sıfır disk maliyeti oluşur.
+    - `AssistantAnswerCache` (en fazla `1.000` giriş, gerçek LRU tahliyesi, okuma isabetlerinde sıfır disk yazımı, `350 ms` debounce + sıraya dizilmiş atomik JSON yazımı) tekrar sorulan kelimeleri **O(1)** sürede sıfır Neural Engine maliyetiyle yanıtlar.
 
 #### Veri Yapısı ve Sistem Kaynak Optimizasyonları
 13. **`@ObservationIgnored` Tembel Havuzlar (`LevelSessionModel`):** `levelTermPool` ve `globalTermPool` lazy oluşturulur ve `@ObservationIgnored` işaretlenerek SwiftUI gözlem izleme maliyetinden muaf tutulur.
@@ -618,7 +638,7 @@ Toplam **55 Swift dosyası**, **6.380 satır kod** (+ `synonyms.csv`, `daily_syn
 | Quiz çeldirici üretimi (`makeQuizQuestion`) | Beklenen `O(1)` (≤48 sonda), en kötü `O(N)` | `O(1)` (en kötü `O(N)`) | `< 0.1 ms` |
 | `ScatteredPlacementEngine.placeFresh` (normal durum) | `O(K · S · K) = O(K² · S)` | `O(K)` | `K ≤ 14`, `S ≤ 188` → `~0.2–1.0 ms` |
 | `ScatteredPlacementEngine.denseScanValid` (sıkışık fallback) | `O((W/9) · (H/9) · K + M log M)` | `O((W/9) · (H/9))` | `~2.200` ızgara noktası → `~3–12 ms` (cihaza bağlı) |
-| AI önbellekli terim sorgusu | `O(1)` | `O(100)` sabit üst sınır | Anlık (`< 0.1 ms`) |
+| AI önbellekli terim sorgusu (`AssistantAnswerCache`) | `O(1)` (LRU amortize `O(1)`) | `O(1000)` sabit üst sınır (~250 KB) | RAM isabeti `< 0.1 ms`, ilk soğuk yükleme `< 1 ms` |
 | `ProgressStore` kaydetme | `O(L)` JSON encode | `O(L)` | `L` bölüm sayısı → birkaç KB |
 
 *(G: grup sayısı, T: gruptaki terim sayısı, R: kalan eşleştirme çifti, A: aktif çift ≤ 7, K: aktif karo ≤ 14, S: stokastik deneme sayısı, M: geçerli ızgara adayı, L: kayıtlı bölüm sayısı.)*
@@ -628,8 +648,7 @@ Toplam **55 Swift dosyası**, **6.380 satır kod** (+ `synonyms.csv`, `daily_syn
 2. **Büyük Veri Setlerinde Soğuk Başlatma (`WordLibrary.init`):** 143 grupta anlık olan senkron CSV okuma/graf kurulumu, veri seti 5.000+ satıra çıkarsa `SynPopApp` ilk açılışında hissedilebilir gecikme yaratabilir.
 3. **14 Eşzamanlı Dinamik Karo Gölgesi (`MatchTileButton`):** Aktif 14 karonun her biri kendi `.shadow()` ve `strokeBorder` katmanlarıyla eşzamanlı `.position` + `.rotationEffect` animasyonuna girer. Profiling sırasında GPU kompozisyon maliyeti yükselirse gölge yarıçapı veya rasterizasyon optimize edilebilir.
 4. **`WordFlowLayout` Çift Ölçüm:** `sizeThatFits` ve `placeSubviews` içinde `subview.sizeThatFits(.unspecified)` her geçişte tekrarlanır (`cache: inout ()` kullanılmaz). 5–14 çipte önemsizdir; çip sayısı onlarcaya çıkarsa `Layout.Cache` eklenmelidir.
-5. **`cachedTermAnswers` Toplu Temizleme:** 100 terim sınırına ulaşıldığında LRU yerine `removeAll(keepingCapacity: true)` uygulanır; bellek sabit kalır ancak 101. benzersiz sorguda tüm önbellek soğur.
-6. **`UserDefaults` Tam Sözlük Yazımı:** Her etap checkpoint'inde tüm `checkpoints` sözlüğü yeniden JSON'a kodlanıp `UserDefaults`'a yazılır; çok sayıda bölümde (yüzlerce) dosya/SQLite depolamaya geçiş düşünülebilir.
+5. **`UserDefaults` Tam Sözlük Yazımı:** Her etap checkpoint'inde tüm `checkpoints` sözlüğü yeniden JSON'a kodlanıp `UserDefaults`'a yazılır; çok sayıda bölümde (yüzlerce) dosya/SQLite depolamaya geçiş düşünülebilir.
 
 ---
 
@@ -637,7 +656,7 @@ Toplam **55 Swift dosyası**, **6.380 satır kod** (+ `synonyms.csv`, `daily_syn
 
 Aşağıdaki bulgular doğrudan mevcut kod tabanı analizinden çıkarılmıştır:
 
-1. **Test Hedefi Yokluğu:** `SynPop.xcodeproj/project.xcproj` içinde henüz `XCTest` / `Swift Testing` birim veya UI test hedefi bulunmamaktadır. Ancak `WordLibrary(groups:)`, `ProgressStore(previewRecords:previewCheckpoints:)`, `WordAssistantModel(thermalStateProvider:)` ve `nonisolated ScatteredPlacementEngine` halihazırda bağımlılık enjeksiyonuna uygun ve yüksek test edilebilirliktedir.
+1. **Test Hedefi Yokluğu:** `SynPop.xcodeproj/project.xcproj` içinde henüz `XCTest` / `Swift Testing` birim veya UI test hedefi bulunmamaktadır. Ancak `WordLibrary(groups:)`, `ProgressStore(previewRecords:previewCheckpoints:)`, `AssistantAnswerCache(fileURL:maxEntries:initialEntries:)`, `WordAssistantModel(answerCache:thermalStateProvider:)` ve `nonisolated ScatteredPlacementEngine` halihazırda bağımlılık enjeksiyonuna uygun ve yüksek test edilebilirliktedir.
 2. **Kullanılmayan / Rezerv / Eski Alanlar:**
    - `LevelCheckpoint.levelMistakeGroupIDs`: Daima `[]` kaydedilir; `SynPop.LevelCheckpoints.v1` JSON şema uyumluluğu için korunmuştur (hata tekrarları bölüm sonundan etap içine taşındığı için).
    - `LevelSessionModel.shakeTrigger`: Her yanlışta artırılır ancak şu an hiçbir view tarafından gözlemlenmemektedir (sarsılma animasyonlarını doğrudan `MatchTileButton` ve `QuizOptionButton` kendi `wrongShakeCount` state'leriyle yönetir).

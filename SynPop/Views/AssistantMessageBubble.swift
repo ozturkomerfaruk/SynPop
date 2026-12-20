@@ -4,7 +4,10 @@ struct AssistantMessageBubble: View {
     let message: AssistantMessage
     let theme: LevelTheme
     let showTranslateAction: Bool
+    let canRegenerate: Bool
+    let isGenerating: Bool
     let onTranslate: (String) -> Void
+    let onRegenerate: (UUID) -> Void
 
     @State private var renderedText: AttributedString
 
@@ -12,12 +15,18 @@ struct AssistantMessageBubble: View {
         message: AssistantMessage,
         theme: LevelTheme,
         showTranslateAction: Bool,
-        onTranslate: @escaping (String) -> Void
+        canRegenerate: Bool = false,
+        isGenerating: Bool = false,
+        onTranslate: @escaping (String) -> Void,
+        onRegenerate: @escaping (UUID) -> Void = { _ in }
     ) {
         self.message = message
         self.theme = theme
         self.showTranslateAction = showTranslateAction
+        self.canRegenerate = canRegenerate
+        self.isGenerating = isGenerating
         self.onTranslate = onTranslate
+        self.onRegenerate = onRegenerate
         _renderedText = State(initialValue: Self.parseMarkdown(message.text))
     }
 
@@ -33,7 +42,16 @@ struct AssistantMessageBubble: View {
         if message.isError {
             return message.fallbackQuery?.isEmpty == false
         }
-        return showTranslateAction && !message.text.isEmpty
+        return (showTranslateAction || message.isEnglishFallback) && !message.text.isEmpty
+    }
+
+    private var shouldShowRegenerateButton: Bool {
+        guard !message.isStreaming, !message.isError else { return false }
+        return canRegenerate && message.lookupRawTerm != nil && !message.text.isEmpty
+    }
+
+    private var shouldShowFooter: Bool {
+        !message.isStreaming && (message.isCached || shouldShowRegenerateButton || shouldShowTranslateButton)
     }
 
     var body: some View {
@@ -66,22 +84,16 @@ struct AssistantMessageBubble: View {
                             .textSelection(.enabled)
                     }
 
-                    if shouldShowTranslateButton {
-                        Button(
-                            message.isError ? "Çevrimdışı Çevir" : "Türkçeye Çevir",
-                            systemImage: "translate",
-                            action: openTranslation
-                        )
-                        .font(.system(.caption2, design: .rounded, weight: .bold))
-                        .foregroundStyle(theme.primary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(ForestColor.surface, in: .capsule)
-                        .overlay {
-                            Capsule()
-                                .strokeBorder(ForestColor.border, lineWidth: 1)
+                    if shouldShowFooter {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) {
+                                footerItems
+                            }
+
+                            VStack(alignment: .leading, spacing: 6) {
+                                footerItems
+                            }
                         }
-                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 14)
@@ -106,8 +118,62 @@ struct AssistantMessageBubble: View {
         }
     }
 
+    @ViewBuilder
+    private var footerItems: some View {
+        if message.isCached {
+            HStack(spacing: 3) {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 10, weight: .bold))
+                Text("Kayıtlı")
+                    .font(.system(.caption2, design: .rounded, weight: .semibold))
+            }
+            .foregroundStyle(ForestColor.textMuted)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Önbellekten anında getirildi")
+        }
+
+        if shouldShowRegenerateButton {
+            Button("Yeniden oluştur", systemImage: "arrow.clockwise", action: triggerRegenerate)
+                .font(.system(.caption2, design: .rounded, weight: .bold))
+                .foregroundStyle(ForestColor.textSecondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(ForestColor.surface, in: .capsule)
+                .overlay {
+                    Capsule()
+                        .strokeBorder(ForestColor.border, lineWidth: 1)
+                }
+                .buttonStyle(.plain)
+                .disabled(isGenerating)
+                .opacity(isGenerating ? 0.5 : 1)
+                .accessibilityHint("Bu kelime için yapay zekadan yeni bir açıklama ister")
+        }
+
+        if shouldShowTranslateButton {
+            Button(
+                message.isError ? "Çevrimdışı Çevir" : "Türkçeye Çevir",
+                systemImage: "translate",
+                action: openTranslation
+            )
+            .font(.system(.caption2, design: .rounded, weight: .bold))
+            .foregroundStyle(theme.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(ForestColor.surface, in: .capsule)
+            .overlay {
+                Capsule()
+                    .strokeBorder(ForestColor.border, lineWidth: 1)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
     private func openTranslation() {
         onTranslate(translationTargetText)
+    }
+
+    private func triggerRegenerate() {
+        onRegenerate(message.id)
     }
 
     private static func parseMarkdown(_ text: String) -> AttributedString {
@@ -120,7 +186,7 @@ struct AssistantMessageBubble: View {
     }
 }
 
-#Preview("Sohbet") {
+#Preview("Sohbet Gündüz") {
     VStack(spacing: 12) {
         AssistantMessageBubble(
             message: AssistantMessage(role: .user, text: "\"indispensable\" ne demek?"),
@@ -131,13 +197,45 @@ struct AssistantMessageBubble: View {
         AssistantMessageBubble(
             message: AssistantMessage(
                 role: .assistant,
-                text: "**Anlamı:** Vazgeçilmez, olmazsa olmaz (sıfat).\n\n**Örnek:** *Clean water is indispensable for life.*\n*(Temiz su yaşam için vazgeçilmezdir.)*"
+                text: "**Anlamı:** Vazgeçilmez, olmazsa olmaz (sıfat).\n\n**Örnek:** *Clean water is indispensable for life.*\n*(Temiz su yaşam için vazgeçilmezdir.)*",
+                isCached: true,
+                lookupRawTerm: "indispensable"
             ),
             theme: LevelTheme.forLevel(1),
             showTranslateAction: false,
-            onTranslate: { _ in }
+            canRegenerate: true,
+            onTranslate: { _ in },
+            onRegenerate: { _ in }
         )
     }
     .padding()
     .background(ForestColor.bgTop)
+    .preferredColorScheme(.light)
+}
+
+#Preview("Sohbet Gece") {
+    VStack(spacing: 12) {
+        AssistantMessageBubble(
+            message: AssistantMessage(role: .user, text: "\"employ (staff)\" ne demek?"),
+            theme: LevelTheme.forLevel(2),
+            showTranslateAction: false,
+            onTranslate: { _ in }
+        )
+        AssistantMessageBubble(
+            message: AssistantMessage(
+                role: .assistant,
+                text: "**Anlamı:** İşe almak, çalıştırmak (fiil, personel bağlamında).\n\n**Örnek:** *The studio plans to employ two new designers.*\n*(Stüdyo iki yeni tasarımcı işe almayı planlıyor.)*",
+                isCached: true,
+                lookupRawTerm: "employ (staff)"
+            ),
+            theme: LevelTheme.forLevel(2),
+            showTranslateAction: false,
+            canRegenerate: true,
+            onTranslate: { _ in },
+            onRegenerate: { _ in }
+        )
+    }
+    .padding()
+    .background(ForestColor.bgTop)
+    .preferredColorScheme(.dark)
 }

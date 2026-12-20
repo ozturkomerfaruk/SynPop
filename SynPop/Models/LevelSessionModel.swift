@@ -28,7 +28,6 @@ final class LevelSessionModel {
     private var activeMatchPairsByGroupID: [String: MatchPair] = [:]
     private var remainingMatchPairs: [MatchPair] = []
     private var matchMistakeGroupIDs: Set<String> = []
-    private var dirtyMatchReviewGroupIDs: Set<String> = []
 
     // Quiz state
     private(set) var currentEtapQuizQuestions: [QuizQuestion] = []
@@ -202,7 +201,6 @@ final class LevelSessionModel {
         etaps = buildEtaps(from: rounds)
         currentEtapIndex = 0
         matchMistakeGroupIDs = []
-        dirtyMatchReviewGroupIDs = []
         matchReviewStageData = nil
         quizMistakeGroupIDs = []
         mistakeReviewItems = []
@@ -243,13 +241,8 @@ final class LevelSessionModel {
         } else {
             selectedTile = nil
             wrongTileIDs = [currentSelection.id, tile.id]
-            if currentPhase == .match {
-                recordMatchMistakeGroup(currentSelection.groupID)
-                recordMatchMistakeGroup(tile.groupID)
-            } else if currentPhase == .matchMistakeReview {
-                dirtyMatchReviewGroupIDs.insert(currentSelection.groupID)
-                dirtyMatchReviewGroupIDs.insert(tile.groupID)
-            }
+            recordMatchMistakeGroup(currentSelection.groupID)
+            recordMatchMistakeGroup(tile.groupID)
             registerMistake()
             scheduleWrongTileReset()
         }
@@ -282,7 +275,6 @@ final class LevelSessionModel {
 
         currentEtapIndex = checkpoint.completedEtapCount
         matchMistakeGroupIDs = []
-        dirtyMatchReviewGroupIDs = []
         matchReviewStageData = nil
         quizMistakeGroupIDs = []
         mistakeReviewItems = []
@@ -310,33 +302,25 @@ final class LevelSessionModel {
         selectedTile = nil
         wrongTileIDs = []
 
-        if currentPhase == .match {
+        switch currentPhase {
+        case .match:
             matchedPairsInEtap += 1
             registerSuccess(incrementCompletedSteps: true)
-            refillActivePairs(shuffleAll: false)
-            matchLayoutRevision += 1
+        case .matchMistakeReview:
+            matchedPairsInEtap += 1
+            let isCleanMatch = !matchMistakeGroupIDs.contains(groupID)
+            registerSuccess(incrementCompletedSteps: false, incrementStreak: isCleanMatch)
+        case .quiz, .quizMistakeReview:
+            return
+        }
 
-            if activeMatchTiles.isEmpty && remainingMatchPairs.isEmpty {
-                if !matchMistakeGroupIDs.isEmpty {
-                    schedulePhaseAdvanceToMatchMistakeReview()
-                } else {
-                    schedulePhaseAdvanceToQuiz()
-                }
-            }
-        } else if currentPhase == .matchMistakeReview {
-            if dirtyMatchReviewGroupIDs.remove(groupID) != nil,
-               let group = library.group(withID: groupID),
-               let retryPair = makeMatchPair(from: group) {
-                remainingMatchPairs.append(retryPair)
+        refillActivePairs(shuffleAll: false)
+        matchLayoutRevision += 1
+
+        if activeMatchTiles.isEmpty && remainingMatchPairs.isEmpty {
+            if !matchMistakeGroupIDs.isEmpty {
+                schedulePhaseAdvanceToMatchMistakeReview()
             } else {
-                matchedPairsInEtap += 1
-                registerSuccess(incrementCompletedSteps: false)
-            }
-
-            refillActivePairs(shuffleAll: false)
-            matchLayoutRevision += 1
-
-            if activeMatchTiles.isEmpty && remainingMatchPairs.isEmpty {
                 schedulePhaseAdvanceToQuiz()
             }
         }
@@ -411,7 +395,6 @@ final class LevelSessionModel {
         selectedWrongOptionIDs = []
         selectedCorrectOptionID = nil
         matchMistakeGroupIDs = []
-        dirtyMatchReviewGroupIDs = []
         matchReviewStageData = nil
         quizMistakeGroupIDs = []
         mistakeReviewItems = []
@@ -455,7 +438,6 @@ final class LevelSessionModel {
         wrongResetTask?.cancel()
         selectedTile = nil
         wrongTileIDs = []
-        dirtyMatchReviewGroupIDs = []
 
         let reviewGroups = matchMistakeGroupIDs.compactMap { library.group(withID: $0) }
         matchMistakeGroupIDs = []
@@ -481,6 +463,7 @@ final class LevelSessionModel {
         wrongResetTask?.cancel()
         selectedTile = nil
         wrongTileIDs = []
+        matchMistakeGroupIDs = []
         matchReviewStageData = nil
         activeMatchPairsByGroupID = [:]
         activeMatchTiles = []
@@ -670,7 +653,7 @@ final class LevelSessionModel {
         transitionTask?.cancel()
         transitionTask = Task {
             try? await Task.sleep(for: .milliseconds(180))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, currentPhase.isMatchStage else { return }
             enterMatchMistakeReviewPhase()
         }
     }
@@ -679,7 +662,7 @@ final class LevelSessionModel {
         transitionTask?.cancel()
         transitionTask = Task {
             try? await Task.sleep(for: .milliseconds(180))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, currentPhase.isMatchStage else { return }
             enterQuizPhase()
         }
     }

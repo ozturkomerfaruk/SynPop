@@ -7,6 +7,10 @@ struct AssistantMessage: Identifiable, Equatable, Sendable {
     var isStreaming: Bool
     var isError: Bool
     var fallbackQuery: String?
+    var isCached: Bool
+    var isEnglishFallback: Bool
+    var lookupRawTerm: String?
+    var cacheKey: String?
     let timestamp: Date
 
     init(
@@ -16,6 +20,10 @@ struct AssistantMessage: Identifiable, Equatable, Sendable {
         isStreaming: Bool = false,
         isError: Bool = false,
         fallbackQuery: String? = nil,
+        isCached: Bool = false,
+        isEnglishFallback: Bool = false,
+        lookupRawTerm: String? = nil,
+        cacheKey: String? = nil,
         timestamp: Date = .now
     ) {
         self.id = id
@@ -24,6 +32,10 @@ struct AssistantMessage: Identifiable, Equatable, Sendable {
         self.isStreaming = isStreaming
         self.isError = isError
         self.fallbackQuery = fallbackQuery
+        self.isCached = isCached
+        self.isEnglishFallback = isEnglishFallback
+        self.lookupRawTerm = lookupRawTerm
+        self.cacheKey = cacheKey
         self.timestamp = timestamp
     }
 }
