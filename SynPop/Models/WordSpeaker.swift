@@ -20,9 +20,12 @@ final class WordSpeaker {
     private(set) var isSpeaking = false
 
     private let speechRateMultiplier: Float = 0.9
-    private let warmUpTimeoutSeconds: Double = 3.0
+    private let warmUpSampleWord = "hello"
+    private let warmUpTimeoutSeconds: Double = 3.5
+    private let initialStartWatchdogSeconds: Double = 1.65
     private let startWatchdogSeconds: Double = 0.85
     private let idleAudioSessionDeactivationSeconds: Double = 8.0
+    private let maxPreheatedWordsPerBatch = 16
 
     @ObservationIgnored private let engine: Engine
     @ObservationIgnored private var hasWarmedUp = false
@@ -34,6 +37,7 @@ final class WordSpeaker {
     @ObservationIgnored private var activeUtteranceRetryRemaining = 0
     @ObservationIgnored private var activeRequestID: UInt64 = 0
     @ObservationIgnored private var activeUtteranceToken: UInt64 = 0
+    @ObservationIgnored private var prepareGeneration: UInt64 = 0
     @ObservationIgnored private var activeCompletion: ((Bool) -> Void)?
     @ObservationIgnored private var startWatchdogTask: Task<Void, Never>?
     @ObservationIgnored private var safetyTimeoutTask: Task<Void, Never>?
@@ -45,7 +49,7 @@ final class WordSpeaker {
         engine.owner = self
     }
 
-    /// Primes the voice catalog and AVSpeechSynthesizer render pipeline silently during app launch
+    /// Primes the voice catalog, TTS synthesis pipeline, and CoreAudio HAL in parallel during launch
     /// so the very first spoken word synthesizes and plays without cold-start delay.
     func warmUp() async {
         guard !hasWarmedUp, !isWarmingUp, !isSpeaking else { return }
@@ -62,13 +66,17 @@ final class WordSpeaker {
         let token = activeUtteranceToken
         hasActiveUtterance = true
         hasStartedActiveUtterance = false
-        activeUtteranceText = "a"
-        activeUtteranceUTF16Length = 1
+        activeUtteranceText = warmUpSampleWord
+        activeUtteranceUTF16Length = warmUpSampleWord.utf16.count
         activeUtteranceRetryRemaining = 0
         isWarmingUp = true
         engine.markLatestToken(token)
         scheduleSafetyTimeout(for: token, durationSeconds: warmUpTimeoutSeconds)
-        engine.enqueueWarmUp(token: token)
+        engine.enqueueWarmUp(
+            sampleWord: warmUpSampleWord,
+            rate: AVSpeechUtteranceDefaultSpeechRate * speechRateMultiplier,
+            token: token
+        )
 
         await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -91,7 +99,41 @@ final class WordSpeaker {
         }
 
         isWarmingUp = false
-        engine.enqueueDeactivateAudioSession(expectedMode: .warmUp, matchingToken: token)
+    }
+
+    /// Wakes the non-ducking playback session + AVAudioEngine and pre-synthesizes visible words
+    /// into the RAM PCM cache before the user's first tap. Never interrupts active speech.
+    func prepareForPlayback(preheating words: [String] = []) {
+        var seen: Set<String> = []
+        var normalizedWords: [String] = []
+        normalizedWords.reserveCapacity(min(words.count, maxPreheatedWordsPerBatch))
+
+        for raw in words {
+            let normalized = Self.normalizeForSpeech(raw)
+            guard !normalized.isEmpty, seen.insert(normalized).inserted else { continue }
+            normalizedWords.append(normalized)
+            if normalizedWords.count >= maxPreheatedWordsPerBatch {
+                break
+            }
+        }
+
+        let thermalState = ProcessInfo.processInfo.thermalState
+        let allowPreheating = thermalState != .serious && thermalState != .critical
+
+        prepareGeneration &+= 1
+        let generation = prepareGeneration
+        engine.markLatestPrepareGeneration(generation)
+
+        if !isSpeaking && !isWarmingUp && !hasActiveUtterance {
+            scheduleIdleAudioSessionDeactivation()
+        }
+
+        engine.enqueuePrepareForPlayback(
+            words: normalizedWords,
+            rate: AVSpeechUtteranceDefaultSpeechRate * speechRateMultiplier,
+            allowPreheating: allowPreheating,
+            prepareGeneration: generation
+        )
     }
 
     func speak(_ text: String) {
@@ -135,7 +177,9 @@ final class WordSpeaker {
         let wasWarmingUp = isWarmingUp
         activeUtteranceToken &+= 1
         let cancelToken = activeUtteranceToken
+        prepareGeneration &+= 1
         engine.markLatestToken(cancelToken)
+        engine.markLatestPrepareGeneration(prepareGeneration)
         engine.enqueueStopPlayback(token: cancelToken, deactivateSession: wasWarmingUp)
         finishActiveUtterance(
             matching: nil,
@@ -151,7 +195,9 @@ final class WordSpeaker {
         idleDeactivationTask = nil
         activeUtteranceToken &+= 1
         let stopToken = activeUtteranceToken
+        prepareGeneration &+= 1
         engine.markLatestToken(stopToken)
+        engine.markLatestPrepareGeneration(prepareGeneration)
         finishActiveUtterance(matching: nil, finishedNaturally: false, sessionAction: .keepActive)
         engine.enqueueStopPlayback(token: stopToken, deactivateSession: true)
     }
@@ -185,7 +231,7 @@ final class WordSpeaker {
         engine.markLatestToken(token)
         let timeoutSeconds = max(2.2, min(4.8, Double(normalized.count) * 0.14 + 1.6))
         scheduleSafetyTimeout(for: token, durationSeconds: timeoutSeconds)
-        scheduleStartWatchdog(for: token)
+        scheduleStartWatchdog(for: token, delaySeconds: initialStartWatchdogSeconds)
         engine.enqueueSpeak(
             text: normalized,
             rate: AVSpeechUtteranceDefaultSpeechRate * speechRateMultiplier,
@@ -212,7 +258,7 @@ final class WordSpeaker {
 
         let timeoutSeconds = max(2.2, min(4.8, Double(activeUtteranceText.count) * 0.14 + 1.6))
         scheduleSafetyTimeout(for: retryToken, durationSeconds: timeoutSeconds)
-        scheduleStartWatchdog(for: retryToken)
+        scheduleStartWatchdog(for: retryToken, delaySeconds: startWatchdogSeconds)
         engine.enqueueSpeak(
             text: activeUtteranceText,
             rate: AVSpeechUtteranceDefaultSpeechRate * speechRateMultiplier,
@@ -228,7 +274,9 @@ final class WordSpeaker {
         let wasWarmingUp = isWarmingUp
         activeUtteranceToken &+= 1
         let cancelToken = activeUtteranceToken
+        prepareGeneration &+= 1
         engine.markLatestToken(cancelToken)
+        engine.markLatestPrepareGeneration(prepareGeneration)
         engine.enqueueStopPlayback(token: cancelToken, deactivateSession: wasWarmingUp)
         finishActiveUtterance(
             matching: nil,
@@ -273,11 +321,10 @@ final class WordSpeaker {
         }
     }
 
-    private func scheduleStartWatchdog(for token: UInt64) {
+    private func scheduleStartWatchdog(for token: UInt64, delaySeconds: Double) {
         startWatchdogTask?.cancel()
-        let delay = startWatchdogSeconds
         startWatchdogTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(delay))
+            try? await Task.sleep(for: .seconds(delaySeconds))
             guard !Task.isCancelled,
                   let self,
                   self.activeUtteranceToken == token,
@@ -310,14 +357,14 @@ final class WordSpeaker {
             let wasWarmingUp = self.isWarmingUp
             let didActuallyStart = self.hasStartedActiveUtterance
             if wasWarmingUp {
-                self.engine.enqueueStopIfCurrent(token: token)
+                self.engine.enqueueStopWarmUpIfCurrent(token: token)
             } else {
                 self.engine.enqueueRecoverFromTimeoutIfCurrent(token: token)
             }
             self.finishActiveUtterance(
                 matching: token,
                 finishedNaturally: wasWarmingUp || didActuallyStart,
-                sessionAction: wasWarmingUp ? .keepActive : .scheduleIdleDeactivation
+                sessionAction: .scheduleIdleDeactivation
             )
         }
     }
@@ -326,6 +373,7 @@ final class WordSpeaker {
         idleDeactivationTask?.cancel()
         let delay = idleAudioSessionDeactivationSeconds
         let expectedToken = activeUtteranceToken
+        let expectedPrepareGeneration = prepareGeneration
         idleDeactivationTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled,
@@ -333,12 +381,14 @@ final class WordSpeaker {
                   !self.isSpeaking,
                   !self.isWarmingUp,
                   !self.hasActiveUtterance,
-                  self.activeUtteranceToken == expectedToken else {
+                  self.activeUtteranceToken == expectedToken,
+                  self.prepareGeneration == expectedPrepareGeneration else {
                 return
             }
             self.engine.enqueueDeactivateAudioSession(
-                expectedMode: .playback,
-                matchingToken: expectedToken
+                expectedMode: nil,
+                matchingToken: expectedToken,
+                matchingPrepareGeneration: expectedPrepareGeneration
             )
         }
     }
@@ -358,7 +408,7 @@ final class WordSpeaker {
             return
         }
         // Reset the start watchdog cleanly when falling back from `write()` to direct `speak()`.
-        scheduleStartWatchdog(for: token)
+        scheduleStartWatchdog(for: token, delaySeconds: startWatchdogSeconds)
     }
 
     private func handleTrimmedPlaybackStarted(token: UInt64, expectedDurationSeconds: Double) {
@@ -400,11 +450,10 @@ final class WordSpeaker {
             return
         }
 
-        let action: SessionEndAction = isWarmingUp ? .keepActive : .scheduleIdleDeactivation
         finishActiveUtterance(
             matching: token,
             finishedNaturally: finishedNaturally,
-            sessionAction: action
+            sessionAction: .scheduleIdleDeactivation
         )
     }
 
@@ -415,9 +464,17 @@ final class WordSpeaker {
             let utterance: AVSpeechUtterance
         }
 
+        private enum BufferUtteranceKind: Sendable {
+            case warmUp(token: UInt64)
+            case interactive(token: UInt64, cacheKey: String, text: String, rate: Float)
+            case preheat(opID: UInt64, generation: UInt64, cacheKey: String)
+        }
+
         private struct SharedState {
             var latestToken: UInt64 = 0
+            var latestPrepareGeneration: UInt64 = 0
             var trackedUtterances: [ObjectIdentifier: (token: UInt64, ref: UtteranceRef)] = [:]
+            var trackedBufferUtterances: [ObjectIdentifier: (kind: BufferUtteranceKind, ref: UtteranceRef)] = [:]
         }
 
         private struct CachedClip {
@@ -436,7 +493,12 @@ final class WordSpeaker {
         private let leadingPadSeconds: Double = 0.005
         private let trailingPadSeconds: Double = 0.015
         private let fadeOutSeconds: Double = 0.008
-        private let synthesisFallbackSeconds: Double = 0.50
+        private let warmSynthesisFallbackSeconds: Double = 0.75
+        private let coldSynthesisFallbackSeconds: Double = 1.15
+        private let synthesisGraceExtensionSeconds: Double = 0.60
+        private let preheatWordTimeoutSeconds: Double = 1.20
+        private let warmUpHALPrimeGuardSeconds: Double = 0.35
+        private let didFinishBackupDelaySeconds: Double = 0.015
         private let maxCachedClips = 64
         private let maxCachedFrames = 1_000_000
         private let standardPlaybackVolume: Float = 1.0
@@ -448,6 +510,7 @@ final class WordSpeaker {
         private var audioEngine: AVAudioEngine?
         private var playerNode: AVAudioPlayerNode?
         private var connectedEngineFormat: AVAudioFormat?
+        private var knownSampleRate: Double?
         private var audioEngineNeedsReconnect = true
         private var preferredVoice: AVSpeechSynthesisVoice?
         private var hasResolvedVoice = false
@@ -457,10 +520,29 @@ final class WordSpeaker {
 
         private var activeWriteToken: UInt64 = 0
         private var activePlaybackToken: UInt64 = 0
+        private var isBufferSynthesizerBusy = false
         private var pendingWriteSamples: [Float] = []
         private var pendingWriteSampleRate: Double = 0
         private var consecutiveWriteFailures = 0
+        private var hasCompletedSuccessfulWrite = false
         private var preferDirectSpeakFallback = false
+
+        // Parallel Splash warm-up coordination (exclusively accessed on `queue`).
+        private var warmUpToken: UInt64 = 0
+        private var warmUpWriteCompleted = false
+        private var warmUpHALPrimed = false
+        private var warmUpHALPrimeID: UInt64 = 0
+        private var warmUpProducedSampleRate: Double?
+        private var warmUpDidReprimeSampleRate = false
+
+        // Background board-word preheating (exclusively accessed on `queue`).
+        private var pendingPreheatWords: [String] = []
+        private var pendingPreheatRate: Float = AVSpeechUtteranceDefaultSpeechRate * 0.9
+        private var pendingPreheatGeneration: UInt64 = 0
+        private var activePreheatOpID: UInt64 = 0
+        private var activePreheatWord: String?
+        private var pendingPreheatSamples: [Float] = []
+        private var pendingPreheatSampleRate: Double = 0
 
         private var clipCache: [String: CachedClip] = [:]
         private var totalCachedFrames = 0
@@ -485,27 +567,50 @@ final class WordSpeaker {
             }
         }
 
+        func markLatestPrepareGeneration(_ generation: UInt64) {
+            stateLock.withLock { state in
+                state.latestPrepareGeneration = generation
+            }
+        }
+
         private func isCurrent(token: UInt64) -> Bool {
             stateLock.withLock { state in
                 state.latestToken == token
             }
         }
 
-        // MARK: - Warm Up
+        private func isCurrentPrepareGeneration(_ generation: UInt64) -> Bool {
+            stateLock.withLock { state in
+                state.latestPrepareGeneration == generation
+            }
+        }
 
-        func enqueueWarmUp(token: UInt64) {
+        // MARK: - Warm Up & Board Preheating
+
+        func enqueueWarmUp(sampleWord: String, rate: Float, token: UInt64) {
             queue.async { [self] in
                 guard isCurrent(token: token) else { return }
                 let voice = resolveVoiceOnQueue()
                 guard isCurrent(token: token) else { return }
 
-                // Warm speechsynthesisd + the voice asset via `write`, then prime AVAudioEngine
-                // and CoreAudio HAL with a 32-frame silent buffer under `.mixWithOthers` so
-                // launch never ducks background music while eliminating tap #1 cold-start delay.
+                let estimatedSampleRate = Self.sampleRate(from: voice) ?? 22_050.0
+                knownSampleRate = estimatedSampleRate
+
+                warmUpToken = token
+                warmUpWriteCompleted = false
+                warmUpHALPrimed = false
+                warmUpProducedSampleRate = nil
+                warmUpDidReprimeSampleRate = false
+
+                // Kick off out-of-process TTS synthesis FIRST, then prime AVAudioSession +
+                // AVAudioEngine / CoreAudio HAL in parallel so Splash finishes in max(TTS, HAL)
+                // instead of TTS + HAL and keeps HAL warmed even if cold TTS takes longer.
                 let synth = getOrCreateBufferSynthesizerOnQueue()
-                let utterance = AVSpeechUtterance(string: "a")
+                stopBufferSynthesizerIfBusyOnQueue()
+
+                let utterance = AVSpeechUtterance(string: sampleWord)
                 utterance.voice = voice
-                utterance.rate = AVSpeechUtteranceMaximumSpeechRate
+                utterance.rate = rate
                 utterance.pitchMultiplier = 1.0
                 utterance.preUtteranceDelay = 0
                 utterance.postUtteranceDelay = 0
@@ -513,29 +618,15 @@ final class WordSpeaker {
                 activeWriteToken = token
                 pendingWriteSamples.removeAll(keepingCapacity: true)
                 pendingWriteSampleRate = 0
+                isBufferSynthesizerBusy = true
+                trackBufferUtterance(utterance, kind: .warmUp(token: token))
 
                 synth.write(utterance) { [weak self] buffer in
                     guard let self, let pcm = buffer as? AVAudioPCMBuffer else { return }
                     let frameCount = Int(pcm.frameLength)
                     if frameCount == 0 {
                         self.queue.async { [self] in
-                            guard self.activeWriteToken == token else { return }
-                            self.activeWriteToken = 0
-                            let producedAudio = !self.pendingWriteSamples.isEmpty
-                            let sampleRate = self.pendingWriteSampleRate
-                            self.pendingWriteSamples.removeAll(keepingCapacity: false)
-                            self.pendingWriteSampleRate = 0
-
-                            guard self.isCurrent(token: token) else { return }
-                            if producedAudio, sampleRate > 0 {
-                                self.consecutiveWriteFailures = 0
-                                self.preferDirectSpeakFallback = false
-                                self.primeAudioEngineSilentlyOnQueue(sampleRate: sampleRate, token: token)
-                            } else {
-                                // Voice did not emit PCM buffers; fall back to direct speak warm-up.
-                                self.preferDirectSpeakFallback = true
-                                self.startDirectWarmUpOnQueue(token: token, voice: voice)
-                            }
+                            self.finishWarmUpWriteOnQueue(token: token, voice: voice)
                         }
                         return
                     }
@@ -553,34 +644,56 @@ final class WordSpeaker {
                         }
                     }
                 }
+
+                startWarmUpHALPrimeOnQueue(sampleRate: estimatedSampleRate, token: token)
             }
         }
 
-        private func primeAudioEngineSilentlyOnQueue(sampleRate: Double, token: UInt64) {
-            guard isCurrent(token: token) else { return }
-            guard let format = AVAudioFormat(
-                commonFormat: .pcmFormatFloat32,
-                sampleRate: sampleRate,
-                channels: 1,
-                interleaved: false
-            ),
-            let silentBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 32) else {
-                notifyWarmUpFinishedOnMain(token: token)
+        private func finishWarmUpWriteOnQueue(token: UInt64, voice: AVSpeechSynthesisVoice?) {
+            guard activeWriteToken == token else { return }
+            activeWriteToken = 0
+            isBufferSynthesizerBusy = false
+
+            let producedAudio = !pendingWriteSamples.isEmpty
+            let sampleRate = pendingWriteSampleRate
+            pendingWriteSamples.removeAll(keepingCapacity: false)
+            pendingWriteSampleRate = 0
+
+            guard warmUpToken == token, isCurrent(token: token) else { return }
+            if producedAudio, sampleRate > 0 {
+                consecutiveWriteFailures = 0
+                preferDirectSpeakFallback = false
+                hasCompletedSuccessfulWrite = true
+                knownSampleRate = sampleRate
+                warmUpWriteCompleted = true
+                warmUpProducedSampleRate = sampleRate
+                checkWarmUpCompletionOnQueue(token: token)
+            } else {
+                // Voice did not emit PCM buffers; fall back to direct speak warm-up.
+                preferDirectSpeakFallback = true
+                warmUpToken = 0
+                warmUpHALPrimeID &+= 1
+                stopAudioEngineOnQueue()
+                startDirectWarmUpOnQueue(token: token, voice: voice)
+            }
+        }
+
+        private func startWarmUpHALPrimeOnQueue(sampleRate: Double, token: UInt64) {
+            guard warmUpToken == token, isCurrent(token: token) else { return }
+            guard let format = Self.makeMonoFloatFormat(sampleRate: sampleRate),
+                  let silentBuffer = Self.makeSilentBuffer(format: format, frameCount: 32) else {
+                warmUpHALPrimed = true
+                checkWarmUpCompletionOnQueue(token: token)
                 return
             }
 
-            silentBuffer.frameLength = 32
-            if let channelData = silentBuffer.floatChannelData?[0] {
-                channelData.initialize(repeating: 0, count: 32)
-            }
-
             // Use `.mixWithOthers` so priming CoreAudio HAL + AVAudioEngine during Splash
-            // never ducks background music while eliminating the ~500ms cold-start hit on tap #1.
+            // never ducks background music while waking the hardware audio pipeline early.
             configureAudioSessionOnQueue(mode: .warmUp)
 
             do {
                 let (audioEngine, playerNode) = try prepareAudioEngineOnQueue(for: format)
-                guard isCurrent(token: token) else { return }
+                guard warmUpToken == token, isCurrent(token: token) else { return }
                 audioEngine.prepare()
                 if !audioEngine.isRunning {
                     try audioEngine.start()
@@ -588,7 +701,20 @@ final class WordSpeaker {
 
                 playerNode.stop()
                 playerNode.volume = 0.0
-                activePlaybackToken = token
+
+                warmUpHALPrimeID &+= 1
+                let primeID = warmUpHALPrimeID
+
+                queue.asyncAfter(deadline: .now() + warmUpHALPrimeGuardSeconds) { [weak self] in
+                    guard let self,
+                          self.warmUpToken == token,
+                          self.warmUpHALPrimeID == primeID,
+                          !self.warmUpHALPrimed else {
+                        return
+                    }
+                    self.warmUpHALPrimed = true
+                    self.checkWarmUpCompletionOnQueue(token: token)
+                }
 
                 playerNode.scheduleBuffer(
                     silentBuffer,
@@ -598,20 +724,43 @@ final class WordSpeaker {
                 ) { [weak self] _ in
                     guard let self else { return }
                     self.queue.async { [self] in
-                        guard self.activePlaybackToken == token else { return }
-                        self.activePlaybackToken = 0
-                        self.stopAudioEngineOnQueue()
-                        guard self.isCurrent(token: token) else { return }
-                        self.notifyWarmUpFinishedOnMain(token: token)
+                        guard self.warmUpToken == token,
+                              self.warmUpHALPrimeID == primeID,
+                              !self.warmUpHALPrimed else {
+                            return
+                        }
+                        self.warmUpHALPrimed = true
+                        self.checkWarmUpCompletionOnQueue(token: token)
                     }
                 }
 
                 try playerNode.playAudio()
             } catch {
-                activePlaybackToken = 0
                 resetAudioEngineOnQueue()
-                notifyWarmUpFinishedOnMain(token: token)
+                warmUpHALPrimed = true
+                checkWarmUpCompletionOnQueue(token: token)
             }
+        }
+
+        private func checkWarmUpCompletionOnQueue(token: UInt64) {
+            guard warmUpToken == token, isCurrent(token: token) else { return }
+            guard warmUpWriteCompleted && warmUpHALPrimed else { return }
+
+            if let actualRate = warmUpProducedSampleRate,
+               !warmUpDidReprimeSampleRate,
+               connectedEngineFormat?.sampleRate != actualRate {
+                warmUpDidReprimeSampleRate = true
+                warmUpHALPrimed = false
+                startWarmUpHALPrimeOnQueue(sampleRate: actualRate, token: token)
+                return
+            }
+
+            warmUpToken = 0
+            // Stop the audio render thread while on LevelMapView, but keep the `.mixWithOthers`
+            // AVAudioSession warm for the 8s idle window so CoreAudio HAL stays awake and
+            // `.AVAudioEngineConfigurationChange` is not triggered before the user opens a level.
+            stopAudioEngineOnQueue()
+            notifyWarmUpFinishedOnMain(token: token)
         }
 
         private func notifyWarmUpFinishedOnMain(token: UInt64) {
@@ -625,7 +774,7 @@ final class WordSpeaker {
             configureAudioSessionOnQueue(mode: .warmUp)
             let activeSynthesizer = getOrCreateDirectSynthesizerOnQueue()
 
-            let utterance = AVSpeechUtterance(string: "a")
+            let utterance = AVSpeechUtterance(string: "hello")
             utterance.voice = voice
             utterance.volume = 0.0
             utterance.rate = AVSpeechUtteranceMaximumSpeechRate
@@ -636,6 +785,181 @@ final class WordSpeaker {
             guard isCurrent(token: token) else { return }
             trackUtterance(utterance, token: token)
             activeSynthesizer.speak(utterance)
+        }
+
+        func enqueuePrepareForPlayback(
+            words: [String],
+            rate: Float,
+            allowPreheating: Bool,
+            prepareGeneration: UInt64
+        ) {
+            queue.async { [self] in
+                guard isCurrentPrepareGeneration(prepareGeneration) else { return }
+
+                let voice = resolveVoiceOnQueue()
+                let sampleRate = knownSampleRate ?? Self.sampleRate(from: voice) ?? 22_050.0
+                knownSampleRate = sampleRate
+
+                configureAudioSessionOnQueue(mode: .playback)
+
+                if !preferDirectSpeakFallback
+                    && activeWriteToken == 0
+                    && activePlaybackToken == 0
+                    && warmUpToken == 0 {
+                    ensureAudioEngineRunningOnQueue(sampleRate: sampleRate, primeIfCold: true)
+                }
+
+                guard allowPreheating, !preferDirectSpeakFallback else {
+                    pendingPreheatWords.removeAll(keepingCapacity: false)
+                    return
+                }
+
+                let uncachedWords = words.filter { word in
+                    let key = makeCacheKey(text: word, rate: rate, voice: voice)
+                    return clipCache[key] == nil
+                }
+
+                pendingPreheatGeneration = prepareGeneration
+                pendingPreheatRate = rate
+                pendingPreheatWords = uncachedWords
+
+                if activeWriteToken == 0 && activePlaybackToken == 0 && activePreheatOpID == 0 {
+                    startNextPreheatOnQueue()
+                }
+            }
+        }
+
+        private func resumePreheatIfPossibleOnQueue() {
+            guard activeWriteToken == 0,
+                  activePlaybackToken == 0,
+                  activePreheatOpID == 0,
+                  warmUpToken == 0,
+                  !preferDirectSpeakFallback,
+                  !pendingPreheatWords.isEmpty,
+                  isCurrentPrepareGeneration(pendingPreheatGeneration) else {
+                return
+            }
+            startNextPreheatOnQueue()
+        }
+
+        private func startNextPreheatOnQueue() {
+            guard activeWriteToken == 0,
+                  activePlaybackToken == 0,
+                  activePreheatOpID == 0,
+                  warmUpToken == 0,
+                  !preferDirectSpeakFallback,
+                  isCurrentPrepareGeneration(pendingPreheatGeneration) else {
+                return
+            }
+
+            let voice = resolveVoiceOnQueue()
+            let rate = pendingPreheatRate
+            let generation = pendingPreheatGeneration
+
+            while !pendingPreheatWords.isEmpty {
+                let word = pendingPreheatWords.removeFirst()
+                let cacheKey = makeCacheKey(text: word, rate: rate, voice: voice)
+                if clipCache[cacheKey] != nil {
+                    continue
+                }
+
+                let synth = getOrCreateBufferSynthesizerOnQueue()
+                stopBufferSynthesizerIfBusyOnQueue()
+
+                let utterance = AVSpeechUtterance(string: word)
+                utterance.voice = voice
+                utterance.rate = rate
+                utterance.pitchMultiplier = 1.0
+                utterance.preUtteranceDelay = 0
+                utterance.postUtteranceDelay = 0
+
+                activePreheatOpID &+= 1
+                if activePreheatOpID == 0 { activePreheatOpID = 1 }
+                let opID = activePreheatOpID
+                activePreheatWord = word
+                pendingPreheatSamples.removeAll(keepingCapacity: true)
+                pendingPreheatSampleRate = 0
+                isBufferSynthesizerBusy = true
+                trackBufferUtterance(
+                    utterance,
+                    kind: .preheat(opID: opID, generation: generation, cacheKey: cacheKey)
+                )
+
+                queue.asyncAfter(deadline: .now() + preheatWordTimeoutSeconds) { [weak self] in
+                    guard let self, self.activePreheatOpID == opID else { return }
+                    self.activePreheatOpID = 0
+                    self.activePreheatWord = nil
+                    self.pendingPreheatSamples.removeAll(keepingCapacity: false)
+                    self.pendingPreheatSampleRate = 0
+                    self.pendingPreheatWords.removeAll(keepingCapacity: false)
+                    self.stopBufferSynthesizerIfBusyOnQueue()
+                }
+
+                synth.write(utterance) { [weak self] buffer in
+                    guard let self, let pcm = buffer as? AVAudioPCMBuffer else { return }
+                    let frameCount = Int(pcm.frameLength)
+                    if frameCount == 0 {
+                        self.queue.async { [self] in
+                            self.finishPreheatWriteOnQueue(
+                                opID: opID,
+                                generation: generation,
+                                cacheKey: cacheKey
+                            )
+                        }
+                        return
+                    }
+
+                    guard let extracted = Self.extractMonoFloatSamples(from: pcm) else { return }
+                    self.queue.async { [self] in
+                        guard self.activePreheatOpID == opID else { return }
+                        if self.pendingPreheatSampleRate == 0 {
+                            self.pendingPreheatSampleRate = extracted.sampleRate
+                        }
+                        self.pendingPreheatSamples.append(contentsOf: extracted.samples)
+                    }
+                }
+                return
+            }
+        }
+
+        private func finishPreheatWriteOnQueue(opID: UInt64, generation: UInt64, cacheKey: String) {
+            guard activePreheatOpID == opID else { return }
+            activePreheatOpID = 0
+            activePreheatWord = nil
+            isBufferSynthesizerBusy = false
+
+            let collectedSamples = pendingPreheatSamples
+            let sampleRate = pendingPreheatSampleRate
+            pendingPreheatSamples.removeAll(keepingCapacity: false)
+            pendingPreheatSampleRate = 0
+
+            if let trimmedBuffer = buildTrimmedBuffer(samples: collectedSamples, sampleRate: sampleRate) {
+                knownSampleRate = sampleRate
+                hasCompletedSuccessfulWrite = true
+                storeCachedClipOnQueue(trimmedBuffer, forKey: cacheKey)
+            }
+
+            guard isCurrentPrepareGeneration(generation) else { return }
+            resumePreheatIfPossibleOnQueue()
+        }
+
+        private func cancelInFlightPreheatOnQueue(requeueActiveWord: Bool, clearQueue: Bool) {
+            let interruptedWord = activePreheatWord
+            let hadActivePreheat = activePreheatOpID != 0
+            activePreheatOpID = 0
+            activePreheatWord = nil
+            pendingPreheatSamples.removeAll(keepingCapacity: false)
+            pendingPreheatSampleRate = 0
+
+            if clearQueue {
+                pendingPreheatWords.removeAll(keepingCapacity: false)
+            } else if requeueActiveWord, let interruptedWord {
+                pendingPreheatWords.insert(interruptedWord, at: 0)
+            }
+
+            if hadActivePreheat {
+                stopBufferSynthesizerIfBusyOnQueue()
+            }
         }
 
         // MARK: - Speak
@@ -650,7 +974,7 @@ final class WordSpeaker {
             queue.async { [self] in
                 guard isCurrent(token: token) else { return }
 
-                stopActivePlaybackOnQueue(stopAudioEngine: false)
+                stopActivePlaybackOnQueue(stopAudioEngine: false, clearPreheatQueue: false)
 
                 if forceDirectFallback || resetDirectSynthesizer || preferDirectSpeakFallback {
                     startDirectSpeakOnQueue(
@@ -691,9 +1015,7 @@ final class WordSpeaker {
             guard isCurrent(token: token) else { return }
 
             let synth = getOrCreateBufferSynthesizerOnQueue()
-            if synth.isSpeaking || synth.isPaused {
-                synth.stopSpeaking(at: .immediate)
-            }
+            stopBufferSynthesizerIfBusyOnQueue()
 
             let utterance = AVSpeechUtterance(string: text)
             utterance.voice = voice
@@ -705,24 +1027,11 @@ final class WordSpeaker {
             activeWriteToken = token
             pendingWriteSamples.removeAll(keepingCapacity: true)
             pendingWriteSampleRate = 0
-
-            // Guard against voices that stall in `write(_:toBufferCallback:)`.
-            let fallbackDelay = synthesisFallbackSeconds
-            queue.asyncAfter(deadline: .now() + fallbackDelay) { [weak self] in
-                guard let self,
-                      self.activeWriteToken == token,
-                      self.isCurrent(token: token) else {
-                    return
-                }
-                self.activeWriteToken = 0
-                self.pendingWriteSamples.removeAll(keepingCapacity: false)
-                self.pendingWriteSampleRate = 0
-                if let bufferSynth = self.bufferSynthesizer, bufferSynth.isSpeaking || bufferSynth.isPaused {
-                    bufferSynth.stopSpeaking(at: .immediate)
-                }
-                self.recordWriteFailureOnQueue()
-                self.startDirectSpeakOnQueue(text: text, rate: rate, token: token, resetSynthesizer: false)
-            }
+            isBufferSynthesizerBusy = true
+            trackBufferUtterance(
+                utterance,
+                kind: .interactive(token: token, cacheKey: cacheKey, text: text, rate: rate)
+            )
 
             synth.write(utterance) { [weak self] buffer in
                 guard let self, let pcm = buffer as? AVAudioPCMBuffer else { return }
@@ -749,12 +1058,58 @@ final class WordSpeaker {
                 }
             }
 
-            // Overlap CoreAudio session/engine activation with out-of-process TTS synthesis
-            // so the audio hardware is already running by the time PCM chunks finish arriving.
+            // Overlap CoreAudio session/engine activation (including any reconnect) with
+            // out-of-process TTS synthesis BEFORE arming the write fallback clock so CoreAudio
+            // wake-up time is never miscounted as a TTS synthesis stall.
             configureAudioSessionOnQueue(mode: .playback)
-            if let audioEngine, !audioEngineNeedsReconnect, !audioEngine.isRunning {
-                audioEngine.prepare()
-                try? audioEngine.start()
+            let sampleRate = knownSampleRate ?? Self.sampleRate(from: voice) ?? 22_050.0
+            ensureAudioEngineRunningOnQueue(sampleRate: sampleRate, primeIfCold: false)
+
+            let fallbackDelay = hasCompletedSuccessfulWrite
+                ? warmSynthesisFallbackSeconds
+                : coldSynthesisFallbackSeconds
+            scheduleWriteFallbackOnQueue(
+                token: token,
+                text: text,
+                rate: rate,
+                delaySeconds: fallbackDelay,
+                allowGraceExtension: true
+            )
+        }
+
+        private func scheduleWriteFallbackOnQueue(
+            token: UInt64,
+            text: String,
+            rate: Float,
+            delaySeconds: Double,
+            allowGraceExtension: Bool
+        ) {
+            queue.asyncAfter(deadline: .now() + delaySeconds) { [weak self] in
+                guard let self,
+                      self.activeWriteToken == token,
+                      self.isCurrent(token: token) else {
+                    return
+                }
+
+                // If PCM chunks are already arriving from speechsynthesisd, grant one brief
+                // grace window instead of aborting a nearly-complete synthesis to cold-boot direct speak.
+                if allowGraceExtension && !self.pendingWriteSamples.isEmpty {
+                    self.scheduleWriteFallbackOnQueue(
+                        token: token,
+                        text: text,
+                        rate: rate,
+                        delaySeconds: self.synthesisGraceExtensionSeconds,
+                        allowGraceExtension: false
+                    )
+                    return
+                }
+
+                self.activeWriteToken = 0
+                self.pendingWriteSamples.removeAll(keepingCapacity: false)
+                self.pendingWriteSampleRate = 0
+                self.stopBufferSynthesizerIfBusyOnQueue()
+                self.recordWriteFailureOnQueue()
+                self.startDirectSpeakOnQueue(text: text, rate: rate, token: token, resetSynthesizer: false)
             }
         }
 
@@ -766,6 +1121,7 @@ final class WordSpeaker {
         ) {
             guard activeWriteToken == token else { return }
             activeWriteToken = 0
+            isBufferSynthesizerBusy = false
 
             let collectedSamples = pendingWriteSamples
             let sampleRate = pendingWriteSampleRate
@@ -781,6 +1137,8 @@ final class WordSpeaker {
             }
 
             consecutiveWriteFailures = 0
+            hasCompletedSuccessfulWrite = true
+            knownSampleRate = sampleRate
             storeCachedClipOnQueue(trimmedBuffer, forKey: cacheKey)
             playTrimmedBufferOnQueue(trimmedBuffer, text: text, rate: rate, token: token)
         }
@@ -807,6 +1165,7 @@ final class WordSpeaker {
                 guard isCurrent(token: token) else { return }
 
                 if !audioEngine.isRunning {
+                    audioEngine.prepare()
                     try audioEngine.start()
                 }
 
@@ -832,6 +1191,7 @@ final class WordSpeaker {
                         Task { @MainActor [weak owner = self.owner] in
                             owner?.handleUtteranceEnded(token: token, finishedNaturally: true)
                         }
+                        self.resumePreheatIfPossibleOnQueue()
                     }
                 }
 
@@ -890,24 +1250,24 @@ final class WordSpeaker {
 
         func enqueueStopPlayback(token: UInt64, deactivateSession: Bool) {
             queue.async { [self] in
-                stopActivePlaybackOnQueue(stopAudioEngine: deactivateSession)
+                stopActivePlaybackOnQueue(stopAudioEngine: deactivateSession, clearPreheatQueue: true)
                 if deactivateSession, isCurrent(token: token) {
                     deactivateAudioSessionOnQueue(expectedMode: nil)
                 }
             }
         }
 
-        func enqueueStopIfCurrent(token: UInt64) {
+        func enqueueStopWarmUpIfCurrent(token: UInt64) {
             queue.async { [self] in
                 guard isCurrent(token: token) else { return }
-                stopActivePlaybackOnQueue(stopAudioEngine: false)
+                stopActivePlaybackOnQueue(stopAudioEngine: true, clearPreheatQueue: true)
             }
         }
 
         func enqueueRecoverFromTimeoutIfCurrent(token: UInt64) {
             queue.async { [self] in
                 guard isCurrent(token: token) else { return }
-                stopActivePlaybackOnQueue(stopAudioEngine: true)
+                stopActivePlaybackOnQueue(stopAudioEngine: true, clearPreheatQueue: true)
                 resetDirectSynthesizerOnQueue()
             }
         }
@@ -919,30 +1279,52 @@ final class WordSpeaker {
             }
         }
 
-        func enqueueDeactivateAudioSession(expectedMode: AudioSessionMode?, matchingToken token: UInt64) {
+        func enqueueDeactivateAudioSession(
+            expectedMode: AudioSessionMode?,
+            matchingToken token: UInt64,
+            matchingPrepareGeneration prepareGeneration: UInt64
+        ) {
             queue.async { [self] in
-                guard isCurrent(token: token) else { return }
+                guard isCurrent(token: token),
+                      isCurrentPrepareGeneration(prepareGeneration) else {
+                    return
+                }
+                cancelInFlightPreheatOnQueue(requeueActiveWord: false, clearQueue: true)
                 stopAudioEngineOnQueue()
                 deactivateAudioSessionOnQueue(expectedMode: expectedMode)
             }
         }
 
-        private func stopActivePlaybackOnQueue(stopAudioEngine: Bool) {
+        private func stopActivePlaybackOnQueue(stopAudioEngine: Bool, clearPreheatQueue: Bool) {
+            let hadActiveWrite = activeWriteToken != 0 || warmUpToken != 0
             activeWriteToken = 0
             activePlaybackToken = 0
+            warmUpToken = 0
+            warmUpHALPrimeID &+= 1
             pendingWriteSamples.removeAll(keepingCapacity: false)
             pendingWriteSampleRate = 0
+
+            cancelInFlightPreheatOnQueue(
+                requeueActiveWord: !clearPreheatQueue,
+                clearQueue: clearPreheatQueue
+            )
 
             playerNode?.stop()
             if stopAudioEngine {
                 stopAudioEngineOnQueue()
             }
-            if let bufferSynthesizer, bufferSynthesizer.isSpeaking || bufferSynthesizer.isPaused {
-                bufferSynthesizer.stopSpeaking(at: .immediate)
+            if hadActiveWrite {
+                stopBufferSynthesizerIfBusyOnQueue()
             }
             if let directSynthesizer, directSynthesizer.isSpeaking || directSynthesizer.isPaused {
                 directSynthesizer.stopSpeaking(at: .immediate)
             }
+        }
+
+        private func stopBufferSynthesizerIfBusyOnQueue() {
+            guard isBufferSynthesizerBusy, let bufferSynthesizer else { return }
+            isBufferSynthesizerBusy = false
+            bufferSynthesizer.stopSpeaking(at: .immediate)
         }
 
         private func stopAudioEngineOnQueue() {
@@ -1229,12 +1611,75 @@ final class WordSpeaker {
             }
         }
 
+        private static func makeMonoFloatFormat(sampleRate: Double) -> AVAudioFormat? {
+            guard sampleRate > 0 else { return nil }
+            return AVAudioFormat(
+                commonFormat: .pcmFormatFloat32,
+                sampleRate: sampleRate,
+                channels: 1,
+                interleaved: false
+            )
+        }
+
+        private static func makeSilentBuffer(
+            format: AVAudioFormat,
+            frameCount: AVAudioFrameCount
+        ) -> AVAudioPCMBuffer? {
+            guard frameCount > 0,
+                  let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount) else {
+                return nil
+            }
+            buffer.frameLength = frameCount
+            if let channelData = buffer.floatChannelData?[0] {
+                channelData.initialize(repeating: 0, count: Int(frameCount))
+            }
+            return buffer
+        }
+
+        private static func sampleRate(from voice: AVSpeechSynthesisVoice?) -> Double? {
+            guard let raw = voice?.audioFileSettings[AVSampleRateKey] else { return nil }
+            if let value = raw as? Double, value > 0 { return value }
+            if let number = raw as? NSNumber, number.doubleValue > 0 { return number.doubleValue }
+            return nil
+        }
+
+        @discardableResult
+        private func ensureAudioEngineRunningOnQueue(
+            sampleRate: Double,
+            primeIfCold: Bool
+        ) -> Bool {
+            guard let format = Self.makeMonoFloatFormat(sampleRate: sampleRate) else {
+                return false
+            }
+
+            do {
+                let (audioEngine, playerNode) = try prepareAudioEngineOnQueue(for: format)
+                let wasRunning = audioEngine.isRunning
+                if !wasRunning {
+                    audioEngine.prepare()
+                    try audioEngine.start()
+                }
+                if primeIfCold && !wasRunning && activePlaybackToken == 0,
+                   let silentBuffer = Self.makeSilentBuffer(format: format, frameCount: 32) {
+                    playerNode.stop()
+                    playerNode.volume = 0.0
+                    playerNode.scheduleBuffer(silentBuffer, at: nil, options: [], completionHandler: nil)
+                    try playerNode.playAudio()
+                }
+                return true
+            } catch {
+                resetAudioEngineOnQueue()
+                return false
+            }
+        }
+
         private func getOrCreateBufferSynthesizerOnQueue() -> AVSpeechSynthesizer {
             if let bufferSynthesizer {
                 return bufferSynthesizer
             }
             let created = AVSpeechSynthesizer()
             created.usesApplicationAudioSession = true
+            created.delegate = self
             bufferSynthesizer = created
             return created
         }
@@ -1284,7 +1729,7 @@ final class WordSpeaker {
                 self.queue.async { [self] in
                     let interruptedToken = self.activePlaybackToken
                     self.audioSessionMode = .inactive
-                    self.stopActivePlaybackOnQueue(stopAudioEngine: true)
+                    self.stopActivePlaybackOnQueue(stopAudioEngine: true, clearPreheatQueue: true)
                     if interruptedToken != 0, self.isCurrent(token: interruptedToken) {
                         Task { @MainActor [weak owner = self.owner] in
                             owner?.handleUtteranceEnded(token: interruptedToken, finishedNaturally: false)
@@ -1302,13 +1747,20 @@ final class WordSpeaker {
                 self.queue.async { [self] in
                     let interruptedToken = self.activePlaybackToken
                     self.audioSessionMode = .inactive
-                    self.stopActivePlaybackOnQueue(stopAudioEngine: true)
+                    self.stopActivePlaybackOnQueue(stopAudioEngine: true, clearPreheatQueue: true)
                     self.resetAudioEngineOnQueue()
                     self.resetDirectSynthesizerOnQueue()
+                    self.bufferSynthesizer?.delegate = nil
                     self.bufferSynthesizer = nil
+                    self.isBufferSynthesizerBusy = false
                     self.clearClipCacheOnQueue()
+                    self.knownSampleRate = nil
                     self.consecutiveWriteFailures = 0
+                    self.hasCompletedSuccessfulWrite = false
                     self.preferDirectSpeakFallback = false
+                    self.stateLock.withLock { state in
+                        state.trackedBufferUtterances.removeAll()
+                    }
                     if interruptedToken != 0, self.isCurrent(token: interruptedToken) {
                         Task { @MainActor [weak owner = self.owner] in
                             owner?.handleUtteranceEnded(token: interruptedToken, finishedNaturally: false)
@@ -1399,10 +1851,54 @@ final class WordSpeaker {
             }
         }
 
+        private func trackBufferUtterance(_ utterance: AVSpeechUtterance, kind: BufferUtteranceKind) {
+            let utteranceID = ObjectIdentifier(utterance)
+            let ref = UtteranceRef(utterance: utterance)
+            stateLock.withLock { state in
+                state.trackedBufferUtterances[utteranceID] = (kind, ref)
+                if state.trackedBufferUtterances.count > 8 {
+                    state.trackedBufferUtterances = [utteranceID: (kind, ref)]
+                }
+            }
+        }
+
+        private func removeBufferUtterance(for utterance: AVSpeechUtterance) -> BufferUtteranceKind? {
+            let utteranceID = ObjectIdentifier(utterance)
+            return stateLock.withLock { state in
+                state.trackedBufferUtterances.removeValue(forKey: utteranceID)?.kind
+            }
+        }
+
         func speechSynthesizer(
             _ synthesizer: AVSpeechSynthesizer,
             didFinish utterance: AVSpeechUtterance
         ) {
+            if let bufferKind = removeBufferUtterance(for: utterance) {
+                // Backup completion path if a voice finishes `write(_:toBufferCallback:)`
+                // without emitting a zero-length sentinel buffer (e.g., 1-frame Float32 tail).
+                queue.asyncAfter(deadline: .now() + didFinishBackupDelaySeconds) { [weak self] in
+                    guard let self else { return }
+                    switch bufferKind {
+                    case .warmUp(let token):
+                        self.finishWarmUpWriteOnQueue(token: token, voice: self.resolveVoiceOnQueue())
+                    case .interactive(let token, let cacheKey, let text, let rate):
+                        self.finishWriteCollectionOnQueue(
+                            token: token,
+                            cacheKey: cacheKey,
+                            text: text,
+                            rate: rate
+                        )
+                    case .preheat(let opID, let generation, let cacheKey):
+                        self.finishPreheatWriteOnQueue(
+                            opID: opID,
+                            generation: generation,
+                            cacheKey: cacheKey
+                        )
+                    }
+                }
+                return
+            }
+
             guard let token = token(for: utterance, removing: true) else { return }
             Task { @MainActor [weak owner = self.owner] in
                 owner?.handleUtteranceEnded(token: token, finishedNaturally: true)
@@ -1413,6 +1909,9 @@ final class WordSpeaker {
             _ synthesizer: AVSpeechSynthesizer,
             didCancel utterance: AVSpeechUtterance
         ) {
+            if removeBufferUtterance(for: utterance) != nil {
+                return
+            }
             guard let token = token(for: utterance, removing: true) else { return }
             Task { @MainActor [weak owner = self.owner] in
                 owner?.handleUtteranceEnded(token: token, finishedNaturally: false)

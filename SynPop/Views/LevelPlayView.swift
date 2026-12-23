@@ -282,10 +282,20 @@ struct LevelPlayView: View {
         .onChange(of: session.activeQuizQuestion?.id, initial: true) {
             handleQuizQuestionChange()
         }
+        .onChange(of: audioPreheatWords, initial: true) { _, words in
+            prepareAudioForActiveBoard(words: words)
+        }
         .onChange(of: session.assistantContextKey, initial: true, handleAssistantContextChange)
         .onChange(of: isAssistantOpen) { _, nowOpen in
             if nowOpen, let questionID = session.activeQuizQuestion?.id {
                 lastAutoSpokenQuestionID = questionID
+            }
+        }
+        .onChange(of: isVoiceOverEnabled) { _, nowEnabled in
+            if nowEnabled {
+                cancelSpeech()
+            } else {
+                prepareAudioForActiveBoard(words: audioPreheatWords)
             }
         }
         .onChange(of: scenePhase) { _, newPhase in
@@ -410,8 +420,32 @@ struct LevelPlayView: View {
         }
     }
 
+    private var audioPreheatWords: [String] {
+        guard !session.isLevelComplete else { return [] }
+        if session.currentMatchData != nil {
+            return session.activeMatchTiles.map(\.term.word)
+        }
+        if let question = session.activeQuizQuestion {
+            return [question.prompt.word] + question.options.map(\.word)
+        }
+        return []
+    }
+
+    private func prepareAudioForActiveBoard(words: [String]) {
+        guard !isVoiceOverEnabled,
+              scenePhase == .active,
+              !isAssistantOpen,
+              !session.isLevelComplete,
+              !words.isEmpty else {
+            return
+        }
+        speaker.prepareForPlayback(preheating: words)
+    }
+
     private func resumeAudioFlowIfNeeded() {
         guard scenePhase == .active, !isAssistantOpen else { return }
+
+        prepareAudioForActiveBoard(words: audioPreheatWords)
 
         if let question = session.activeQuizQuestion,
            session.selectedCorrectOptionID == nil {

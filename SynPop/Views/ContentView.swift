@@ -14,6 +14,7 @@ struct ContentView: View {
 
     @AppStorage("SynPop.AppAppearance") private var appearanceRawValue = AppAppearance.system.rawValue
     @Environment(\.colorScheme) private var systemColorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverEnabled
     @State private var navigationPath: [ActiveLevelSession] = []
@@ -93,6 +94,11 @@ struct ContentView: View {
         .onChange(of: navigationPath.isEmpty) { _, isEmpty in
             guard isEmpty else { return }
             assistant.clearMessages(resettingContext: true)
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase != .active {
+                speaker.stop()
+            }
         }
     }
 
