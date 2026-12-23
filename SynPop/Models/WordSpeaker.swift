@@ -497,8 +497,9 @@ final class WordSpeaker {
                 let voice = resolveVoiceOnQueue()
                 guard isCurrent(token: token) else { return }
 
-                // Prefer silent buffer synthesis warm-up so launch never touches or ducks
-                // AVAudioSession while still warming speechsynthesisd + the voice asset.
+                // Warm speechsynthesisd + the voice asset via `write`, then prime AVAudioEngine
+                // and CoreAudio HAL with a 32-frame silent buffer under `.mixWithOthers` so
+                // launch never ducks background music while eliminating tap #1 cold-start delay.
                 let synth = getOrCreateBufferSynthesizerOnQueue()
                 let utterance = AVSpeechUtterance(string: "a")
                 utterance.voice = voice
@@ -519,16 +520,15 @@ final class WordSpeaker {
                             guard self.activeWriteToken == token else { return }
                             self.activeWriteToken = 0
                             let producedAudio = !self.pendingWriteSamples.isEmpty
+                            let sampleRate = self.pendingWriteSampleRate
                             self.pendingWriteSamples.removeAll(keepingCapacity: false)
                             self.pendingWriteSampleRate = 0
 
                             guard self.isCurrent(token: token) else { return }
-                            if producedAudio {
+                            if producedAudio, sampleRate > 0 {
                                 self.consecutiveWriteFailures = 0
                                 self.preferDirectSpeakFallback = false
-                                Task { @MainActor [weak owner = self.owner] in
-                                    owner?.handleUtteranceEnded(token: token, finishedNaturally: true)
-                                }
+                                self.primeAudioEngineSilentlyOnQueue(sampleRate: sampleRate, token: token)
                             } else {
                                 // Voice did not emit PCM buffers; fall back to direct speak warm-up.
                                 self.preferDirectSpeakFallback = true
@@ -551,6 +551,69 @@ final class WordSpeaker {
                         }
                     }
                 }
+            }
+        }
+
+        private func primeAudioEngineSilentlyOnQueue(sampleRate: Double, token: UInt64) {
+            guard isCurrent(token: token) else { return }
+            guard let format = AVAudioFormat(
+                commonFormat: .pcmFormatFloat32,
+                sampleRate: sampleRate,
+                channels: 1,
+                interleaved: false
+            ),
+            let silentBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 32) else {
+                notifyWarmUpFinishedOnMain(token: token)
+                return
+            }
+
+            silentBuffer.frameLength = 32
+            if let channelData = silentBuffer.floatChannelData?[0] {
+                channelData.initialize(repeating: 0, count: 32)
+            }
+
+            // Use `.mixWithOthers` so priming CoreAudio HAL + AVAudioEngine during Splash
+            // never ducks background music while eliminating the ~500ms cold-start hit on tap #1.
+            configureAudioSessionOnQueue(mode: .warmUp)
+
+            do {
+                let (audioEngine, playerNode) = try prepareAudioEngineOnQueue(for: format)
+                guard isCurrent(token: token) else { return }
+                audioEngine.prepare()
+                if !audioEngine.isRunning {
+                    try audioEngine.start()
+                }
+
+                playerNode.stop()
+                activePlaybackToken = token
+
+                playerNode.scheduleBuffer(
+                    silentBuffer,
+                    at: nil,
+                    options: [],
+                    completionCallbackType: .dataPlayedBack
+                ) { [weak self] _ in
+                    guard let self else { return }
+                    self.queue.async { [self] in
+                        guard self.activePlaybackToken == token else { return }
+                        self.activePlaybackToken = 0
+                        self.stopAudioEngineOnQueue()
+                        guard self.isCurrent(token: token) else { return }
+                        self.notifyWarmUpFinishedOnMain(token: token)
+                    }
+                }
+
+                try playerNode.playAudio()
+            } catch {
+                activePlaybackToken = 0
+                resetAudioEngineOnQueue()
+                notifyWarmUpFinishedOnMain(token: token)
+            }
+        }
+
+        private func notifyWarmUpFinishedOnMain(token: UInt64) {
+            Task { @MainActor [weak owner = self.owner] in
+                owner?.handleUtteranceEnded(token: token, finishedNaturally: true)
             }
         }
 
@@ -681,6 +744,14 @@ final class WordSpeaker {
                     }
                     self.pendingWriteSamples.append(contentsOf: extracted.samples)
                 }
+            }
+
+            // Overlap CoreAudio session/engine activation with out-of-process TTS synthesis
+            // so the audio hardware is already running by the time PCM chunks finish arriving.
+            configureAudioSessionOnQueue(mode: .playback)
+            if let audioEngine, !audioEngineNeedsReconnect, !audioEngine.isRunning {
+                audioEngine.prepare()
+                try? audioEngine.start()
             }
         }
 
@@ -857,9 +928,7 @@ final class WordSpeaker {
             pendingWriteSamples.removeAll(keepingCapacity: false)
             pendingWriteSampleRate = 0
 
-            if let playerNode, playerNode.isPlaying {
-                playerNode.stop()
-            }
+            playerNode?.stop()
             if stopAudioEngine {
                 stopAudioEngineOnQueue()
             }
@@ -1138,6 +1207,9 @@ final class WordSpeaker {
             ) { [weak self] _ in
                 guard let self else { return }
                 self.queue.async { [self] in
+                    guard let currentEngine = self.audioEngine, !currentEngine.isRunning else {
+                        return
+                    }
                     let interruptedToken = self.activePlaybackToken
                     self.activePlaybackToken = 0
                     self.audioEngineNeedsReconnect = true

@@ -10,7 +10,6 @@ struct MatchBoardView: View {
     let theme: LevelTheme
     let selectedTile: MatchTile?
     let wrongTileIDs: Set<UUID>
-    var isInteractionLocked: Bool = false
     let onTap: (MatchTile) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -126,7 +125,6 @@ struct MatchBoardView: View {
                             ) {
                                 onTap(tile)
                             }
-                            .allowsHitTesting(!isInteractionLocked)
                         }
                     }
                 }

@@ -23,7 +23,6 @@ final class LevelSessionModel {
     private(set) var selectedTile: MatchTile?
     private(set) var wrongTileIDs: Set<UUID> = []
     private(set) var matchLayoutRevision = 0
-    private(set) var hasPendingMatchPhaseAdvance = false
 
     private var matchReviewStageData: MatchStageData?
     private var activeMatchPairsByGroupID: [String: MatchPair] = [:]
@@ -202,7 +201,6 @@ final class LevelSessionModel {
         etaps = buildEtaps(from: rounds)
         currentEtapIndex = 0
         matchMistakeGroupIDs = []
-        hasPendingMatchPhaseAdvance = false
         matchReviewStageData = nil
         quizMistakeGroupIDs = []
         mistakeReviewItems = []
@@ -221,10 +219,9 @@ final class LevelSessionModel {
     }
 
     @discardableResult
-    func tapMatchTile(_ tile: MatchTile, deferPhaseAdvance: Bool = false) -> MatchTileTapOutcome {
+    func tapMatchTile(_ tile: MatchTile) -> MatchTileTapOutcome {
         guard currentPhase.isMatchStage,
               currentMatchData != nil,
-              !hasPendingMatchPhaseAdvance,
               activeMatchTiles.contains(where: { $0.id == tile.id }) else {
             return .ignored
         }
@@ -241,7 +238,7 @@ final class LevelSessionModel {
         }
 
         if currentSelection.groupID == tile.groupID {
-            handleCorrectMatch(groupID: tile.groupID, deferPhaseAdvance: deferPhaseAdvance)
+            handleCorrectMatch(groupID: tile.groupID)
             return .matched(tile)
         } else {
             selectedTile = nil
@@ -254,46 +251,15 @@ final class LevelSessionModel {
         }
     }
 
-    func completePendingMatchPhaseAdvance() {
-        transitionTask?.cancel()
-        guard currentPhase.isMatchStage,
-              hasPendingMatchPhaseAdvance,
-              activeMatchTiles.isEmpty,
-              remainingMatchPairs.isEmpty else {
-            return
-        }
-
-        hasPendingMatchPhaseAdvance = false
-        if !matchMistakeGroupIDs.isEmpty {
-            enterMatchMistakeReviewPhase()
-        } else {
-            enterQuizPhase()
-        }
-    }
-
     @discardableResult
-    func selectQuizOption(_ option: SynonymTerm, deferAdvance: Bool = false) -> QuizSelectionOutcome {
+    func selectQuizOption(_ option: SynonymTerm) -> QuizSelectionOutcome {
         switch currentPhase {
         case .quiz:
-            return handleStandardQuizSelection(option, deferAdvance: deferAdvance)
+            return handleStandardQuizSelection(option)
         case .quizMistakeReview:
-            return handleMistakeReviewSelection(option, deferAdvance: deferAdvance)
+            return handleMistakeReviewSelection(option)
         case .match, .matchMistakeReview:
             return .ignored
-        }
-    }
-
-    func completePendingQuizAdvance() {
-        transitionTask?.cancel()
-        guard selectedCorrectOptionID != nil else { return }
-
-        switch currentPhase {
-        case .quiz:
-            advanceStandardQuizNow()
-        case .quizMistakeReview:
-            advanceReviewQuizNow()
-        case .match, .matchMistakeReview:
-            return
         }
     }
 
@@ -313,7 +279,6 @@ final class LevelSessionModel {
 
         currentEtapIndex = checkpoint.completedEtapCount
         matchMistakeGroupIDs = []
-        hasPendingMatchPhaseAdvance = false
         matchReviewStageData = nil
         quizMistakeGroupIDs = []
         mistakeReviewItems = []
@@ -335,7 +300,7 @@ final class LevelSessionModel {
 
     // MARK: - Match Handlers
 
-    private func handleCorrectMatch(groupID: String, deferPhaseAdvance: Bool) {
+    private func handleCorrectMatch(groupID: String) {
         activeMatchTiles.removeAll { $0.groupID == groupID }
         activeMatchPairsByGroupID.removeValue(forKey: groupID)
         selectedTile = nil
@@ -357,9 +322,7 @@ final class LevelSessionModel {
         matchLayoutRevision += 1
 
         if activeMatchTiles.isEmpty && remainingMatchPairs.isEmpty {
-            if deferPhaseAdvance {
-                hasPendingMatchPhaseAdvance = true
-            } else if !matchMistakeGroupIDs.isEmpty {
+            if !matchMistakeGroupIDs.isEmpty {
                 schedulePhaseAdvanceToMatchMistakeReview()
             } else {
                 schedulePhaseAdvanceToQuiz()
@@ -369,10 +332,7 @@ final class LevelSessionModel {
 
     // MARK: - Quiz & Mistake Review Handlers
 
-    private func handleStandardQuizSelection(
-        _ option: SynonymTerm,
-        deferAdvance: Bool
-    ) -> QuizSelectionOutcome {
+    private func handleStandardQuizSelection(_ option: SynonymTerm) -> QuizSelectionOutcome {
         guard let question = activeQuizQuestion,
               selectedCorrectOptionID == nil,
               !selectedWrongOptionIDs.contains(option.id) else {
@@ -383,9 +343,7 @@ final class LevelSessionModel {
             selectedCorrectOptionID = option.id
             let cleanHit = selectedWrongOptionIDs.isEmpty
             registerSuccess(incrementCompletedSteps: true, incrementStreak: cleanHit)
-            if !deferAdvance {
-                scheduleQuizAdvance(delayMilliseconds: cleanHit ? 240 : 300)
-            }
+            scheduleQuizAdvance(delayMilliseconds: cleanHit ? 240 : 300)
             return .correct(option)
         } else {
             selectedWrongOptionIDs.insert(option.id)
@@ -395,10 +353,7 @@ final class LevelSessionModel {
         }
     }
 
-    private func handleMistakeReviewSelection(
-        _ option: SynonymTerm,
-        deferAdvance: Bool
-    ) -> QuizSelectionOutcome {
+    private func handleMistakeReviewSelection(_ option: SynonymTerm) -> QuizSelectionOutcome {
         guard let question = currentReviewQuestion,
               let itemID = currentReviewItemID,
               let itemIndex = mistakeReviewItems.firstIndex(where: { $0.id == itemID }),
@@ -416,9 +371,7 @@ final class LevelSessionModel {
                 registerSuccess(incrementCompletedSteps: false, incrementStreak: true)
             }
 
-            if !deferAdvance {
-                scheduleReviewAdvance(delayMilliseconds: cleanHit ? 200 : 280)
-            }
+            scheduleReviewAdvance(delayMilliseconds: cleanHit ? 200 : 280)
             return .correct(option)
         } else {
             selectedWrongOptionIDs.insert(option.id)
@@ -450,7 +403,6 @@ final class LevelSessionModel {
         selectedWrongOptionIDs = []
         selectedCorrectOptionID = nil
         matchMistakeGroupIDs = []
-        hasPendingMatchPhaseAdvance = false
         matchReviewStageData = nil
         quizMistakeGroupIDs = []
         mistakeReviewItems = []
@@ -494,7 +446,6 @@ final class LevelSessionModel {
         wrongResetTask?.cancel()
         selectedTile = nil
         wrongTileIDs = []
-        hasPendingMatchPhaseAdvance = false
 
         let reviewGroups = matchMistakeGroupIDs.compactMap { library.group(withID: $0) }
         matchMistakeGroupIDs = []
@@ -521,7 +472,6 @@ final class LevelSessionModel {
         selectedTile = nil
         wrongTileIDs = []
         matchMistakeGroupIDs = []
-        hasPendingMatchPhaseAdvance = false
         matchReviewStageData = nil
         activeMatchPairsByGroupID = [:]
         activeMatchTiles = []
@@ -712,7 +662,6 @@ final class LevelSessionModel {
         transitionTask = Task {
             try? await Task.sleep(for: .milliseconds(delayMilliseconds))
             guard !Task.isCancelled, currentPhase.isMatchStage else { return }
-            hasPendingMatchPhaseAdvance = false
             enterMatchMistakeReviewPhase()
         }
     }
@@ -722,7 +671,6 @@ final class LevelSessionModel {
         transitionTask = Task {
             try? await Task.sleep(for: .milliseconds(delayMilliseconds))
             guard !Task.isCancelled, currentPhase.isMatchStage else { return }
-            hasPendingMatchPhaseAdvance = false
             enterQuizPhase()
         }
     }
