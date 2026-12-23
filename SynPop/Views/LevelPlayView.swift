@@ -240,6 +240,33 @@ struct LevelPlayView: View {
                         .padding(.horizontal, 12)
                         .frame(maxWidth: 500, maxHeight: .infinity)
                         .transition(.opacity)
+                    } else if let oddQuestion = session.activeOddOneOutQuestion {
+                        VStack(spacing: 10) {
+                            if let reviewItem = session.currentReviewItem {
+                                MistakeReviewBannerView(
+                                    remainingWords: session.remainingReviewWordCount,
+                                    cleanHits: reviewItem.cleanHits,
+                                    requiredCleanHits: reviewItem.requiredCleanHits
+                                )
+                            }
+
+                            ZStack {
+                                OddOneOutStageView(
+                                    question: oddQuestion,
+                                    progressPosition: session.oddOneOutProgress,
+                                    isMistakeReview: session.currentPhase == .oddOneOutMistakeReview,
+                                    resolvedOddID: session.oddOneOutResolvedOddID,
+                                    wrongCardIDs: session.oddOneOutWrongCardIDs,
+                                    onSelect: handleOddOneOutCardTap
+                                )
+                                .id(oddQuestion.id)
+                                .transition(quizQuestionTransition)
+                            }
+                        }
+                        .animation(quizQuestionAnimation, value: oddQuestion.id)
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: 500, maxHeight: .infinity)
+                        .transition(.opacity)
                     }
                 }
                 .padding(.top, 4)
@@ -340,6 +367,12 @@ struct LevelPlayView: View {
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
+        case .oddOneOut:
+            LinearGradient(
+                colors: [ForestColor.oddAccent, ForestColor.oddAccentSecondary],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
         case .review:
             LinearGradient(
                 colors: [ForestColor.warning, ForestColor.error],
@@ -427,6 +460,9 @@ struct LevelPlayView: View {
         }
         if let question = session.activeQuizQuestion {
             return [question.prompt.word] + question.options.map(\.word)
+        }
+        if let oddQuestion = session.activeOddOneOutQuestion {
+            return oddQuestion.cards.map(\.word)
         }
         return []
     }
@@ -582,6 +618,21 @@ struct LevelPlayView: View {
         }
     }
 
+    private func handleOddOneOutCardTap(_ term: SynonymTerm) {
+        let shouldSpeak = !isVoiceOverEnabled && scenePhase == .active && !isAssistantOpen
+        let outcome = session.selectOddOneOutCard(term)
+
+        guard shouldSpeak else { return }
+
+        switch outcome {
+        case .ignored:
+            return
+        case .wrong(let tappedTerm), .correct(let tappedTerm):
+            stopPromptSpeechTask()
+            speaker.speak(tappedTerm.word)
+        }
+    }
+
     private func speakQuestionManually(_ question: QuizQuestion) {
         guard session.selectedCorrectOptionID == nil,
               session.activeQuizQuestion?.id == question.id else {
@@ -638,11 +689,13 @@ struct LevelPlayView: View {
             terms = session.activeMatchTiles.map(\.term)
         } else if let question = session.activeQuizQuestion {
             terms = [question.prompt] + question.options
+        } else if let oddQuestion = session.activeOddOneOutQuestion {
+            terms = oddQuestion.cards
         }
 
         var seen: Set<String> = []
         var uniqueTerms = terms.filter { seen.insert($0.normalizedFull).inserted }
-        if session.currentMatchData != nil {
+        if session.currentMatchData != nil || session.activeOddOneOutQuestion != nil {
             uniqueTerms.sort { $0.word.localizedCaseInsensitiveCompare($1.word) == .orderedAscending }
         }
 
@@ -665,6 +718,7 @@ struct LevelPlayView: View {
 
     private func handleLevelCompletion() {
         guard session.isLevelComplete else { return }
+        cancelSpeech(deactivateAudioSession: true)
         progress.recordCompletion(
             levelNumber: level.number,
             stars: session.earnedStars,

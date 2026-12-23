@@ -31,12 +31,12 @@
 SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE vb.) İngilizce kelime dağarcığını derinleştirmek isteyen Türkçe konuşan kullanıcılar için tasarlanmıştır. Mevcut kelime havuzunda `indispensable`, `engender`, `endemic`, `censure`, `ratify`, `meager`, `impotent`, `elusive`, `disparity`, `counterpart`, `sustainability`, `give and take` gibi yüksek değerlikli akademik kelimeler ve deyimsel fiiller (*phrasal verbs*) bulunur.
 
 ### 1.3 Pedagojik Temel İlkeler
-1. **Çift Modaliteli Aktif Hatırlama (Two-Stage Active Recall):** Her etap önce görsel-mekânsal **Eşleştirme (Match)** ile kelimeleri eşleştirerek tanıtır, hemen ardından **Çoktan Seçmeli Sınav (Quiz)** ile hızlı geri çağırmayı ölçer.
+1. **Üç Modaliteli Aktif Hatırlama (Three-Stage Active Recall):** Her etap önce görsel-mekânsal **Eşleştirme (Match)** ile kelimeleri eşleştirerek tanıtır, ardından **Çoktan Seçmeli Sınav (Quiz)** ile odaklı ayırt etmeyi ölçer ve son olarak **Farklıyı At (Odd One Out)** 3'lü kart hızlı tekrarıyla eş anlamlı ikiliyi yabancı kelimeden ters yönden ayırarak pekiştirir.
 2. **Mekânsal Ezberi Kıran Dinamik Tahta:** Eşleştirme tahtasında her doğru eşleşmeden sonra kalan karolar rastgele ve merkeze eğilimli biçimde yeniden konumlanır (`ScatteredPlacementEngine`). Kullanıcı kelimenin yerini değil, doğrudan anlam ilişkisini öğrenir.
-3. **Aşama İçi Anında Hata Telafisi (Stage-Local Mistake Review):** Hata yapılan kelimeler bölüm sonuna ertelenmez; hem Eşleştirme hem de Sınav fazının hemen ardından kısa ve odaklı bir **Yanlış Tekrarı** turu açılarak pekiştirme anında yapılır.
+3. **Aşama İçi Anında Hata Telafisi (Stage-Local Mistake Review):** Hata yapılan kelimeler bölüm sonuna ertelenmez; Eşleştirme, Sınav ve Farklıyı At fazlarının her birinin hemen ardından kısa ve odaklı bir **Yanlış Tekrarı** turu açılarak pekiştirme anında yapılır.
 4. **Bağlam Ayrıştırması (Disambiguation):** Birden fazla anlama sahip kelimeler parantezli bağlam ipuçlarıyla ayrılır (ör. `employ (a method)` → `use`, `employ (staff)` → `hire`) ve çakışma grafı sayesinde aynı anda ekranda kafa karıştırmaz.
 5. **Spoylersiz Cihaz İçi Yapay Zeka (Anti-Spoiler On-Device AI):** Kullanıcı takıldığı kelimenin anlamını Apple Intelligence (`FoundationModels`) tabanlı **Kelime Asistanı** üzerinden sorabilir; asistan kelimenin Türkçe anlamını ve örnek cümlesini verir ancak oyunu bozmamak için **İngilizce eş anlamlılarını kesinlikle söylemez**.
-6. **İşitsel Pekiştirme:** Çoktan seçmeli soru kartı açıldığında (`QuizStageView`) hedef kelimenin İngilizce telaffuzu (`0.9×` hız) çevrimdışı olarak otomatik dinletilir; seçilen her şık (yanlış veya doğru) ve eşleştirme tahtasında (`MatchBoardView`) dokunulan her karo da anında seslendirilir. **Eşleştirme tahtasında ve aktif soru seçiminde konuşma sırasında etkileşim kilidi uygulanmaz** — bir ses çalarken başka bir karoya, şıkka veya hoparlöre dokunulduğunda mevcut ses anında kesilir ve yeni tıklanan kelime çalınır. Çoktan seçmeli sınavda doğru şık seçildiğinde ise seçilen doğru kelimenin telaffuzu yarıda kesilmeden tamamlanana kadar beklenir (`speakAndWait` + `55ms` nefes payı ve minimum görsel onay tabanı) ve ardından sıradaki soruya veya aşamaya geçilir. Ses motoru, kelime havuzu, ilerleme ve asistan önbelleği uygulama açılışındaki Splash ekranında (`SplashView`) önceden ısıtılarak ilk kelimede soğuk başlatma gecikmesi ortadan kaldırılır.
+6. **İşitsel Pekiştirme:** Çoktan seçmeli soru kartı açıldığında (`QuizStageView`) hedef kelimenin İngilizce telaffuzu (`0.9×` hız) çevrimdışı olarak otomatik dinletilir; seçilen her şık (yanlış veya doğru), eşleştirme tahtasında (`MatchBoardView`) dokunulan her karo ve **Farklıyı At (`OddOneOutStageView`) fazında dokunulan her kart** (otomatik okuma olmadan, titreşimsiz) anında seslendirilir. **Eşleştirme tahtasında, aktif soru seçiminde ve Farklıyı At kartlarında konuşma sırasında etkileşim kilidi uygulanmaz** — bir ses çalarken başka bir karoya, şıkka, karta veya hoparlöre dokunulduğunda mevcut ses anında kesilir ve yeni tıklanan kelime çalınır. Çoktan seçmeli sınavda doğru şık seçildiğinde ise seçilen doğru kelimenin telaffuzu yarıda kesilmeden tamamlanana kadar beklenir (`speakAndWait` + `55ms` nefes payı ve minimum görsel onay tabanı) ve ardından sıradaki soruya veya aşamaya geçilir. Ses motoru, kelime havuzu, ilerleme ve asistan önbelleği uygulama açılışındaki Splash ekranında (`SplashView`) önceden ısıtılarak ilk kelimede soğuk başlatma gecikmesi ortadan kaldırılır.
 
 ---
 
@@ -51,8 +51,8 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 
 - **Üst Bilgi (Header):**
   - Sol: Aktif sınır bölümünün (`frontierLevelNumber`) renk gradyanı ile boyalı yaprak ikonu (`leaf.fill`), `SynPop` başlığı ve `EŞ ANLAM ORMANI` alt etiketi.
-  - Sağ: Gündüz/Gece tema geçiş düğmesi (`sun.max.fill` / `moon.fill`) ve toplam yıldız göstergesi (`kazanılan / maksimum`, ör. `0/6`).
-  - İkinci Satır Hapları: Tamamlanan bölüm sayacı (`X/Y Bölüm`) ve toplam kelime grubu sayacı (`187 Kelime`). Bu sayaçlar ile üst yıldız sayacı **yalnızca ana `synonyms.csv` havuzunu** esas alır; günlük deste kelimeleri çift sayılmaz.
+  - Sağ: Gündüz/Gece tema geçiş düğmesi (`sun.max.fill` / `moon.fill`) ve toplam yıldız göstergesi (`kazanılan / maksimum`, ör. `0/9`).
+  - İkinci Satır Hapları: Tamamlanan bölüm sayacı (`X/Y Bölüm`) ve toplam kelime grubu sayacı (`244 Kelime`). Bu sayaçlar ile üst yıldız sayacı **yalnızca ana `synonyms.csv` havuzunu** esas alır; günlük deste kelimeleri çift sayılmaz.
 - **Dinamik Sınır Teması (`frontierLevelNumber`):** Kilidi açık olup henüz tamamlanmamış ilk normal bölüm "sınır bölümü" kabul edilir. Tüm bölümler tamamlandıysa son bölüm seçilir. Haritanın arka planı ve vurgu renkleri bu bölümün `LevelTheme` temasına dinamik olarak uyum sağlar.
 - **Bölüm Izgarası (`LazyVGrid`) ve Kart Sıralaması:** `GridItem(.adaptive(minimum: 104, maximum: 136), spacing: 12)` ile telefon ve tablet genişliğine göre akışkan yerleşir (`maxWidth: 680` merkezlenmiş kapsayıcı):
   1. **1. Sıra — Günlük Çalışma Kartı (`daily_synonyms.csv`):** `library.dailyLevel` doluysa listenin doğrudan ilk sırasında yer alır (`GameLevel.dailyNumber = 0`, `LevelTheme.daily`, `sun.horizon.fill`). Her zaman kilidi açıktır; ortada bölüm numarası yerine `"Günlük"` başlığını gösterir (gizli `31pt` referans metni ile normal kartlarla birebir aynı yüksekliği korur). Kendi kelime sayısı, checkpoint (`DEVAM` / `Etap X/Y`), tamamlanma doğruluk/yıldızları ve uzun basarak sıfırlama (`Resetle`) desteğine sahiptir.
@@ -73,24 +73,26 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 - **Tekrar Oyna (`replayLevel`):** Bölümün (veya Günlük destenin) varsa eski checkpoint'i temizlenir, taze bir `ActiveLevelSession` ile oyun 1. etaptan yeniden başlatılır (her etaba girildikçe o etabın kelimeleri taze rastgele sırayla gelir).
 - **Haritaya Dönüş:** `navigationPath.isEmpty` olduğunda Kelime Asistanı sohbet geçmişi temizlenir (`assistant.clearMessages(resettingContext: true)`). Bölümler sabit dilimlerde tutulduğu için haritaya dönüşte ek yeniden karıştırma maliyeti oluşmaz.
 
-### 2.3 Oyun İçi Deneyim ve 4 Fazlı Etap Döngüsü (`LevelPlayView` & `LevelSessionModel`)
+### 2.3 Oyun İçi Deneyim ve 6 Fazlı Etap Döngüsü (`LevelPlayView` & `LevelSessionModel`)
 
 #### Bölüm → Etap Bölünmesi (Sabit Dilim + Etap İçi Rastgelelik)
 - Her normal bölüm `synonyms.csv` sırasını koruyarak sabit `WordLibrary.maxGroupsPerLevel = 100` kelime grubu diliminden oluşur (`Bölüm 1`: satır 1–100, `Bölüm 2`: satır 101–200, …); Günlük deste ise `daily_synonyms.csv` içindeki tüm grupları CSV sırasıyla tek destede toplar.
 - Her bölüm (ve günlük deste) kendi içinde `WordLibrary.partitionIntoEtaps` ile `WordLibrary.maxGroupsPerEtap = 25` üst sınırıyla **sıralı ve sabit 25 satırlık (`SynonymGroup`) etaplara** bölünür (`1–25`, `26–50`, `51–75`, `76–100`):
   - Tam 100 satırlık bir bölüm daima **4 etap × 25 satır** (`25, 25, 25, 25`) olur; eksik/kalan bölümde son etap kalan satırları alır.
-  - **Çoklu Eş Anlamlı Satırlarda Tüm İkili Kombinasyonlar (`pairCombinationCount = n(n-1)/2`):** Bir CSV satırında 2'den fazla eş anlamlı terim bulunduğunda (ör. 3 terimli `a, b, c` satırı için `(a, b)`, `(b, c)`, `(a, c)` olmak üzere **3 çift/soru**; 4 terimli `a, b, c, d` satırı için **6 çift/soru**), bu kombinasyonların tamamı hem Eşleştirme hem de Çoktan Seçmeli Sınav fazında ayrı birer çift ve soru olarak gelir. Dolayısıyla 25 satırlık bir etapta çoklu eş anlamlı satırlar varsa toplam çift ve soru sayısı 25'in üzerine çıkar.
-  - **Etap İçi Rastgelelik:** Etapların kelime kümeleri sabittir ancak **her etaba girilirken** (`prepareCurrentEtap()` ve `enterQuizPhase()` — ilk başlangıç, sonraki etaba geçiş, tekrar veya checkpoint'ten devam dahil) yalnızca o etabın kendi satırları ve üretilen eş anlam çiftleri hem Eşleştirme hem Sınav fazı için taze olarak rastgele karıştırılır.
-  - **Mevcut 187 gruplu ana CSV (`synonyms.csv`) için:** **2 Bölüm** oluşur:
-    - **`Bölüm 1` (100 grup, satır 1–100):** `ceil(100 / 25) = 4` etap → **Etap 1–4: 25, 25, 25, 25 satır** (`1–25`, `26–50`, `51–75`, `76–100`; çoklu satır kombinasyonlarıyla **30, 25, 27, 25 çift/soru**).
-    - **`Bölüm 2` (87 grup, satır 101–187):** `ceil(87 / 25) = 4` etap → **Etap 1–4: 25, 25, 25, 12 satır** (`101–125`, `126–150`, `151–175`, `176–187`; çoklu satır kombinasyonlarıyla **27, 27, 25, 12 çift/soru**).
-  - **Mevcut 95 gruplu günlük CSV (`daily_synonyms.csv`) için:** `ceil(95 / 25) = 4` etap → **Etap 1–4: 25, 25, 25, 20 satır** (`1–25`, `26–50`, `51–75`, `76–95`; çoklu satır kombinasyonlarıyla **25, 29, 25, 20 çift/soru**); her etaba girilirken kendi içinde rastgele gelir.
+  - **Çoklu Eş Anlamlı Satırlarda Tüm İkili Kombinasyonlar (`pairCombinationCount = n(n-1)/2`):** Bir CSV satırında 2'den fazla eş anlamlı terim bulunduğunda (ör. 3 terimli `a, b, c` satırı için `(a, b)`, `(b, c)`, `(a, c)` olmak üzere **3 çift/soru**; 4 terimli `a, b, c, d` satırı için **6 çift/soru**), bu kombinasyonların tamamı Eşleştirme, Çoktan Seçmeli Sınav ve Farklıyı At fazlarının her birinde ayrı birer çift ve soru olarak gelir. Dolayısıyla 25 satırlık bir etapta çoklu eş anlamlı satırlar varsa toplam çift ve soru sayısı 25'in üzerine çıkar.
+  - **Etap İçi Rastgelelik:** Etapların kelime kümeleri sabittir ancak **her etaba girilirken** (`prepareCurrentEtap()`, `enterQuizPhase()` ve `enterOddOneOutPhase()` — ilk başlangıç, sonraki etaba geçiş, tekrar veya checkpoint'ten devam dahil) yalnızca o etabın kendi satırları ve üretilen eş anlam çiftleri her 3 oyun fazı için taze olarak rastgele karıştırılır.
+  - **Mevcut 244 gruplu ana CSV (`synonyms.csv`) için:** **3 Bölüm** oluşur:
+    - **`Bölüm 1` (100 grup, satır 1–100):** `ceil(100 / 25) = 4` etap → **Etap 1–4: 25, 25, 25, 25 satır** (`1–25`, `26–50`, `51–75`, `76–100`; çoklu satır kombinasyonlarıyla faz başına **30, 25, 27, 25 çift/soru**).
+    - **`Bölüm 2` (100 grup, satır 101–200):** `ceil(100 / 25) = 4` etap → **Etap 1–4: 25, 25, 25, 25 satır** (`101–125`, `126–150`, `151–175`, `176–200`; çoklu satır kombinasyonlarıyla faz başına **27, 27, 25, 36 çift/soru**).
+    - **`Bölüm 3` (44 grup, satır 201–244):** `ceil(44 / 25) = 2` etap → **Etap 1–2: 25, 19 satır** (`201–225`, `226–244`; çoklu satır kombinasyonlarıyla faz başına **36, 21 çift/soru**).
+  - **Mevcut 66 gruplu günlük CSV (`daily_synonyms.csv`) için:** `ceil(66 / 25) = 3` etap → **Etap 1–3: 25, 25, 16 satır** (`1–25`, `26–50`, `51–66`; çoklu satır kombinasyonlarıyla faz başına **40, 32, 18 çift/soru**); her etaba girilirken kendi içinde rastgele gelir.
 
 #### Üst HUD (Heads-Up Display)
 - **Üst Satır:** Kapat (`xmark`), animasyonlu bölüm ilerleme çubuğu (`scaleEffect` ile `progressFraction`, minimum görünür genişlik `0.03`), seri sayacı (`flame.fill` + `streak`; seri ≥ 3 olduğunda kehribar vurgu yüzeyine geçer) ve Kelime Asistanı düğmesi (`AssistantButton`).
 - **İkinci Satır (bölüm bitmediyse):** Sol tarafta `Bölüm X` başlığı + `Etap M/N` hapı; sağ tarafta aktif mod rozeti:
   - `.match` → `Eşleştir` (`square.grid.2x2.fill`, bölüm teması gradyanı)
   - `.quiz` → `Seç` (`bolt.circle.fill`, `ForestQuizAccent` teal gradyanı)
+  - `.oddOneOut` → `Farklıyı At` (`scope`, `ForestOddAccent` orman böğürtleni/mor-ardıç gradyanı)
   - `.review` → `Tekrar` (`arrow.trianglehead.2.clockwise`, `ForestWarning → ForestError` gradyanı)
 
 #### Faz 1: Akışlı Dağınık Eşleştirme (`.match`)
@@ -125,7 +127,7 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
   - Doğru seçenek seçildiğinde: Seçenek yeşile döner (`ForestColor.successSurface` + `checkmark.circle.fill`) ve çift tıklamayı önlemek için yalnızca bu soru geçişi boyunca `.allowsHitTesting(selectedCorrectID == nil)` uygulanır; `completedSteps += 1` ve ilk denemede bilindiyse (`cleanHit = selectedWrongOptionIDs.isEmpty`) `streak += 1` işlenir. VoiceOver kapalı ve uygulama aktifken seçilen doğru şıkkın kelimesi mevcut sesi keserek `speaker.speakAndWait(option.word)` ile **sonuna kadar okunur**; telaffuz tamamlandıktan (+ `55ms` nefes payı ve en az `240ms` temiz / `300ms` yanlış sonrası görsel onay tabanı dolduktan) sonra `session.advancePendingQuizQuestion()` ile sıradaki soruya veya aşamaya geçilir (VoiceOver açıkken doğrudan `240/300ms` zamanlayıcıyla geçilir).
 - **Faz Bitişi:** Tüm sorular bitince:
   - `quizMistakePairs` doluysa → **Faz 4 (`.quizMistakeReview`)**
-  - Boşsa → `completeCurrentEtap()`
+  - Boşsa → **Faz 5 (`.oddOneOut`)**
 
 #### Faz 4: Sınav Yanlış Tekrarı (`.quizMistakeReview`)
 - Faz 3'te hata yapılan her eş anlam çifti (`quizMistakePairs`) için bir `MistakeReviewItem` oluşturulur (`requiredCleanHits = quizReviewMasteryHits = 1`, `cleanHits = 0`).
@@ -136,6 +138,23 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 - **Ustalık Kuralı:**
   - Tek seferde doğru (`cleanHit`): `cleanHits += 1`, `streak += 1` (`completedSteps` artmaz). Seçilen doğru şık `speakAndWait` ile telaffuzu tamamlanana kadar okunur (+ `55ms` nefes payı, minimum `200ms` görsel onay tabanı) ve ardından sıradaki soruya geçilir.
   - Yanlış seçim: `cleanHits = 0` sıfırlanır, `mistakes += 1`, `streak = 0`; seçilen yanlış şık önceki sesi keserek anında seslendirilir ve kalan şıklar kilitlenmeden seçilebilir kalır. Doğru şık bulununca telaffuzunun bitimi (+ `55ms`, minimum `280ms` taban) beklendikten sonra sıradaki soruya geçilir ancak bu çift ustalaşmamış olarak havuzda kalır.
+- Tüm öğeler `isMastered` olduğunda **Faz 5 (`.oddOneOut`)** başlar.
+
+#### Faz 5: Farklıyı At — 3'lü Kart Hızlı Tekrarı (`.oddOneOut`)
+- Etap içindeki tüm grupların tüm $\binom{n}{2}$ eş anlamlı ikili kombinasyonları için (`buildOddOneOutQuestions` & `orderOddOneOutQuestions`) 3 kartlık hızlı tarama soruları üretilir: **2'si aynı eş anlam çiftinden, 1'i çakışmasız yabancı kelime (`oddTerm`)**.
+- **Dengeli Etap İçi Yabancı Seçimi (`pickOddTerm`):** Yabancı kelime öncelikle **mevcut etabın kendi terim havuzundan** (`etapPool`, yetmezse `levelTermPool` → `globalTermPool`) seçilir; `library.groupsConflict` ve `areRelated` ile eş anlamlı çiftle çakışmayan adaylar filtrelenir ve `intruderUsageCounts` sayesinde etap içindeki kelimeler yabancı konumuna dengeli dağıtılır. `orderOddOneOutQuestions` 2 soruluk yakın pencereyle aynı grup/ortak kök ailesinin ve aynı yabancı kelimenin art arda gelmesini engeller.
+- **Görünüm (`OddOneOutStageView` & `OddOneOutCardButton`):** Üstte kompakt `"Eş anlamlı olmayanı seç"` / `"2'si eş anlamlı, 1'i farklı"` yönerge kartı + `M/N` sayacı, altında 3D alt dudaklı ve numaralı (`1`, `2`, `3`) 3 geniş kelime kartı yer alır. Bu fazda **titreşim (haptic) kullanılmaz** ve **otomatik soru seslendirmesi yapılmaz**.
+- **Etkileşim Kuralları:**
+  - **Yanlış karta (2 eş anlamlıdan birine) dokunma:** Kart kırmızı hata stiline (`ForestColor.errorSurface`, `Eş anlamlı` + `xmark.circle.fill`) girer, `ShakeModifier` ile sarsılır ve devre dışı kalır; çift `oddOneOutMistakePairs` içine kaydedilir, `streak = 0`, `mistakes += 1`. VoiceOver kapalıyken dokunulan kartın kelimesi (`term.word`) önceki sesi keserek anında seslendirilir (`speaker.speak(_:)`).
+  - **Doğru karta (yabancı kelimeye) dokunma:** Dokunulan yabancı kart `"Farklı"` + `checkmark.circle.fill` (`ForestColor.oddAccent`) etiketiyle geri çekilerek elenir (`scale 0.95`, `offset x: +10`, Reduce Motion'da yalnızca yumuşak opaklık), kalan 2 eş anlamlı kart ise yeşil vurguyla (`ForestColor.successSurface`, `link` ikonu, `"Eş anlam"` + `checkmark.circle.fill`, `scale 1.02`) parlayarak çifti pekiştirir. VoiceOver kapalıyken dokunulan kelimenin telaffuzu anında çalınır (`speaker.speak(_:)`). `completedSteps += 1` ve ilk denemede bilindiyse `streak += 1` işlenir; `480ms` (yanlış sonrası `560ms`) görsel onay penceresi ardından sıradaki 3'lü soruya geçilir.
+- **Faz Bitişi:** Tüm sorular bitince:
+  - `oddOneOutMistakePairs` doluysa → **Faz 6 (`.oddOneOutMistakeReview`)**
+  - Boşsa → `completeCurrentEtap()`
+
+#### Faz 6: Farklıyı At Yanlış Tekrarı (`.oddOneOutMistakeReview`)
+- Faz 5'te hata yapılan her eş anlam çifti (`oddOneOutMistakePairs`) için `MistakeReviewItem` (`requiredCleanHits = oddOneOutReviewMasteryHits = 1`) oluşturulur; üstte `MistakeReviewBannerView` görünür ve yönerge kartı vurgu rengi kehribara (`ForestColor.warning`) döner.
+- `pickNextOddOneOutReviewQuestion()` henüz ustalaşılmamış çiftlerden çakışmasız birini seçer ve `oddOneOutLastIntruderByItemID` / `lastOddOneOutReviewIntruderWord` sayesinde mümkünse bir öncekinden **farklı** taze bir yabancı kelime atar.
+- Tek seferde doğru (`cleanHit`): `cleanHits += 1`, `streak += 1` (`completedSteps` artmaz), `440ms` sonra sıradaki soruya geçilir. Yanlış dokunma `cleanHits = 0`, `mistakes += 1`, `streak = 0` işler; doğru bulununca `540ms` sonra geçilir ancak çift havuzda kalır. Dokunulan her kart yine titreşimsiz ve anında seslendirilir.
 - Tüm öğeler `isMastered` olduğunda `completeCurrentEtap()` çağrılır.
 
 #### Etap Tamamlanması, Checkpoint ve Zafer Ekranı
@@ -152,8 +171,8 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 
 | Metrik | Formül / Kural | Açıklama |
 |---|---|---|
-| `totalSteps` | `max(1, Σ etap.baseStepCount)` | `baseStepCount = matchData.pairs.count + quizQuestionCount`. Hata tekrarları `totalSteps`'e eklenmez. |
-| `completedSteps` | Ana Eşleştirme çiftleri + Ana Sınav soruları | Yalnızca `.match` ve `.quiz` fazlarındaki tamamlamalarda artar. |
+| `totalSteps` | `max(1, Σ etap.baseStepCount)` | `baseStepCount = matchData.pairs.count + quizQuestionCount + oddOneOutQuestionCount`. Hata tekrarları `totalSteps`'e eklenmez. |
+| `completedSteps` | Ana Eşleştirme çiftleri + Ana Sınav soruları + Ana Farklıyı At soruları | Yalnızca `.match`, `.quiz` ve `.oddOneOut` fazlarındaki tamamlamalarda artar. |
 | `progressFraction` | `min(1.0, completedSteps / totalSteps)` | Üst ilerleme çubuğu oranı. |
 | `accuracy` | `round(completedSteps / (completedSteps + mistakes) × 100)` | Hiç deneme yoksa `100`. **Tüm fazlardaki** (tekrar turları dahil) yanlışlar `mistakes`'i artırarak doğruluğu etkiler. |
 | `earnedStars` | `≥ 92% → 3★`, `≥ 80% → 2★`, `< 80% → 1★` | Bölüm tamamlandığında en az 1 yıldız garanti edilir. |
@@ -168,6 +187,7 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 - **Bağlam Farkındalığı (`AssistantContext` & `AssistantContextKey`):**
   - Eşleştirme fazında: Ekrandaki tüm aktif karoların terimleri tekilleştirilip **alfabetik sırada** gönderilir (böylece eş anlamlı çiftler yan yana gelip spoyler oluşturmaz!).
   - Sınav fazında: `[question.prompt] + question.options` tekilleştirilerek gönderilir.
+  - Farklıyı At fazında: Ekrandaki 3 kart (`question.cards`) tekilleştirilip **alfabetik sırada** gönderilir (konum/çift ipucu vermeden spoylersiz bağlam).
   - Her bağlam, aktif oyun oturumu (`sessionID`), etap, faz, bölüm bitiş durumu, aktif tahta/soru kimliği ve eşleştirme karolarının kimliklerinden oluşan bir `AssistantContextKey` taşır.
 - **Hızlı Kelime Çipleri (`AssistantWordGridView`):** `WordFlowLayout` ile sarılan kapsül çipler; tek dokunuşla `"<term.raw>" ne demek?` sorusunu gönderir.
 - **Serbest Metin Çubuğu (`AssistantComposerBar`) ve Sorgu Normalizasyonu (`AssistantQueryNormalizer`):** Kullanıcı ekrandaki veya havuz dışındaki bir İngilizce kelimeyi/ifadeyi doğrudan yazabilir (ör. `ubiquitous`, `give up`, `"indispensable" ne demek?`, `employ` → ekrandaki `employ (staff)` ile bağlamsal eşleşme; iOS kıvrık kesme işaretleri `’` → `'` kanonikleştirilir) ya da mevcut kelime üzerine takip sorusu (`başka bir örnek ver`, `daha basit anlat`) sorabilir. Tekil kelime/ifade aramaları kalıcı önbellekten yararlanır; bağlama dayalı takip soruları önbelleklenmeden aktif LLM oturumunda yanıtlanır. Yanıt üretilirken gönder düğmesi kırmızı `Durdur` (`stop.fill`) düğmesine dönüşür.
@@ -201,9 +221,9 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
     3. Kırpılmış `AVAudioPCMBuffer` sınırlı RAM LRU önbelleğinde (**en fazla 64 klip / 1.000.000 örnek ≈ 4 MB**) saklanır; tahta ön sentezlemesi sayesinde ilk dokunuşta ve etap içi tekrarlarda (Yanlış Tekrarı, Sınav) sentezleme gecikmesi `0 ms`'ye iner.
     4. Oynatma `AVAudioEngine.connectNode(_:to:format:)` + `AVAudioPlayerNode.scheduleBuffer(..., completionCallbackType: .dataPlayedBack)` + `playAudio()` ile yürütülür; yeni bir kelime istendiğinde `playerNode.stop()` önceki sesi `< 2 ms` içinde kesip anında yenisini çalar. Güvenlik zaman aşımı kesin klip süresi + `AVAudioSession.outputLatency + 0.45 s` olarak daraltılır.
   - **Otomatik `AVSpeechSynthesizer.speak(_:)` Yedeği:** Önbellekte olmayan bir kelimede önce `AVAudioSession` ve `AVAudioEngine` (gerekirse yeniden bağlanarak) sentezlemeyle örtüşecek şekilde başlatılır, ardından `write` yedek zamanlayıcısı kurulur (sıcak `0.75 s` / soğuk `1.15 s`; PCM parçaları gelmeye başlamışsa kesmek yerine `+ 0.60 s` tek ek süre tanınır). `write(_:toBufferCallback:)` gerçekten takılırsa, boş tampon üretirse veya `AVAudioEngine` hata verirse istek kesintisiz biçimde doğrudan `AVSpeechSynthesizer.speak(_:)` (ayrı `directSynthesizer` örneği) hattına düşer; art arda 2 `write` başarısızlığında medya sıfırlanana kadar doğrudan `speak` tercih edilir.
-- **Kilitsiz Anında Kesme (Instant-Interrupt) Etkileşimi:** Ne eşleştirme tahtasında (`MatchBoardView`) ne çoktan seçmeli sınavda (`QuizStageView`) konuşma sırasında etkileşim kilidi uygulanır (sınavda yalnızca doğru şık seçildikten sonra çift dokunmayı önlemek için geçiş süresince `.allowsHitTesting(selectedCorrectID == nil)` ve önceden yanlış işaretlenen kırmızı şıklarda `.disabled(isWrong)` bulunur). Herhangi bir ses çalarken yeni bir karoya, şıkka veya hoparlör düğmesine basıldığında `speaker.speak(_:)` / `speakAndWait(_:)` mevcut sesi anında iptal edip yeni tıklanan kelimeyi çalar.
+- **Kilitsiz Anında Kesme (Instant-Interrupt) Etkileşimi:** Eşleştirme tahtasında (`MatchBoardView`), çoktan seçmeli sınavda (`QuizStageView`) ve Farklıyı At kartlarında (`OddOneOutStageView`) konuşma sırasında etkileşim kilidi uygulanmaz (sınavda yalnızca doğru şık sonrası ve Farklıyı At'ta yalnızca yabancı kelime bulunduktan sonraki kısa geçiş penceresinde `.allowsHitTesting(...)` ile çift dokunma engellenir; önceden yanlış işaretlenen kırmızı şık/kartlarda `.disabled(...)` bulunur). Herhangi bir ses çalarken yeni bir karoya, şıkka, karta veya hoparlör düğmesine basıldığında `speaker.speak(_:)` / `speakAndWait(_:)` mevcut sesi anında iptal edip yeni tıklanan kelimeyi çalar.
 - **Çoktan Seçmeli Soru Açılışı ve Şık Seçimi:** Çoktan seçmeli soru kartı açıldığında (`240ms`, Reduce Motion açıkken `150ms` geçiş animasyonu sonrası; eşleştirme fazından geçilirken son karonun telaffuzu sürüyorsa bitimi beklendikten sonra) hedef kelimenin ana gövdesi (`question.prompt.word`) otomatik seslendirilir ve okunurken hoparlörde `.symbolEffect(.variableColor.iterative)` çalışır; kullanıcı sesin bitmesini beklemeden istediği anda şık seçebilir. Yanlış şık seçildiğinde bekleyen otomatik okuma iptal edilir ve yanlış şıkkın kelimesi (`option.word`) mevcut sesi keserek anında okunur. Doğru şık seçildiğinde ise seçilen doğru kelime `speaker.speakAndWait(option.word)` ile sonuna kadar okunur ve ses tamamlandıktan (`+ 55ms` nefes payı ve minimum `240/300ms` sınav, `200/280ms` tekrar görsel onay tabanı dolduktan) sonra `session.advancePendingQuizQuestion()` ile sıradaki soruya/aşamaya geçilir (okuma sırasında asistan çekmecesi açılır veya uygulama arka plana alınırsa ses kesilir ve ayrı tutulan `quizAdvanceTask` soruyu kilitlenmeden ilerletir). `lastAutoSpokenQuestionID` okuma bittiğinde, kullanıcı şık seçtiğinde, manuel hoparlöre bastığında veya asistan çekmecesi açıldığında (`isAssistantOpen == true`) işaretlenir; yanlışlıkla sağ kenara dokunup çekmeceyi açmadan bırakmak otomatik okumayı atlamaz.
-- **Eşleştirme Karosu Telaffuzu:** Eşleştirme fazlarında (`.match` ve `.matchMistakeReview`) seçilen/eşleştirilen/yanlış eşleşen her karonun ana kelimesi (`MatchTileTapOutcome.spokenTerm?.word`) `speaker.speak(_:)` ile önceki sesi anında keserek okunur; seçili karoya tekrar basıp iptal ederken (`.deselected`) tekrar seslendirilmez. Tahta boşaldığında `180ms` sonra sonraki faza geçilir.
+- **Eşleştirme Karosu ve Farklıyı At Kartı Telaffuzu:** Eşleştirme fazlarında (`.match` ve `.matchMistakeReview`) seçilen/eşleştirilen/yanlış eşleşen her karonun ana kelimesi (`MatchTileTapOutcome.spokenTerm?.word`) ve Farklıyı At fazlarında (`.oddOneOut` ve `.oddOneOutMistakeReview`) dokunulan her kartın ana kelimesi (`OddOneOutSelectionOutcome`) otomatik okuma olmadan `speaker.speak(_:)` ile önceki sesi anında keserek okunur; eşleştirmede seçili karoya tekrar basıp iptal ederken (`.deselected`) tekrar seslendirilmez. Her Farklıyı At sorusunda ekrandaki 3 kelime `audioPreheatWords` üzerinden RAM PCM önbelleğinde sıcak tutulur. Tahta boşaldığında `180ms` sonra sonraki faza geçilir.
 - **Manuel Tekrar:** Sınav kartındaki hoparlör simgesine (doğru şık henüz seçilmemişken) her an dokunulabilir; mevcut sesi anında kesip hedef kelimeyi tekrar okur.
 - **VoiceOver Koruması:** VoiceOver etkinken (`accessibilityVoiceOverEnabled`) ekran okuyucuyla ses çakışmasını önlemek için açılış ön ısıtması, tahta ön sentezlemesi (`prepareForPlayback`) ve tüm otomatik seslendirmeler (soru açılışı, şık seçimi ve eşleştirme karosu) atlanır; oyun sırasında VoiceOver açılırsa aktif okuma anında durdurulur, hoparlör düğmesiyle manuel dinleme aktif kalır.
 - Ses seçim sırası: `en-US` → `en-GB` → sistemdeki ilk `en*` sesi.
@@ -228,33 +248,38 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
   - `WordLibrary.configure(with:dailyRawGroups:)`: `groups` yalnızca ana CSV'den oluşur; `groupsByID` ve `relatedWords` ise hem ana hem günlük grupları kapsar.
 - **Bağlam İpucu Ayrıştırma (`SynonymTerm.init(raw:)`):**
   - Satır sonu `)` ile bitiyor ve başlangıçtan sonra bir `(` içeriyorsa, son `(` öncesi `word`, parantez içi `hint` olarak ayrılır. Her iki parça da boş olmamalıdır; aksi halde tüm metin `word`, `hint = nil` olur.
+- **Veri Seti Yazım ve Normalizasyon Standartları (`AGENTS.md` Bölüm 4):**
+  - **Fiillerde 1. Hâl (V1):** Tüm fiiller ve deyimsel fiiller yalın (infinitive) hâlde yazılır; edilgen/kalıp fiil ifadelerinde `be` yardımcı fiili yalın hâlde tutulur (`be composed of`, `be correlated with`, `be dotted with`, `be strapped with`).
+  - **Çok Anlamlılık (Polysemy) ve Spoylersiz İpuçları:** Farklı anlamlardaki eş anlamlılar aynı satırda birleştirilmez; her anlam ayrı satırda spoylersiz parantez içi İngilizce bağlam ipucuyla ayrılır (ör. `strain (pressure), tension` ve `strain (biology), variety`; `glimmer (light), gleam` ve `glimmer (of hope), hint`). İpuçlarında `,` veya `;` kullanılmaz.
+  - **Mükerrer Yasağı ve Güncel Sona Taşıma:** Yeni kelime partisi eklendiğinde `daily_synonyms.csv` varsayılan olarak boşaltılıp yeni listeyle güncellenir; aynı işlenmiş gruplar `synonyms.csv`'nin sonuna eklenir ve mevcutta aynı anlamda veya birebir bulunan satırlar eski yerinden kaldırılarak yeni ekleniyormuş gibi en sona taşınır.
 
 ### 3.2 Mevcut Veri Seti Analizi
 
 #### Ana Veri Seti (`SynPop/synonyms.csv`)
 | Özellik | Değer |
 |---|---|
-| Toplam Eş Anlamlı Grubu | **187** |
-| Toplam Terim Sayısı | **379** |
-| İkili Grup (2 terim) | **183** |
-| Çoklu Grup (>2 terim) | **4** (`cope with, deal with, handle, manage` — 4 terim; `debunk, refute, disprove` — 3 terim; `engender, induce, bring about` — 3 terim; `peril, jeopardy, danger` — 3 terim) |
-| Çok Kelimeli İfade Sayısı | **81** (ör. `in the course of`, `by means of`, `keep up with`, `keep pace with`, `put up with`, `make up for`, `compensate for`, `scare away`, `frighten off`, `flax fabric`, `after all`, `despite expectations`, `violent discharge`, `public hygiene`, `in plain words`, `be composed of`, `take advantage of`, `long-term viability`, `take strict action`, `within reach of`, `set one's sights on`, `force upon`, `sweep away`, `thinly scattered`, `widespread starvation`, `take in stride`, `be correlated with`, `take for granted`, `pave the way for`, `make someone yield`, `put in`, `great honor`, `beyond dispute`, `pass on`, `step down`, `in the wake of`, `take hold`, `become established`) |
-| Parantezli Bağlam İpuçlu Terim | **68** (`demanding (task)`, `employ (a method)`, `employ (staff)`, `passage (text)`, `slowly (over time)`, `accompany (to guide)`, `eruption (volcano)`, `find (a place)`, `native (to one area)`, `exploitation (resources)`, `contract (disease)`, `catch (disease)`, `productive (soil)`, `content (feeling)`, `required (by law)`, `destroy (a building)`, `perform (a task)`, `title (official)`, `subtle (style)`, `approve (formally)`, `through (a method)`, `identify (illness)`, `desperate (situation)`, `admission (guilt)`, `pose (a risk)`, `present (a risk)`, `formidable (challenge)`, `eruption (crisis)`, `take off (flight)`, `yield (a result)`, `surpass (in importance)`, `motivation (external)`, `moisture (wetness)`, `melt (ice)`, `crop (gathered)`, `plot (secretly)`, `as such (on its own)`, `unclear (two meanings)`, `palm (body)`, `take for granted (as true)`, `exposure (to risk)`, `bend (will)`, `awkward (in movement)`, `held (in custody)`, `face (a problem)`, `agree (opinion)`, `stimulate (growth)`, `demonstrate (with evidence)`, `mental (thinking)`, `agree (permission)`, `treasure (deeply)`, `association (connection)`, `endure (last)`, `pass on (to others)`, `rate (occurrence)`, `arrival (notable)`, `slowly (low energy)`, `spike (increase)`, `gas (from liquid)`, `liquefaction (of gas)`, `typhoon (Pacific)`, `spur (for action)`, `prominent (visually)`, `following (an event)`, `mounting (in intensity)`, `heavenly (from God)`, `moisture (in air)`, `uncontrolled (spread)`) |
-| Birden Fazla Grupta Geçen Kök Kelime | **5** (`employ` — satır 4 ve 5; `slowly` — satır 11 ve 167; `eruption` — satır 15 ve 90; `moisture` — satır 116 ve 186; `agree` — satır 145 ve 154) |
-| Mevcut Bölüm / Etap Dağılımı | **2 Bölüm** — `Bölüm 1` (100 grup → **4 Etap**: 25, 25, 25, 25 grup) ve `Bölüm 2` (87 grup → **4 Etap**: 25, 25, 25, 12 grup) |
-| Bölüm 1 Toplam Temel Adım (`totalSteps`) | **214** (107 Eşleştirme çifti + 107 Sınav sorusu: 98×1 + 1×6 + 1×3; Etap 1–4 çift/soru: 30, 25, 27, 25) |
-| Bölüm 2 Toplam Temel Adım (`totalSteps`) | **182** (91 Eşleştirme çifti + 91 Sınav sorusu: 85×1 + 2×3; Etap 1–4 çift/soru: 27, 27, 25, 12) |
+| Toplam Eş Anlamlı Grubu | **244** |
+| Toplam Terim Sayısı | **504** |
+| İkili Grup (2 terim) | **231** |
+| Çoklu Grup (>2 terim) | **13** (`cope with, deal with, handle, manage` — 4 terim; `foster, nurture, encourage, stimulate (growth)` — 4 terim; `enhance, improve, refine, polish (a work)` — 4 terim; `debunk, refute, disprove` — 3 terim; `engender, induce, bring about` — 3 terim; `peril, jeopardy, danger` — 3 terim; `prosperity, wealth, affluence` — 3 terim; `censure, condemn, denounce` — 3 terim; `formidable (challenge), daunting, intimidating` — 3 terim; `gloomy, bleak, dismal` — 3 terim; `offspring, descendant, progeny` — 3 terim; `beyond dispute, undeniable, indisputable` — 3 terim; `intensify, strengthen, amplify` — 3 terim) |
+| Çok Kelimeli İfade Sayısı | **107** (ör. `in the course of`, `by means of`, `keep up with`, `keep pace with`, `put up with`, `make up for`, `compensate for`, `scare away`, `frighten off`, `after all`, `despite expectations`, `be composed of`, `take advantage of`, `take strict action`, `within reach of`, `set one's sights on`, `take in stride`, `be correlated with`, `take for granted`, `pave the way for`, `make someone yield`, `beyond dispute`, `in the wake of`, `become established`, `sexual assault`, `labor union`, `tract housing`, `in essence`, `come off`, `road rage`, `aggressive driving`, `taper off`, `vicious cycle`, `downward spiral`, `work out`, `figure out`, `farm animals`, `brush off`, `illicit trade`, `beat down`, `wear down`, `put in`, `wipe out`, `be dotted with`, `be scattered with`, `be strapped with`, `be burdened with`, `morph into`, `turn into`, `cradle song`) |
+| Parantezli Bağlam İpuçlu Terim | **89** (`demanding (task)`, `employ (a method)`, `employ (staff)`, `passage (text)`, `slowly (over time)`, `accompany (to guide)`, `eruption (volcano)`, `find (a place)`, `native (to one area)`, `exploitation (resources)`, `contract (disease)`, `catch (disease)`, `productive (soil)`, `content (feeling)`, `required (by law)`, `destroy (a building)`, `perform (a task)`, `title (official)`, `subtle (style)`, `approve (formally)`, `through (a method)`, `identify (illness)`, `desperate (situation)`, `admission (guilt)`, `pose (a risk)`, `present (a risk)`, `eruption (crisis)`, `take off (flight)`, `yield (a result)`, `surpass (in importance)`, `motivation (external)`, `moisture (wetness)`, `melt (ice)`, `crop (gathered)`, `plot (secretly)`, `as such (on its own)`, `unclear (two meanings)`, `palm (body)`, `take for granted (as true)`, `exposure (to risk)`, `bend (will)`, `strain (pressure)`, `awkward (in movement)`, `held (in custody)`, `face (a problem)`, `agree (opinion)`, `demonstrate (with evidence)`, `mental (thinking)`, `agree (permission)`, `treasure (deeply)`, `put in (an object)`, `association (connection)`, `endure (last)`, `pass on (to others)`, `rate (occurrence)`, `slowly (low energy)`, `gas (from liquid)`, `liquefaction (of gas)`, `typhoon (Pacific)`, `spur (for action)`, `prominent (visually)`, `following (an event)`, `mounting (in intensity)`, `heavenly (from God)`, `moisture (in air)`, `uncontrolled (spread)`, `stimulate (growth)`, `syndicate (workers)`, `subdivision (residential)`, `fund (a project)`, `come off (physically)`, `spike (increase)`, `formidable (challenge)`, `narrow (get thinner)`, `work out (a problem)`, `strain (biology)`, `polish (a work)`, `cultivation (land)`, `state (a fact)`, `arrival (notable)`, `funk (in fear)`, `dismiss (casually)`, `malign (influence)`, `grave (problem)`, `beat down (resistance)`, `put in (effort)`, `glimmer (light)`, `glimmer (of hope)`, `sponge (liquid)`) |
+| Birden Fazla Grupta Geçen Kök Kelime | **8** (`employ` — satır 4 ve 5; `slowly` — satır 10 ve 159; `eruption` — satır 14 ve 85; `moisture` — satır 111 ve 177; `strain` — satır 134 ve 205; `agree` — satır 140 ve 148; `put in` — satır 151 ve 232; `glimmer` — satır 234 ve 235) |
+| Mevcut Bölüm / Etap Dağılımı | **3 Bölüm** — `Bölüm 1` (100 grup → **4 Etap**: 25, 25, 25, 25 grup), `Bölüm 2` (100 grup → **4 Etap**: 25, 25, 25, 25 grup) ve `Bölüm 3` (44 grup → **2 Etap**: 25, 19 grup) |
+| Bölüm 1 Toplam Temel Adım (`totalSteps`) | **321** (107 Eşleştirme + 107 Sınav + 107 Farklıyı At: 98×1 + 1×3 + 1×6; Etap 1–4 faz başı çift/soru: 30, 25, 27, 25) |
+| Bölüm 2 Toplam Temel Adım (`totalSteps`) | **345** (115 Eşleştirme + 115 Sınav + 115 Farklıyı At: 94×1 + 5×3 + 1×6; Etap 1–4 faz başı çift/soru: 27, 27, 25, 36) |
+| Bölüm 3 Toplam Temel Adım (`totalSteps`) | **171** (57 Eşleştirme + 57 Sınav + 57 Farklıyı At: 39×1 + 4×3 + 1×6; Etap 1–2 faz başı çift/soru: 36, 21) |
 
 #### Günlük Veri Seti (`SynPop/daily_synonyms.csv`)
 | Özellik | Değer |
 |---|---|
-| Toplam Eş Anlamlı Grubu | **95** |
-| Toplam Terim Sayısı | **192** |
-| İkili / Çoklu Grup | **93** / **2** (`engender, induce, bring about` — 3 terim; `peril, jeopardy, danger` — 3 terim) |
-| Çok Kelimeli İfade / Parantezli İpucu | **40** çok kelimeli ifade / **41** parantezli ipucu (`take off (flight)`, `yield (a result)`, `surpass (in importance)`, `formidable (challenge)`, `motivation (external)`, `moisture (wetness)`, `melt (ice)`, `crop (gathered)`, `plot (secretly)`, `as such (on its own)`, `unclear (two meanings)`, `palm (body)`, `take for granted (as true)`, `exposure (to risk)`, `bend (will)`, `awkward (in movement)`, `held (in custody)`, `face (a problem)`, `agree (opinion)`, `stimulate (growth)`, `demonstrate (with evidence)`, `mental (thinking)`, `agree (permission)`, `treasure (deeply)`, `association (connection)`, `endure (last)`, `pass on (to others)`, `rate (occurrence)`, `arrival (notable)`, `slowly (low energy)`, `spike (increase)`, `gas (from liquid)`, `liquefaction (of gas)`, `typhoon (Pacific)`, `spur (for action)`, `prominent (visually)`, `following (an event)`, `mounting (in intensity)`, `heavenly (from God)`, `moisture (in air)`, `uncontrolled (spread)`) |
-| Birden Fazla Grupta Geçen Kök Kelime | **2** (`moisture` — satır 24 ve 94; `agree` — satır 53 ve 62) |
-| Etap Dağılımı | **4 Etap** (25, 25, 25, 20 grup; `library.dailyLevel != nil`, haritada 1. sırada görünür) |
-| Günlük Toplam Temel Adım (`totalSteps`) | **198** (99 Eşleştirme çifti + 99 Sınav sorusu: 93×1 + 2×3; Etap 1–4 çift/soru: 25, 29, 25, 20) |
+| Toplam Eş Anlamlı Grubu | **66** |
+| Toplam Terim Sayısı | **143** |
+| İkili / Çoklu Grup | **57** / **9** (`foster, nurture, encourage, stimulate (growth)` — 4 terim; `enhance, improve, refine, polish (a work)` — 4 terim; `prosperity, wealth, affluence` — 3 terim; `censure, condemn, denounce` — 3 terim; `formidable (challenge), daunting, intimidating` — 3 terim; `gloomy, bleak, dismal` — 3 terim; `offspring, descendant, progeny` — 3 terim; `beyond dispute, undeniable, indisputable` — 3 terim; `intensify, strengthen, amplify` — 3 terim) |
+| Çok Kelimeli İfade / Parantezli İpucu | **27** çok kelimeli ifade / **23** parantezli ipucu (`stimulate (growth)`, `syndicate (workers)`, `subdivision (residential)`, `fund (a project)`, `come off (physically)`, `spike (increase)`, `formidable (challenge)`, `narrow (get thinner)`, `work out (a problem)`, `strain (biology)`, `polish (a work)`, `cultivation (land)`, `state (a fact)`, `arrival (notable)`, `funk (in fear)`, `dismiss (casually)`, `malign (influence)`, `grave (problem)`, `beat down (resistance)`, `put in (effort)`, `glimmer (light)`, `glimmer (of hope)`, `sponge (liquid)`) |
+| Birden Fazla Grupta Geçen Kök Kelime | **1** (`glimmer` — satır 56 ve 57) |
+| Etap Dağılımı | **3 Etap** (25, 25, 16 grup; `library.dailyLevel != nil`, haritada 1. sırada görünür) |
+| Günlük Toplam Temel Adım (`totalSteps`) | **270** (90 Eşleştirme + 90 Sınav + 90 Farklıyı At: 57×1 + 7×3 + 2×6; Etap 1–3 faz başı çift/soru: 40, 32, 18) |
 
 ### 3.3 Ölçeklenme Kuralı
 `synonyms.csv` dosyasına yeni satırlar eklendiğinde kod değişikliği gerekmeden:
@@ -275,7 +300,7 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 
 ### 4.2 Renk Token Sistemi (`ForestColor` & `Assets.xcassets/ForestColors`)
 
-#### Temel ve Semantik Tokenlar (24 `ForestColor` Tokenı + `AccentColor`)
+#### Temel ve Semantik Tokenlar (26 `ForestColor` Tokenı + `AccentColor`)
 | Token (`ForestColor`) | Asset Adı | Gündüz (Light) | Gece (Dark) | Kullanım |
 |---|---|---|---|---|
 | `AccentColor` | `AccentColor` | `#2F6F4E` | `#5FA67B` | Global uygulama vurgusu |
@@ -303,6 +328,8 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 | `gold` | `ForestGold` | `#C6881A` | `#E5B856` | Yıldızlar, gece modu güneş ikonu |
 | `quizAccent` | `ForestQuizAccent` | `#2E6F67` | `#5AA197` | Sınav modu rozet gradyan başı |
 | `quizAccentSecondary` | `ForestQuizAccentSecondary` | `#458A80` | `#43857C` | Sınav modu rozet gradyan sonu |
+| `oddAccent` | `ForestOddAccent` | `#5E4B7E` | `#9A83C4` | Farklıyı At modu rozet, yönerge ve elenen kart vurgusu |
+| `oddAccentSecondary` | `ForestOddAccentSecondary` | `#78639C` | `#705A99` | Farklıyı At modu rozet gradyan sonu |
 
 #### Bölüm Temaları (`LevelTheme.palette` — 6 Orman Teması + Günlük Tema)
 | Sıra / Tür | Tema Adı | Primary (Light / Dark) | Secondary (Light / Dark) | SF Symbol |
@@ -330,7 +357,8 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
   - `ShakeModifier`: Reduce Motion açıksa sarsılma animasyonunu tamamen atlar.
   - `MatchBoardTileSlot`: Dinlenme açısını `.zero` yapar, pozisyon/seçim/belirme animasyonlarını kapatır.
   - `PopBurstView`: Parçacık ve halka kutlama çizimini tamamen devre dışı bırakır.
-  - `LevelPlayView`: Reduce Motion açıksa çoktan seçmeli soru geçişinde yatay kayma (`.move(edge:)`, `0.22s`) yerine sade opaklık geçişi (`0.14s`) kullanır, otomatik seslendirme gecikmesini `150ms`'ye kısaltır ve etap/faz/zafer geçişlerini yumuşak opaklık eğrileriyle (`0.16s` / `0.20s`) oynatır.
+  - `LevelPlayView`: Reduce Motion açıksa çoktan seçmeli ve Farklıyı At soru geçişlerinde yatay kayma (`.move(edge:)`, `0.22s`) yerine sade opaklık geçişi (`0.14s`) kullanır, otomatik seslendirme gecikmesini `150ms`'ye kısaltır ve etap/faz/zafer geçişlerini yumuşak opaklık eğrileriyle (`0.16s` / `0.20s`) oynatır.
+  - `OddOneOutCardButton`: Reduce Motion açıksa elenen yabancı kartın kayma/ölçek (`offset x: +10`, `0.95×`) ve eş anlamlı kartların öne çıkma (`1.02×`) hareketlerini kapatarak yalnızca net opaklık/renk/ikon+etiket geçişi (`0.14s`) uygular; `accessibilityDifferentiateWithoutColor` uyumu için her durumda metinli rozet (`Eş anlamlı`, `Farklı`, `Eş anlam`) + ikon gösterir.
   - `LevelResetMenuOverlay`: Reduce Motion açıksa kart büyütme/yay hareketi yerine sade opaklık geçişi (`0.16s` açılış / `0.12s` kapanış) kullanır.
   - `AssistantDrawerContainer`: Reduce Motion açıksa yatay kayma hareketi yerine yumuşak opaklık geçişi (`0.2s` crossfade) kullanır.
   - `SplashView` & `ContentView`: Reduce Motion açıksa açılış ambleminin nefes alma/ölçek animasyonu ve `550ms` minimum bekleme süresi atlanır; önyükleme biter bitmez anında haritaya geçilir.
@@ -394,6 +422,7 @@ flowchart TD
     Match --> Engine["ScatteredPlacementEngine (nonisolated)"]
     Match --> Slot["MatchBoardTileSlot → MatchTileButton"]
     Play --> Quiz["QuizStageView → QuizOptionButton"]
+    Play --> OddOneOut["OddOneOutStageView → OddOneOutCardButton"]
     Play --> ReviewBanner["MistakeReviewBannerView"]
     Play --> Victory["LevelVictoryView + PopBurstView"]
 
@@ -430,9 +459,13 @@ stateDiagram-v2
     MatchMistakeReview --> MatchMistakeReview: tahta bitti && matchMistakePairs != ∅ (180ms)
     MatchMistakeReview --> Quiz: tahta bitti && matchMistakePairs == ∅ (180ms)
     Quiz --> QuizMistakeReview: sorular bitti && quizMistakePairs != ∅
-    Quiz --> EtapComplete: sorular bitti && quizMistakePairs == ∅
+    Quiz --> OddOneOut: sorular bitti && quizMistakePairs == ∅
     QuizMistakeReview --> QuizMistakeReview: cleanHit < requiredCleanHits
-    QuizMistakeReview --> EtapComplete: tüm öğeler isMastered
+    QuizMistakeReview --> OddOneOut: tüm öğeler isMastered
+    OddOneOut --> OddOneOutMistakeReview: sorular bitti && oddOneOutMistakePairs != ∅
+    OddOneOut --> EtapComplete: sorular bitti && oddOneOutMistakePairs == ∅
+    OddOneOutMistakeReview --> OddOneOutMistakeReview: cleanHit < requiredCleanHits
+    OddOneOutMistakeReview --> EtapComplete: tüm öğeler isMastered
     EtapComplete --> Match: sonraki etap var (Checkpoint kaydet + 900ms toast)
     EtapComplete --> LevelComplete: son etap bitti (finishLevel + PopBurst)
     LevelComplete --> [*]
@@ -445,10 +478,13 @@ stateDiagram-v2
 | `maxGroupsPerEtap` | `25` | `WordLibrary.swift` | Etap başına sabit maksimum kelime grubu (`25-25-25-25`) |
 | `targetVisiblePairs` | `7` | `LevelSessionModel.swift` | Eşleştirme tahtasındaki maksimum eşzamanlı çift (14 karo) |
 | `quizReviewMasteryHits` | `1` | `LevelSessionModel.swift` | Sınav yanlış tekrarında ustalık için gereken temiz doğru sayısı |
+| `oddOneOutReviewMasteryHits` | `1` | `LevelSessionModel.swift` | Farklıyı At yanlış tekrarında ustalık için gereken temiz doğru sayısı |
 | Yanlış karo sıfırlama | `280 ms` | `LevelSessionModel.swift` | Kırmızı vurgu ve sarsılma sonrası `wrongTileIDs` temizliği |
 | Eşleştirme faz geçişi | `180 ms` | `LevelSessionModel.swift` | Match / MatchReview tahtası boşaldığında yeni tur veya Quiz geçiş gecikmesi |
 | Sınav geçişi (temiz / yanlışlı) | `ses bitimi + 55 ms` (taban `240 ms` / `300 ms`) | `LevelPlayView.swift` & `LevelSessionModel.swift` | Doğru şık seçildiğinde kelimenin telaffuzu bitene kadar bekleyip ardından sonraki soruya geçiş (VoiceOver'da taban süreyle geçer) |
-| Tekrar geçişi (temiz / yanlışlı) | `ses bitimi + 55 ms` (taban `200 ms` / `280 ms`) | `LevelPlayView.swift` & `LevelSessionModel.swift` | Sınav yanlış tekrarında doğru şık telaffuzu tamamlandıktan sonra sonraki soruya geçiş |
+| Sınav tekrar geçişi (temiz / yanlışlı) | `ses bitimi + 55 ms` (taban `200 ms` / `280 ms`) | `LevelPlayView.swift` & `LevelSessionModel.swift` | Sınav yanlış tekrarında doğru şık telaffuzu tamamlandıktan sonra sonraki soruya geçiş |
+| Farklıyı At geçişi (temiz / yanlışlı) | `480 ms` / `560 ms` | `LevelSessionModel.swift` | Yabancı kelime elenip kalan eş anlamlı ikili yeşil parladıktan sonra sıradaki 3'lü soruya geçiş |
+| Farklıyı At tekrar geçişi (temiz / yanlışlı) | `440 ms` / `540 ms` | `LevelSessionModel.swift` | Farklıyı At yanlış tekrarında çözüm görsel onayı sonrası sıradaki soruya geçiş |
 | Etap kaydı balonu süresi | `900 ms` | `LevelPlayView.swift` | `"ETAP X KAYDEDİLDİ!"` görünür kalma süresi |
 | Otomatik soru seslendirme gecikmesi | `240 ms` (`150 ms` Reduce Motion) | `LevelPlayView.swift` | Çoktan seçmeli soru geçiş animasyonu tamamlandıktan (ve varsa son eşleştirme telaffuzu bittikten) hemen sonra otomatik telaffuzu başlatır |
 | Ses kesme / kilitsiz etkileşim | `0 ms` (anında) | `LevelPlayView.swift` & `WordSpeaker.swift` | Eşleştirme karoları ve sınav şıkları konuşma sırasında kilitlenmez; yeni tıklama mevcut sesi anında kesip yeni kelimeyi çalar |
@@ -507,12 +543,19 @@ Proje düzeyinde `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` aktiftir.
   - `gradually, slowly (over time)` ve `sluggishly, slowly (low energy)` grupları aynı `slowly` kökünü paylaştığı için `relatedWords["slowly"] = {"slowly", "gradually", "sluggishly"}` olur.
   - `eruption (volcano), violent discharge` ve `outbreak, eruption (crisis)` grupları aynı `eruption` kökünü paylaştığı için `relatedWords["eruption"] = {"eruption", "violent discharge", "outbreak"}` olur.
   - `moisture (wetness), dampness` ve `humidity, moisture (in air)` grupları aynı `moisture` kökünü paylaştığı için `relatedWords["moisture"] = {"moisture", "dampness", "humidity"}` olur.
+  - `strain (pressure), tension` ve `strain (biology), variety` grupları aynı `strain` kökünü paylaştığı için `relatedWords["strain"] = {"strain", "tension", "variety"}` olur.
   - `concur, agree (opinion)` ve `consent, agree (permission)` grupları aynı `agree` kökünü paylaştığı için `relatedWords["agree"] = {"agree", "concur", "consent"}` olur.
+  - `put in (an object), insert` ve `put in (effort), devote` grupları aynı `put in` kökünü paylaştığı için `relatedWords["put in"] = {"put in", "insert", "devote"}` olur.
+  - `glimmer (light), gleam` ve `glimmer (of hope), hint` grupları aynı `glimmer` kökünü paylaştığı için `relatedWords["glimmer"] = {"glimmer", "gleam", "hint"}` olur.
 - **Eşleştirmede kullanım:** `groupsConflict(lhs, rhs)` iki grubun aynı kimliği taşıyıp taşımadığını veya herhangi iki teriminin `areRelated` olup olmadığını kontrol eder. `popNextConflictFreePair()` yeni çift eklerken önce tahtadaki mevcut gruplarla çakışmayan adayları süzer ve kalan kuyrukta çakışma yoğunluğu yüksek (>1 bekleyen çifti olan çoklu eş anlam veya ortak kök) gruplara öncelik verir; böylece `(a, b)`, `(b, c)`, `(a, c)` çiftleri etap boyunca teker teker ekrana gelir. Kuyruk sonunda çakışmasız başka kelime kalmadığında ise kalan çiftler (ekranda zaten görünmeyen terimleri tercih ederek) yine tahtaya eklenir; çakışan çiftler arasında çapraz eşleşme yapıldığında (`a` + `b`) `repairActiveTilesInvariantIfNeeded` kalan karoların farklı eş anlamlılar olarak eşleşebilir kalmasını garanti eder.
 - **Sınavda kullanım (`orderQuizQuestions` & `makeQuizQuestion`):**
   1. `orderQuizQuestions` üretilen tüm $\binom{n}{2}$ soruyu sıralarken son 2 soruluk pencereyle çakışmayan ve kalan yoğunluğu yüksek gruplara öncelik vererek aynı gruba/köke ait soruların arka arkaya yığılmasını engeller.
   2. Çeldirici üretiminde önce `levelTermPool`, yetmezse `globalTermPool` üzerinden rastgele sondaj yapılır (`min(pool.count * 2, 48)` deneme); hâlâ 4 şıka ulaşılmadıysa havuz karıştırılarak tam tarama yapılır.
   3. Her aday şık için 4 kural doğrulanır: farklı `groupID`, `seenWords` içinde olmamak, `!library.areRelated(prompt, candidate)` ve `!library.areRelated(answer, candidate)`.
+- **Farklıyı At fazında kullanım (`orderOddOneOutQuestions` & `pickOddTerm`):**
+  1. Yabancı kelime seçiminde sırasıyla `etapPool` → `levelTermPool` → `globalTermPool` taranır; her aday için farklı `groupID`, çiftteki iki terimle farklı kök, `!library.areRelated(first, candidate)`, `!library.areRelated(second, candidate)` ve `!library.groupsConflict(group, candidateGroup)` doğrulanır (çok anlamlı ailelerin farklı anlamları asla yabancı olarak karışmaz).
+  2. Geçerli adaylar arasında `intruderUsageCounts` ile en az kullanılmış kelimeler seçilerek etap içi kelimeler yabancı yuvasına dengeli dağıtılır; yanlış tekrarında (`oddOneOutLastIntruderByItemID`) aynı çift mümkünse taze bir yabancı kelimeyle gelir.
+  3. `orderOddOneOutQuestions` son 2 soruluk çakışmasız pencereye ek olarak bir önceki sorunun yabancı kelimesini tekrar etmeyen ve yüksek çakışma yoğunluklu adaylara öncelik verir.
 
 ### 6.2 Dağınık Yerleştirme Motoru (`ScatteredPlacementEngine` & `MatchBoardView`)
 Eşleştirme tahtası, karoların asla üst üste binmemesini ve her eşleşmede organik biçimde yeniden dağılmasını iki aşamalı bir boru hattıyla çözer:
@@ -559,19 +602,19 @@ Eşleştirme tahtası, karoların asla üst üste binmemesini ve her eşleşmede
 
 ## 7. Kod Tabanı Envanteri (Dosya Bazlı Referans)
 
-Toplam **67 Swift dosyası**, **11.053 satır kod** (+ `synonyms.csv`, `daily_synonyms.csv` ve `Assets.xcassets`).
+Toplam **72 Swift dosyası**, **12.208 satır kod** (+ `synonyms.csv`, `daily_synonyms.csv` ve `Assets.xcassets`).
 
 ### 7.1 Giriş Noktası (1 dosya, 20 satır)
 | Dosya | Satır | Sorumluluk |
 |---|---|---|
 | `SynPop/SynPopApp.swift` | 20 | `@main` uygulama girişi; `WordLibrary(deferLoad: true)`, `ProgressStore(deferLoad: true)`, `WordAssistantModel` ve paylaşımlı `WordSpeaker` kök `@State` örneklerini oluşturup `ContentView`'a enjekte eder. |
 
-### 7.2 Modeller ve İş Mantığı — `SynPop/Models/` (34 dosya, 5.854 satır)
+### 7.2 Modeller ve İş Mantığı — `SynPop/Models/` (37 dosya, 6.437 satır)
 | Dosya | Satır | Tür / Rol | Kritik Semboller |
 |---|---|---|---|
-| `WordAssistantModel.swift` | 1.243 | `@Observable` AI denetleyicisi | `FoundationModels` `@Generable` / `@Guide` yapılandırılmış akış (`TurkishTermExplanation`, `EnglishTermExplanation`, `formatTurkishExplanation`, `sanitizeField`, `cachePromptVersion = 2`, `temperature = 0.2`, `120/90` token), düz metin yedeği, termal kontrol, 80ms throttle, KV-cache sıfırlama, `syncContext(key:)`, `clearActiveChatState()`, `presentCachedTermIfAvailable`, `presentCachedSendIfAvailable`, `regenerate(messageID:)`, önbellek takip köprüsü, hata kurtarma |
-| `LevelSessionModel.swift` | 1.163 | `@Observable` oyun motoru | 4 fazlı FSM, sabit 25 satırlık etap kurulumu, çoklu eş anlamlı gruplarda tüm $\binom{n}{2}$ çift/soru üretimi, çakışma yoğunluğu öncelikli sıralı eşleştirme/sınav akışı, esnek grup eşleşmesi ve çoğunluk invaryantı onarımı, çift bazlı stage-local tekrar, ses bitimini bekleyen `deferAdvance` / `advancePendingQuizQuestion()`, checkpoint tetikleme, `sessionID`, `assistantContextKey`, `cancelPendingTasks()`, doğruluk/yıldız/seri |
 | `WordSpeaker.swift` | 1.921 | `@Observable` TTS yöneticisi | Ana iş parçacığını bloklamayan `nonisolated Engine` + `SynPop.WordSpeaker.Engine` seri kuyruğu + `OSAllocatedUnfairLock` token/`prepareGeneration` kilidi; paralel Splash TTS (`"hello"` @ `0.9×`) + 32 örneklik sessiz HAL ön ısıtması (`warmUp()`), termal/VoiceOver korumalı ve anında kesilebilir tahta ön hazırlığı/ön sentezlemesi (`prepareForPlayback(preheating:)`), `AVSpeechSynthesizer.write(_:toBufferCallback:)` (`usesApplicationAudioSession = true`, `isBufferSynthesizerBusy` koşulsuz kesme, `didFinish` `15 ms` yedek tamamlayıcı) + `-60 dB` sessizlik kırpma (`5 ms`/`15 ms` + `8 ms` fade-out) + `64 klip / 1M örnek` LRU PCM önbelleği + `AVAudioEngine`/`AVAudioPlayerNode` (`.dataPlayedBack`, `connectNode`/`playAudio`) + anında ses kesme (`playerNode?.stop()`) + sentezlemeyle örtüşen paralel motor/yeniden bağlama başlatma ve akış uzatmalı (`0.75/1.15 s + 0.60 s`) otomatik `AVSpeechSynthesizer.speak(_:)` yedeği; arka plan müziğini kısmayan `.playback`/`.default`/`[.mixWithOthers]` oturumu ve `isOtherAudioPlaying` dinamik ses dengesi (`1.0` / `0.75`); `AVAudioEngineConfigurationChange` + `AVAudioSession` kesinti/reset gözlemcileri, `8.0 s` boşta motor/oturum kapatma |
+| `LevelSessionModel.swift` | 1.690 | `@Observable` oyun motoru | 6 fazlı FSM (Match, Quiz, Farklıyı At + her birinin stage-local yanlış tekrarı), sabit 25 satırlık etap kurulumu, çoklu eş anlamlı gruplarda tüm $\binom{n}{2}$ çift/soru üretimi, çakışma yoğunluğu öncelikli sıralı eşleştirme/sınav/Farklıyı At akışı, dengeli etap içi yabancı kelime seçimi (`pickOddTerm`), esnek grup eşleşmesi ve çoğunluk invaryantı onarımı, çift bazlı stage-local tekrar, ses bitimini bekleyen `deferAdvance` / `advancePendingQuizQuestion()`, checkpoint tetikleme, `sessionID`, `assistantContextKey`, `cancelPendingTasks()`, doğruluk/yıldız/seri |
+| `WordAssistantModel.swift` | 1.243 | `@Observable` AI denetleyicisi | `FoundationModels` `@Generable` / `@Guide` yapılandırılmış akış (`TurkishTermExplanation`, `EnglishTermExplanation`, `formatTurkishExplanation`, `sanitizeField`, `cachePromptVersion = 2`, `temperature = 0.2`, `120/90` token), düz metin yedeği, termal kontrol, 80ms throttle, KV-cache sıfırlama, `syncContext(key:)`, `clearActiveChatState()`, `presentCachedTermIfAvailable`, `presentCachedSendIfAvailable`, `regenerate(messageID:)`, önbellek takip köprüsü, hata kurtarma |
 | `WordLibrary.swift` | 273 | `@Observable` kelime deposu | Ertelenebilir asenkron çift CSV yükleme (`deferLoad`, `loadBundleIfNeeded()`, `synonyms.csv` + `daily_synonyms.csv`), `relatedWords` grafı, `groupsConflict`, CSV sırasına göre sabit 100'lük bölüm ve 25'lik etap bölme (`partitionIntoEtaps`), checkpoint doğrulama, günlük imza (`dailyDeckSignature`) |
 | `AssistantAnswerCache.swift` | 255 | `@MainActor` kalıcı önbellek | RAM + `Application Support` atomik JSON (`1.000` terim LRU), `preload()`, `350ms` debounced sıraya dizilmiş arka plan yazımı, `flush()`, `promptVersion` doğrulaması, `isExcludedFromBackup` |
 | `AssistantQueryNormalizer.swift` | 254 | Sorgu normalizasyon motoru | `resolveLookupTerm(from:visibleTerms:)`, `cacheKey(for:languageCode:)`, ekrandaki bağlam eşleştirme, Türkçe/İngilizce soru kalıbı soyma, kıvrık apostrof normalizasyonu, takip sorusu ayrımı |
@@ -580,34 +623,38 @@ Toplam **67 Swift dosyası**, **11.053 satır kod** (+ `synonyms.csv`, `daily_sy
 | `AssistantAvailability.swift` | 51 | AI durum enum'u | `.ready`, `.deviceNotEligible`, `.appleIntelligenceNotEnabled`, `.modelNotReady` + Türkçe metin/ikon |
 | `AssistantMessage.swift` | 41 | Mesaj modeli (`Sendable`) | `role`, `text`, `isStreaming`, `isError`, `fallbackQuery`, `isCached`, `isEnglishFallback`, `lookupRawTerm`, `cacheKey`, `timestamp` |
 | `SynonymTerm.swift` | 40 | Terim değer tipi (`Codable`) | Parantezli `(hint)` ayrıştırması, `normalizedWord`, `normalizedFull` |
-| `ForestColor.swift` | 33 | Renk token sabiti | 24 Asset Catalog `Color` statik referansı |
-| `LevelEtap.swift` | 26 | Etap değer tipi | `number`, `groups`, `matchData`, `quizQuestionCount`, `baseStepCount` |
-| `GameMode.swift` | 25 | Mod rozet enum'u | `.match` ("Eşleştir"), `.quiz` ("Seç"), `.review` ("Tekrar") |
+| `ForestColor.swift` | 35 | Renk token sabiti | 26 Asset Catalog `Color` statik referansı (`oddAccent` & `oddAccentSecondary` dahil) |
+| `EtapPhase.swift` | 29 | Faz enum'u | `.match`, `.matchMistakeReview`, `.quiz`, `.quizMistakeReview`, `.oddOneOut`, `.oddOneOutMistakeReview`, `.mode`, `.isMatchStage`, `.isOddOneOutStage` |
+| `LevelEtap.swift` | 29 | Etap değer tipi | `number`, `groups`, `matchData`, `quizQuestionCount`, `oddOneOutQuestionCount`, `baseStepCount` |
+| `GameMode.swift` | 28 | Mod rozet enum'u | `.match` ("Eşleştir"), `.quiz` ("Seç"), `.oddOneOut` ("Farklıyı At"), `.review` ("Tekrar") |
+| `OddOneOutQuestion.swift` | 25 | Farklıyı At soru modeli | `groupID`, `synonymFirst`, `synonymSecond`, `oddTerm`, karıştırılmış 3 `cards` |
 | `AssistantContext.swift` | 24 | Asistan bağlamı | `theme`, `levelTitle?`, `isInActiveGame`, `visibleTerms`, `contextKey?` |
+| `MatchPair.swift` | 24 | Çift modeli | Benzersiz `id: UUID`, kanonik `pairKey`, `group`, `first: MatchTile`, `second: MatchTile` |
 | `GameLevel.swift` | 23 | Bölüm değer tipi | `dailyNumber = 0`, `isDaily`, `number`, `groups`, `theme`, `title` ("Günlük" / "Bölüm N"), `previewWords` |
-| `EtapPhase.swift` | 21 | Faz enum'u | `.match`, `.matchMistakeReview`, `.quiz`, `.quizMistakeReview`, `.mode`, `.isMatchStage` |
+| `SynonymGroup.swift` | 21 | Eş anlamlı grubu | `terms`, deterministik kanonik `id`, `isMultiSynonym`, `pairCombinationCount` |
 | `LevelCheckpoint.swift` | 20 | Kayıt modeli (`Codable`) | `roundGroupIDs`, `completedEtapCount`, `completedSteps`, `mistakes`, `maxStreak`, `streak`, `nextEtapNumber` |
 | `MatchTileTapOutcome.swift` | 18 | Eşleştirme dokunma sonucu | `.ignored`, `.selected`, `.deselected`, `.matched`, `.mismatched`, `spokenTerm` |
 | `QuizQuestion.swift` | 17 | Soru modeli | `groupID`, `prompt`, `correctAnswer`, `options` |
-| `SynonymGroup.swift` | 21 | Eş anlamlı grubu | `terms`, deterministik kanonik `id`, `isMultiSynonym`, `pairCombinationCount` |
-| `AppAppearance.swift` | 15 | Tema modu enum'u | `.system`, `.light`, `.dark` → `ColorScheme?` |
-| `MatchPair.swift` | 24 | Çift modeli | Benzersiz `id: UUID`, kanonik `pairKey`, `group`, `first: MatchTile`, `second: MatchTile` |
 | `MistakeReviewItem.swift` | 16 | Tekrar takip modeli | Çift bazlı `id`, `group`, `firstTerm`, `secondTerm`, `preferredInitialPromptID`, `requiredCleanHits`, `cleanHits`, `lastPromptID`, `isMastered` |
-| `ActiveLevelSession.swift` | 13 | Navigasyon hedefi | Benzersiz `id: UUID`, `level`, `checkpoint?` |
+| `AppAppearance.swift` | 15 | Tema modu enum'u | `.system`, `.light`, `.dark` → `ColorScheme?` |
 | `MatchTile.swift` | 15 | Karo modeli | Benzersiz `id: UUID`, `groupID`, `term`, `partnerTerm?` |
+| `ActiveLevelSession.swift` | 13 | Navigasyon hedefi | Benzersiz `id: UUID`, `level`, `checkpoint?` |
 | `LevelResetMenuTarget.swift` | 12 | Sıfırlama menüsü hedef modeli | Uzun basılan kartın `level`, durum metrikleri ve `LevelMapView` içi `cardFrame` konumu |
 | `AssistantContextKey.swift` | 10 | Asistan bağlam anahtarı | `sessionID`, `etapIndex`, `phase`, `isLevelComplete`, `stageID`, `visibleTileIDs` |
 | `CachedAssistantAnswer.swift` | 9 | `nonisolated` önbellek kaydı (`Codable`, `Sendable`) | `answer`, `languageCode`, `promptVersion`, `updatedAt`, `lastAccessedAt` |
 | `AssistantCachePayload.swift` | 8 | `nonisolated` disk zarfı (`Codable`, `Sendable`) | `currentSchemaVersion = 1`, `schemaVersion`, `entries` |
+| `OddOneOutCardState.swift` | 8 | Kart görsel durum enum'u | `.idle`, `.wrong`, `.eliminatedOdd`, `.revealedSynonym` |
 | `LevelRecord.swift` | 7 | Bölüm rekoru (`Codable`) | `isCompleted`, `bestStars`, `bestAccuracy` |
+| `OddOneOutSelectionOutcome.swift` | 7 | Farklıyı At dokunma sonucu | `.ignored`, `.wrong(SynonymTerm)`, `.correct(SynonymTerm)` |
 | `QuizSelectionOutcome.swift` | 7 | Sınav şık seçim sonucu | `.ignored`, `.wrong(SynonymTerm)`, `.correct(SynonymTerm, minimumDelayMilliseconds: Int)` |
 | `AssistantRole.swift` | 6 | Mesaj rolü (`Sendable`) | `.user`, `.assistant` |
 | `MatchStageData.swift` | 6 | Tahta veri sarmalayıcısı | Benzersiz `id: UUID`, `pairs: [MatchPair]` |
 
-### 7.3 Ekranlar — `SynPop/Views/` (19 dosya, 4.064 satır)
+### 7.3 Ekranlar — `SynPop/Views/` (21 dosya, 4.636 satır)
 | Dosya | Satır | Sorumluluk |
 |---|---|---|
-| `LevelPlayView.swift` | 716 | Ana oyun ekranı: `AssistantDrawerContainer` sarmalayıcısı, HUD, faz geçişleri, `ZStack` izoleli ve `reduceMotion` uyumlu çoktan seçmeli soru geçişi, doğru şık seçildiğinde `speakAndWait` ile sesin bitimini bekleyip soruyu ilerleten `quizAdvanceTask`, callout balonu, `PopBurstView`, asistan bağlamı ve `AssistantContextKey` senkronizasyonu, paylaşımlı `WordSpeaker` entegrasyonu + tahta/soru açılışında `prepareForPlayback(preheating:)` ön hazırlığı + VoiceOver değişim koruması, aktif soru/karoda kilitsiz anında ses kesme akışı, geçiş sonrası (`240ms`) otomatik okuma (`resumeAudioFlowIfNeeded`), kapanışta görev iptali, günlük/normal bölüm tamamlama kaydı |
+| `LevelPlayView.swift` | 770 | Ana oyun ekranı: `AssistantDrawerContainer` sarmalayıcısı, HUD (`Eşleştir` / `Seç` / `Farklıyı At` / `Tekrar`), 6 faz geçişi, `ZStack` izoleli ve `reduceMotion` uyumlu sınav/Farklıyı At soru geçişi, doğru şıkta `speakAndWait` ile bekleyen `quizAdvanceTask`, Farklıyı At dokunma anında kilitsiz/titreşimsiz `speaker.speak` akışı, callout balonu, `PopBurstView`, asistan bağlamı ve `AssistantContextKey` senkronizasyonu, paylaşımlı `WordSpeaker` entegrasyonu + tahta/soru/kart açılışında `prepareForPlayback(preheating:)` ön hazırlığı + VoiceOver değişim koruması, kapanışta ve bölüm bitişinde ses oturumu temizliği, günlük/normal bölüm tamamlama kaydı |
+| `OddOneOutCardButton.swift` | 349 | 3'lü Farklıyı At 3D dokunsal kelime kartı: numaralı/ikonlu rozet, `.idle` / `.wrong` / `.eliminatedOdd` / `.revealedSynonym` durumları, renk+metin+ikon rozetleri, `ShakeModifier`, `reduceMotion` ve Türkçe VoiceOver desteği (titreşimsiz) |
 | `LevelMapView.swift` | 346 | Ana harita ekranı: marka başlığı, tema geçişi, normal havuz yıldız/bölüm/kelime sayaçları, 1. sırada Günlük kartı + ardından normal bölümler (`LazyVGrid`), global çerçeve bazlı `LevelResetMenuOverlay` orkestrasyonu ve bölüm sıfırlama |
 | `WordAssistantView.swift` | 318 | Asistan çekmece içeriği: başlık, uyarı bandı, kelime çipleri, önbellek öncelikli çip/metin yönlendirmesi, `LazyVStack` sohbet, yerinde yenileme köprüsü, throttled auto-scroll, composer, `dismissKeyboardTrigger` ve `onClose` köprüsü, `.translationPresentation`, `scenePhase` kaynak salımı |
 | `AssistantDrawerContainer.swift` | 306 | Sağdan açılan asistan çekmecesi kapsayıcısı: sağ kenar ipucu hapı, karartmalı arka plan düğmesi, `0.32s` taşmasız yay animasyonu, `TrailingDrawerPanGesture` 1:1 interaktif açma/kapama, nesil korumalı kapanış temizliği (`onDidClose`), klavye izolasyonu ve Reduce Motion / VoiceOver erişilebilirliği |
@@ -619,6 +666,7 @@ Toplam **67 Swift dosyası**, **11.053 satır kod** (+ `synonyms.csv`, `daily_sy
 | `LevelVictoryView.swift` | 188 | Bölüm ve Günlük tamamlama kartı: 3 aşamalı yıldız animasyonu, kilit açma veya günlük tamamlama bildirimi, 3 istatistik hapı, sonraki/tekrar/harita aksiyonları |
 | `LevelCardContentView.swift` | 178 | Paylaşımlı harita kartı görsel gövdesi (Günlük + Normal): 4 görsel durum, eşit yükseklikli `"Günlük"` / numara gösterimi, yükseltilmiş menü önizleme gölgesi (`isElevatedPreview`) |
 | `MatchTileButton.swift` | 175 | 3D dokunsal kelime karosu: taban dudağı, üst parlama, normal/seçili/yanlış durumları, `ShakeModifier` |
+| `OddOneOutStageView.swift` | 169 | Farklıyı At 3'lü hızlı tekrar görünümü: yönerge + ilerleme sayacı kartı ve 3 `OddOneOutCardButton` yığını (çözüm anında `.allowsHitTesting(resolvedOddID == nil)`) |
 | `QuizStageView.swift` | 145 | Çoktan seçmeli soru kartı + seslendirme butonu + A–D `QuizOptionButton` listesi (yalnızca doğru şık sonrası geçişte `.allowsHitTesting(selectedCorrectID == nil)`) |
 | `QuizOptionButton.swift` | 126 | A–D şık butonu: harf rozeti, doğru/yanlış renk ve ikonlar, `ShakeModifier`, pasiflik kilidi |
 | `SplashView.swift` | 125 | Orman temalı açılış ekranı: `SynPopBackground`, nefes alan amblem (`reduceMotion` uyumlu), gerçek önyükleme ilerleme çubuğu ve durum metni, Light/Dark ve VoiceOver destekli |
@@ -691,22 +739,23 @@ Toplam **67 Swift dosyası**, **11.053 satır kod** (+ `synonyms.csv`, `daily_sy
 
 ### 8.2 Algoritmik Karmaşıklık Tablosu
 
-| İşlem | Zaman Karmaşıklığı | Bellek Karmaşıklığı | Mevcut Pratik Maliyet (187 grup / 14 karo) |
+| İşlem | Zaman Karmaşıklığı | Bellek Karmaşıklığı | Mevcut Pratik Maliyet (244 grup / 14 karo) |
 |---|---|---|---|
-| CSV yükleme + `relatedWords` (`WordLibrary.configure`) | `O(G · T²)` | `O(G · T²)` | `< 1 ms` (`G=187`, günlük `95`, `T≈2.03`) |
+| CSV yükleme + `relatedWords` (`WordLibrary.configure`) | `O(G · T²)` | `O(G · T²)` | `< 1 ms` (`G=244`, günlük `66`, `T≈2.07`) |
 | `groupsConflict` | `O(T₁ · T₂)` | `O(1)` | Sabit (~4 hash lookup) |
-| `popNextConflictFreePair` | `O(R² · T² + R · A · T²)` | `O(R + A)` | `R ≤ 30`, `A ≤ 7` → mikrosaniye düzeyi |
+| `popNextConflictFreePair` | `O(R² · T² + R · A · T²)` | `O(R + A)` | `R ≤ 40`, `A ≤ 7` → mikrosaniye düzeyi |
 | Quiz çeldirici üretimi (`makeQuizQuestion`) | Beklenen `O(1)` (≤48 sonda), en kötü `O(N)` | `O(1)` (en kötü `O(N)`) | `< 0.1 ms` |
+| Farklıyı At üretimi & sıralaması (`buildOddOneOutQuestions` + `orderOddOneOutQuestions`) | `O(Q · E + Q² · T²)` | `O(Q + E)` | `Q ≤ 40`, `E ≤ 55` → `< 0.3 ms` |
 | `ScatteredPlacementEngine.placeFresh` (normal durum) | `O(K · S · K) = O(K² · S)` | `O(K)` | `K ≤ 14`, `S ≤ 188` → `~0.2–1.0 ms` |
 | `ScatteredPlacementEngine.denseScanValid` (sıkışık fallback) | `O((W/9) · (H/9) · K + M log M)` | `O((W/9) · (H/9))` | `~2.200` ızgara noktası → `~3–12 ms` (cihaza bağlı) |
 | AI önbellekli terim sorgusu (`AssistantAnswerCache`) | `O(1)` (LRU amortize `O(1)`) | `O(1000)` sabit üst sınır (~250 KB) | RAM isabeti `< 0.1 ms`, ilk soğuk yükleme `< 1 ms` |
 | `ProgressStore` kaydetme | `O(L)` JSON encode | `O(L)` | `L` bölüm sayısı → birkaç KB |
 
-*(G: grup sayısı, T: gruptaki terim sayısı, R: kalan eşleştirme çifti, A: aktif çift ≤ 7, K: aktif karo ≤ 14, S: stokastik deneme sayısı, M: geçerli ızgara adayı, L: kayıtlı bölüm sayısı.)*
+*(G: grup sayısı, T: gruptaki terim sayısı, R: kalan eşleştirme çifti, A: aktif çift ≤ 7, Q: etap Farklıyı At sorusu, E: etap terim havuzu, K: aktif karo ≤ 14, S: stokastik deneme sayısı, M: geçerli ızgara adayı, L: kayıtlı bölüm sayısı.)*
 
 ### 8.3 Ölçeklenme Darboğazları ve Performans İzleme Noktaları
 1. **`ScatteredPlacementEngine` Ana İş Parçacığı Çalışması:** `MatchBoardView.recomputePlacementsIfReady()` yerleşim motorunu doğrudan `@MainActor` üzerinde senkron çağırır. Normal şartlarda `< 1 ms` sürse de, çok dar alanlarda (ör. küçük ekran, büyük Dynamic Type veya iPad bölünmüş ekran / yatay mod) 4 boşluk × 2 deneme boyunca `denseScanValid`'e düşülürse 120Hz ProMotion (`8.3 ms`) kare bütçesi aşılabilir. `ScatteredPlacementEngine` halihazırda `nonisolated` olduğu için gerekirse kolayca arka plan görevine taşınabilir.
-2. **Çok Büyük Veri Setlerinde CSV Ayrıştırma (`WordLibrary.loadBundleIfNeeded`):** CSV dosyalarının diskten okunması `SplashView` sırasında arka iş parçacığına taşınmış olsa da, `parseCSV` ve `configure` hâlâ `@MainActor` üzerinde çalışır; 187 grupta `< 1 ms` sürer ancak veri seti 5.000+ satıra çıkarsa ayrıştırma aşaması da `nonisolated` olarak arka plana taşınabilir.
+2. **Çok Büyük Veri Setlerinde CSV Ayrıştırma (`WordLibrary.loadBundleIfNeeded`):** CSV dosyalarının diskten okunması `SplashView` sırasında arka iş parçacığına taşınmış olsa da, `parseCSV` ve `configure` hâlâ `@MainActor` üzerinde çalışır; 244 grupta `< 1 ms` sürer ancak veri seti 5.000+ satıra çıkarsa ayrıştırma aşaması da `nonisolated` olarak arka plana taşınabilir.
 3. **14 Eşzamanlı Dinamik Karo Gölgesi (`MatchTileButton`):** Aktif 14 karonun her biri kendi `.shadow()` ve `strokeBorder` katmanlarıyla eşzamanlı `.position` + `.rotationEffect` animasyonuna girer. Profiling sırasında GPU kompozisyon maliyeti yükselirse gölge yarıçapı veya rasterizasyon optimize edilebilir.
 4. **`WordFlowLayout` Çift Ölçüm:** `sizeThatFits` ve `placeSubviews` içinde `subview.sizeThatFits(.unspecified)` her geçişte tekrarlanır (`cache: inout ()` kullanılmaz). 5–14 çipte önemsizdir; çip sayısı onlarcaya çıkarsa `Layout.Cache` eklenmelidir.
 5. **`UserDefaults` Tam Sözlük Yazımı:** Her etap checkpoint'inde tüm `checkpoints` sözlüğü yeniden JSON'a kodlanıp `UserDefaults`'a yazılır; çok sayıda bölümde (yüzlerce) dosya/SQLite depolamaya geçiş düşünülebilir.
@@ -720,7 +769,7 @@ Aşağıdaki bulgular doğrudan mevcut kod tabanı analizinden çıkarılmışt�
 1. **Test Hedefi Yokluğu:** `SynPop.xcodeproj/project.xcproj` içinde henüz `XCTest` / `Swift Testing` birim veya UI test hedefi bulunmamaktadır. Ancak `WordLibrary(groups:)`, `ProgressStore(previewRecords:previewCheckpoints:)`, `AssistantAnswerCache(fileURL:maxEntries:initialEntries:)`, `WordAssistantModel(answerCache:thermalStateProvider:)` ve `nonisolated ScatteredPlacementEngine` halihazırda bağımlılık enjeksiyonuna uygun ve yüksek test edilebilirliktedir.
 2. **Kullanılmayan / Rezerv / Eski Alanlar:**
    - `LevelCheckpoint.levelMistakeGroupIDs`: Daima `[]` kaydedilir; `SynPop.LevelCheckpoints.v1` JSON şema uyumluluğu için korunmuştur (hata tekrarları bölüm sonundan etap içine taşındığı için).
-   - `LevelSessionModel.shakeTrigger`: Her yanlışta artırılır ancak şu an hiçbir view tarafından gözlemlenmemektedir (sarsılma animasyonlarını doğrudan `MatchTileButton` ve `QuizOptionButton` kendi `wrongShakeCount` state'leriyle yönetir).
+   - `LevelSessionModel.shakeTrigger`: Her yanlışta artırılır ancak şu an hiçbir view tarafından gözlemlenmemektedir (sarsılma animasyonlarını doğrudan `MatchTileButton`, `QuizOptionButton` ve `OddOneOutCardButton` kendi `wrongShakeCount` state'leriyle yönetir).
    - Kullanılmayan yardımcı API/token'lar: `GameLevel.previewWords`, `SynonymGroup.isMultiSynonym`, `LevelSessionModel.totalReviewWordCount`, `AssistantContext.isInActiveGame`, `WordAssistantModel.refreshAvailability()`, `ForestColor.surfaceSelected`, `ArcadeButtonStyle.init(primary:secondary:cornerRadius:)`.
 3. **Yerelleştirme Altyapısı:** `LOCALIZATION_PREFERS_STRING_CATALOGS = YES` etkin olmasına rağmen tüm Türkçe metinler kod içinde sabit string literal olarak yazılmıştır (`Localizable.xcstrings` henüz oluşturulmamıştır).
 4. **Dar Dikey Alanda Eşleştirme Yerleşimi (iPad Çoklu Görev / Yatay):** iPhone yalnızca dikey (`Portrait`) moda kilitlenmiştir; ancak iPad'de 4 yönün tamamı açık olduğu için bölünmüş ekran veya dar dikey pencere boyutlarında 14 karonun `ScatteredPlacementEngine` içinde sığması zorlaşabilir ve `fallbackCenteredPack`'e düşme olasılığı artabilir.

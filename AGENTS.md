@@ -66,37 +66,39 @@ Bu kural **istisnasız** geçerlidir. Yeni özellik ekleme, mevcut davranışı 
 
 ## 4. Kelime Ekleme, Güncelleme ve CSV Kuralları (Otomatik İş Akışı)
 
-> **OTOMATİK TETİKLEYİCİ (VARSAYILAN DAVRANIŞ):** Kullanıcı yeni İngilizce kelimeler veya eş anlamlı çiftler/gruplar gönderdiğinde — *"daily için"*, *"normal bölümlere de ekle"*, *"AGENTS.md'yi oku"* veya *"PRODUCT.md'yi güncelle"* gibi açıklamaları **tekrar etmese bile** (yalnızca ham kelime listesini yapıştırsa bile) — aksi açıkça belirtilmedikçe aşağıdaki tüm iş akışı **otomatik ve eksiksiz** yürütülür.
+> **OTOMATİK TETİKLEYİCİ (VARSAYILAN DAVRANIŞ):** Kullanıcı yeni İngilizce kelimeler veya eş anlamlı çiftler/gruplar gönderdiğinde — *"daily'i boşalt"*, *"normal bölümlere de ekle"*, *"mevcutta varsa yeni ekliyormuş gibi taşı"*, *"typo ve anlam düzelt"*, *"fiillerde birinci hâl"*, *"çok anlamlılara parantez ipucu ekle"*, *"AGENTS.md'yi oku"* veya *"PRODUCT.md'yi güncelle"* gibi açıklamaları **tekrar etmese bile** (yalnızca ham kelime listesini yapıştırsa bile) — aksi açıkça belirtilmedikçe aşağıdaki tüm iş akışı **otomatik ve eksiksiz** yürütülür.
 
 1. **Zorunlu Otomatik Ön Okuma:**
    - Hiçbir CSV veya doküman düzenlemesine başlamadan önce şu dosya ve bölümler otomatik okunur:
      - `AGENTS.md` (Bölüm 1 ve Bölüm 4)
      - `PRODUCT.md` (Bölüm 2.1, Bölüm 2.3, Bölüm 3, Bölüm 6.1 ve Bölüm 8.2–8.3)
      - `SynPop/synonyms.csv` (mevcut ana havuz) ve `SynPop/daily_synonyms.csv` (mevcut günlük deste)
-2. **Yazım (Typo) ve Anlam Doğrulaması:**
-   - Eklenen her kelime çifti veya grubu eklenmeden önce İngilizce yazım ve anlam doğruluğu açısından kontrol edilir.
-   - Yazım hatası (ör. `dange` → `danger`, `prsent` → `present`, `strenghten` → `strengthen`) veya anlam kayması tespit edilirse düzeltilerek kaydedilir ve yapılan düzeltmeler kullanıcıya açıkça bildirilir.
-3. **Mevcut Havuz Kontrolü ve En Sona Taşıma (Aynı Anlam):**
+2. **Yazım (Typo), Anlam Doğrulaması ve Fiillerde 1. Hâl (V1) Kuralı:**
+   - Eklenen her kelime çifti veya grubu eklenmeden önce İngilizce yazım, sözcük türü (POS) ve anlam doğruluğu açısından kontrol edilir.
+   - **Fiillerde Birinci Hâl (V1 / Yalın Hâl):** Tüm fiiller ve deyimsel fiiller (*phrasal verbs*) her zaman **birinci (yalın/infinitive) hâlde** kaydedilir (ör. `fostered` → `foster`, `eliminating` → `eliminate`, `morphed into` → `morph into`). Kullanıcı çekimli (V2/V3/`-s`/`-ing`) fiil gönderse bile V1 hâline çevrilir. Edilgen/kalıp fiil ifadelerinde (`be composed of`, `be correlated with`, `be dotted with`, `be strapped with`) yardımcı fiil olan `be` yalın hâlde (`be + V3`) tutulur.
+   - **Yazım, Biçim ve Eksik Eş Anlamlı Düzeltme:** Yazım hatası (ör. `dange` → `danger`, `pletiful` → `plentiful`, `obsolaete` → `obsolete`), eksik ayırıcı, gereksiz büyük harf/boşluk, tür kısaltması (`-v`) veya anlam/sözcük türü kayması (ör. `in essence - essential` → `in essence,essentially`; `rape - assault` → `rape,sexual assault`) tespit edilirse düzeltilir. Kullanıcı bir kelimenin karşısını `?` ile boş bıraktığında (ör. `bruh off - ?`) yazımı düzeltilip en uygun akademik/YDS eş anlamlısı eklenir. Tüm düzeltmeler kullanıcıya açıkça bildirilir.
+3. **Mevcut Havuz Kontrolü ve Güncel Ekleniyormuş Gibi En Sona Taşıma (Aynı Anlam):**
    - Eklenen her kelime önce mevcut `SynPop/synonyms.csv` satırlarında taranır.
    - Kelime mevcutta **aynı anlamdaki** bir eş anlamlı grubunda geçiyorsa (ör. mevcutta `A,B` satırı varken kullanıcı `A,C` eklediğinde):
      - Eski satır bulunduğu yerden kaldırılır, yeni terim mevcut gruba birleştirilir (`A,B,C`) ve güncellenen satır **yeni ekleniyormuş gibi `synonyms.csv` dosyasının en sonuna** taşınır.
-   - Aynı oturumda gelen yeni satırlar kendi aralarında aynı anlamda kesişiyorsa (ör. `debunk - disprove` ve `refute - disprove`), bunlar da tek çoklu eş anlamlı grubunda (`debunk,refute,disprove`) birleştirilir.
-   - Mevcut satırla birebir aynı eş anlamlı grup tekrar geldiyse `synonyms.csv` içinde mükerrer satır oluşturulmaz (durum kullanıcıya bildirilir; günlük çalışmaya dahil edilmek üzere `daily_synonyms.csv`'ye yine yazılabilir).
+   - Mevcut satırla **birebir aynı** eş anlamlı grup tekrar geldiyse de `synonyms.csv` içinde mükerrer satır oluşturulmaz; mevcut satır eski konumundan kaldırılıp **yeni ekleniyormuş gibi `synonyms.csv` dosyasının en sonuna** taşınır ve günlük çalışmaya dahil edilmek üzere `daily_synonyms.csv`'ye de yazılır (durum kullanıcıya bildirilir).
+   - Aynı oturumda gelen yeni satırlar kendi aralarında aynı anlamda kesişiyorsa (ör. `prosperity - wealth` ve `prosperity - affluence`), bunlar da tek çoklu eş anlamlı grubunda (`prosperity,wealth,affluence`) birleştirilir.
 4. **Çok Anlamlılık (Polysemy) ve Kategori/Bağlam İpuçları:**
    - Bir kelimenin birden fazla anlamı olabilir; eş anlamlı gruplar kurulurken hangi anlam/kategori kastedildiği kullanıcı tarafından hissedilmelidir.
-   - Mevcutta bulunan bir kelimeye **farklı bir anlamından** yeni bir eş anlamlı gelirse (ör. `eruption,explosion` varken `outbreak - eruption` geldiğinde veya `employ (a method),use` ile `employ (staff),hire`), birbiriyle eş anlamlı olmayan terimler (`explosion` ile `outbreak`) **kesinlikle aynı satırda birleştirilmez**.
-   - Bunun yerine her anlam ayrı satırda tutulur ve her iki tarafa parantez içi kısa İngilizce kategori/bağlam ipucu eklenir (ör. `eruption (volcano),explosion` ve `outbreak,eruption (crisis)`). Bu sayede `WordLibrary.relatedWords` çakışma grafı aynı kökün farklı anlamlarını aynı tahtada/soruda karıştırmaz.
-   - Tek başına birden fazla yaygın anlama sahip terimlerde de (ör. `through (a method)`, `identify (illness)`, `admission (guilt)`, `pose (a risk)`, `present (a risk)`, `content (feeling)`, `passage (text)`) parantezli kategori ipucu eklenir.
-   - CSV ayrıştırmasını bozmamak için parantez içi ipuçlarında virgül (`,`) veya noktalı virgül (`;`) kullanılmaz.
-5. **Varsayılan Çift CSV Yazımı (Günlük + Normal Bölümler):**
+   - Mevcutta bulunan bir kelimeye **farklı bir anlamından** yeni bir eş anlamlı gelirse (ör. `strain,tension` varken `strain - variety` veya `put in,insert` varken `put in - devote` geldiğinde), birbiriyle eş anlamlı olmayan terimler (`tension` ile `variety`, `insert` ile `devote`) **kesinlikle aynı satırda birleştirilmez**.
+   - Bunun yerine her anlam ayrı satırda tutulur ve her iki tarafa parantez içi kısa İngilizce kategori/bağlam ipucu eklenir (ör. `strain (pressure),tension` ve `strain (biology),variety`; `put in (an object),insert` ve `put in (effort),devote`). Bu sayede `WordLibrary.relatedWords` çakışma grafı aynı kökün farklı anlamlarını aynı tahtada/soruda karıştırmaz.
+   - Kullanıcı tek satırda çok anlamlı bir kelimenin birbiriyle eş anlamlı olmayan farklı anlamlarını birlikte verdiyse (ör. `glimmer - hint ; gleam`), bu anlamlar da ayrı satırlara bölünüp parantezli bağlam ipucuyla ayrıştırılır (`glimmer (light),gleam` ve `glimmer (of hope),hint`).
+   - Tek başına birden fazla yaygın anlama sahip veya isim/fiil ikiliği barındıran terimlerde de (ör. `state (a fact)`, `grave (problem)`, `malign (influence)`, `work out (a problem)`, `come off (physically)`, `narrow (get thinner)`, `funk (in fear)`, `sponge (liquid)`) parantezli kısa İngilizce bağlam ipucu eklenir.
+   - **Spoylersiz ve Güvenli İpucu Biçimi:** Parantez içi ipuçlarında aynı satırdaki diğer eş anlamlı kelimenin kendisi tekrar edilmez ve CSV ayrıştırmasını bozmamak için virgül (`,`) veya noktalı virgül (`;`) kullanılmaz.
+5. **Varsayılan Çift CSV Yazımı (Günlüğü Boşaltıp Yenileme + Normal Bölümler):**
    - Kullanıcı aksi bir kısıtlama belirtmedikçe (ör. *"sadece normal bölümlere ekle"*, *"sadece günlüğe ekle"*, *"mevcut günlüğe ekle/devam et"*):
-     - **`SynPop/daily_synonyms.csv` (Günlük Deste):** Gönderilen yeni kelime partisi (mevcut grupla birleştiyse birleşmiş kanonik haliyle) bugünkü Günlük deste olarak `daily_synonyms.csv` dosyasına yazılır. Varsayılan davranış yeni günün listesiyle önceki günlük listenin **üzerine yazmaktır** (böylece `ProgressStore.syncDailyDeck` eski günlük ilerlemesini otomatik sıfırlar). Kullanıcı mevcut günlüğün devamı olduğunu belirtirse eski satırlar korunup üzerine eklenir.
-     - **`SynPop/synonyms.csv` (Normal Bölümler):** Aynı işlenmiş gruplar eşzamanlı olarak normal bölümler havuzuna (`synonyms.csv`) eklenir; mevcut grupla birleşen satırlar eski konumundan çıkarılıp en sona taşınır.
+     - **`SynPop/daily_synonyms.csv` (Günlük Deste):** Önceki günlük liste boşaltılır ve gönderilen yeni kelime partisi (mevcut grupla birleştiyse birleşmiş kanonik hâliyle) bugünkü Günlük deste olarak `daily_synonyms.csv` dosyasının **üzerine yazılır** (böylece `ProgressStore.syncDailyDeck` eski günlük ilerlemesini otomatik sıfırlar). Kullanıcı mevcut günlüğün devamı olduğunu belirtirse eski satırlar korunup üzerine eklenir.
+     - **`SynPop/synonyms.csv` (Normal Bölümler):** Aynı işlenmiş gruplar eşzamanlı olarak normal bölümler havuzuna (`synonyms.csv`) eklenir; mevcut grupla birleşen veya birebir tekrar gelen satırlar eski konumundan çıkarılıp en sona taşınır.
    - Ana sayfadaki toplam kelime, bölüm ve yıldız sayaçları her zaman yalnızca ana `synonyms.csv` havuzunu esas alır; günlük kelimeler çift sayılmaz.
 6. **Otomatik `PRODUCT.md` Senkronizasyonu, Doğrulama ve Rapor:**
-   - CSV güncellemesinin ardından `PRODUCT.md` içindeki tüm veri seti sayıları otomatik yeniden hesaplanıp güncellenir: **Bölüm 2.1** (üst kelime sayacı), **Bölüm 2.3** (ana ve günlük bölüm/etap dağılımı; 100 grup sınırını aşan yeni normal bölümler dahil), **Bölüm 3.2** (Ana ve Günlük CSV tablolarındaki toplam grup, terim, ikili/çoklu grup, çok kelimeli ifade, parantezli ipucu, ortak kök, bölüm/etap dağılımı ve `totalSteps`), **Bölüm 6.1** (yeni çok anlamlı ortak kök varsa çakışma grafı örnekleri) ve **Bölüm 8.2–8.3** (karmaşıklık tablosu pratik maliyet rakamları).
-   - Her iki CSV dosyasının `WordLibrary.parseCSV` kurallarına uygunluğu (satır başı ≥ 2 benzersiz terim, parantez içinde `,`/`;` olmaması, mükerrer satır olmaması) kontrol edilir.
-   - İşlem sonunda kullanıcıya kısa ve net özet verilir: yazım/anlam düzeltmeleri, birleştirilip sona taşınan gruplar, eklenen bağlam ipuçları, güncel Günlük/Ana havuz sayıları ve `PRODUCT.md` değişiklikleri.
+   - CSV güncellemesinin ardından `PRODUCT.md` içindeki tüm veri seti sayıları otomatik yeniden hesaplanıp güncellenir: **Bölüm 2.1** (üst kelime ve yıldız sayacı), **Bölüm 2.3** (ana ve günlük bölüm/etap dağılımı; 100 grup sınırını aşan yeni normal bölümler dahil), **Bölüm 3.1–3.2** (veri seti standartları, Ana ve Günlük CSV tablolarındaki toplam grup, terim, ikili/çoklu grup, çok kelimeli ifade, parantezli ipucu, ortak kök, bölüm/etap dağılımı ve `totalSteps`), **Bölüm 6.1** (yeni çok anlamlı ortak kök varsa çakışma grafı örnekleri) ve **Bölüm 8.2–8.3** (karmaşıklık tablosu pratik maliyet rakamları).
+   - Her iki CSV dosyasının `WordLibrary.parseCSV` kurallarına uygunluğu (satır başı ≥ 2 benzersiz terim, fiillerin V1 biçimi, parantez içinde `,`/`;` olmaması, mükerrer satır olmaması) kontrol edilir.
+   - İşlem sonunda kullanıcıya kısa ve net özet verilir: yazım/anlam/fiil düzeltmeleri, birleştirilip veya birebir tekrar olarak en sona taşınan gruplar, eklenen çok anlamlılık bağlam ipuçları, güncel Günlük/Ana havuz sayıları ve `PRODUCT.md` değişiklikleri.
 
 ---
 

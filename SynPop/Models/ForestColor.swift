@@ -30,4 +30,6 @@ enum ForestColor {
 
     static let quizAccent = Color("ForestQuizAccent")
     static let quizAccentSecondary = Color("ForestQuizAccentSecondary")
+    static let oddAccent = Color("ForestOddAccent")
+    static let oddAccentSecondary = Color("ForestOddAccentSecondary")
 }

@@ -18,6 +18,7 @@ final class LevelSessionModel {
 
     private let targetVisiblePairs = 7
     private let quizReviewMasteryHits = 1
+    private let oddOneOutReviewMasteryHits = 1
 
     private(set) var sessionID = UUID()
     private(set) var etaps: [LevelEtap] = []
@@ -61,6 +62,20 @@ final class LevelSessionModel {
     private(set) var currentReviewItemID: String?
     private var lastReviewedItemID: String?
     private var lastReviewedGroupID: String?
+
+    // Odd-One-Out & Stage-local mistake review state
+    private(set) var currentEtapOddOneOutQuestions: [OddOneOutQuestion] = []
+    private(set) var currentOddOneOutIndex = 0
+    private(set) var oddOneOutWrongCardIDs: Set<String> = []
+    private(set) var oddOneOutResolvedOddID: String?
+    private var oddOneOutMistakePairs: [String: PendingPairSeed] = [:]
+    private(set) var oddOneOutReviewItems: [MistakeReviewItem] = []
+    private(set) var currentOddOneOutReviewQuestion: OddOneOutQuestion?
+    private(set) var currentOddOneOutReviewItemID: String?
+    private var lastOddOneOutReviewedItemID: String?
+    private var lastOddOneOutReviewedGroupID: String?
+    private var lastOddOneOutReviewIntruderWord: String?
+    private var oddOneOutLastIntruderByItemID: [String: String] = [:]
 
     // Progress & Visual Feedback
     private(set) var completedSteps = 0
@@ -114,14 +129,14 @@ final class LevelSessionModel {
             return currentEtap?.matchData
         case .matchMistakeReview:
             return matchReviewStageData
-        case .quiz, .quizMistakeReview:
+        case .quiz, .quizMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
             return nil
         }
     }
 
     var activeQuizQuestion: QuizQuestion? {
         switch currentPhase {
-        case .match, .matchMistakeReview:
+        case .match, .matchMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
             return nil
         case .quiz:
             guard !isLevelComplete,
@@ -132,6 +147,33 @@ final class LevelSessionModel {
         case .quizMistakeReview:
             return currentReviewQuestion
         }
+    }
+
+    var activeOddOneOutQuestion: OddOneOutQuestion? {
+        switch currentPhase {
+        case .match, .matchMistakeReview, .quiz, .quizMistakeReview:
+            return nil
+        case .oddOneOut:
+            guard !isLevelComplete,
+                  currentEtapOddOneOutQuestions.indices.contains(currentOddOneOutIndex) else {
+                return nil
+            }
+            return currentEtapOddOneOutQuestions[currentOddOneOutIndex]
+        case .oddOneOutMistakeReview:
+            return currentOddOneOutReviewQuestion
+        }
+    }
+
+    var oddOneOutProgress: (current: Int, total: Int)? {
+        guard currentPhase == .oddOneOut,
+              !isLevelComplete,
+              !currentEtapOddOneOutQuestions.isEmpty else {
+            return nil
+        }
+        return (
+            current: min(currentOddOneOutIndex + 1, currentEtapOddOneOutQuestions.count),
+            total: currentEtapOddOneOutQuestions.count
+        )
     }
 
     var assistantContextKey: AssistantContextKey {
@@ -165,20 +207,47 @@ final class LevelSessionModel {
                 stageID: activeQuizQuestion?.id,
                 visibleTileIDs: []
             )
+        case .oddOneOut, .oddOneOutMistakeReview:
+            return AssistantContextKey(
+                sessionID: sessionID,
+                etapIndex: currentEtapIndex,
+                phase: currentPhase,
+                isLevelComplete: false,
+                stageID: activeOddOneOutQuestion?.id,
+                visibleTileIDs: []
+            )
         }
     }
 
     var currentReviewItem: MistakeReviewItem? {
-        guard currentPhase == .quizMistakeReview, let id = currentReviewItemID else { return nil }
-        return mistakeReviewItems.first { $0.id == id }
+        switch currentPhase {
+        case .quizMistakeReview:
+            guard let id = currentReviewItemID else { return nil }
+            return mistakeReviewItems.first { $0.id == id }
+        case .oddOneOutMistakeReview:
+            guard let id = currentOddOneOutReviewItemID else { return nil }
+            return oddOneOutReviewItems.first { $0.id == id }
+        case .match, .matchMistakeReview, .quiz, .oddOneOut:
+            return nil
+        }
     }
 
     var remainingReviewWordCount: Int {
-        mistakeReviewItems.filter { !$0.isMastered }.count
+        switch currentPhase {
+        case .oddOneOutMistakeReview:
+            oddOneOutReviewItems.filter { !$0.isMastered }.count
+        default:
+            mistakeReviewItems.filter { !$0.isMastered }.count
+        }
     }
 
     var totalReviewWordCount: Int {
-        mistakeReviewItems.count
+        switch currentPhase {
+        case .oddOneOutMistakeReview:
+            oddOneOutReviewItems.count
+        default:
+            mistakeReviewItems.count
+        }
     }
 
     var etapLabel: String {
@@ -222,6 +291,7 @@ final class LevelSessionModel {
         lastReviewedItemID = nil
         lastReviewedGroupID = nil
         hasPendingQuizAdvance = false
+        resetOddOneOutState()
 
         completedSteps = 0
         totalSteps = max(1, etaps.reduce(0) { $0 + $1.baseStepCount })
@@ -285,7 +355,7 @@ final class LevelSessionModel {
             return handleStandardQuizSelection(option, deferAdvance: deferAdvance)
         case .quizMistakeReview:
             return handleMistakeReviewSelection(option, deferAdvance: deferAdvance)
-        case .match, .matchMistakeReview:
+        case .match, .matchMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
             return .ignored
         }
     }
@@ -300,8 +370,20 @@ final class LevelSessionModel {
             advanceStandardQuizNow()
         case .quizMistakeReview:
             advanceReviewQuizNow()
-        case .match, .matchMistakeReview:
+        case .match, .matchMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
             break
+        }
+    }
+
+    @discardableResult
+    func selectOddOneOutCard(_ term: SynonymTerm) -> OddOneOutSelectionOutcome {
+        switch currentPhase {
+        case .oddOneOut:
+            return handleStandardOddOneOutSelection(term)
+        case .oddOneOutMistakeReview:
+            return handleOddOneOutReviewSelection(term)
+        case .match, .matchMistakeReview, .quiz, .quizMistakeReview:
+            return .ignored
         }
     }
 
@@ -331,6 +413,7 @@ final class LevelSessionModel {
         lastReviewedItemID = nil
         lastReviewedGroupID = nil
         hasPendingQuizAdvance = false
+        resetOddOneOutState()
 
         totalSteps = max(1, etaps.reduce(0) { $0 + $1.baseStepCount })
         let priorEtapSteps = etaps[..<currentEtapIndex].reduce(0) { $0 + $1.baseStepCount }
@@ -370,7 +453,7 @@ final class LevelSessionModel {
             let isCleanMatch = !mistakeTileIDsInCurrentRound.contains(firstTile.id)
                 && !mistakeTileIDsInCurrentRound.contains(secondTile.id)
             registerSuccess(incrementCompletedSteps: false, incrementStreak: isCleanMatch)
-        case .quiz, .quizMistakeReview:
+        case .quiz, .quizMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
             return
         }
 
@@ -554,6 +637,96 @@ final class LevelSessionModel {
         }
     }
 
+    // MARK: - Odd-One-Out Handlers
+
+    private func handleStandardOddOneOutSelection(_ term: SynonymTerm) -> OddOneOutSelectionOutcome {
+        guard let question = activeOddOneOutQuestion,
+              oddOneOutResolvedOddID == nil,
+              !oddOneOutWrongCardIDs.contains(term.id),
+              question.cards.contains(where: { $0.id == term.id }) else {
+            return .ignored
+        }
+
+        if term.id == question.oddTerm.id {
+            oddOneOutResolvedOddID = term.id
+            let cleanHit = oddOneOutWrongCardIDs.isEmpty
+            let delayMilliseconds = cleanHit ? 480 : 560
+            registerSuccess(incrementCompletedSteps: true, incrementStreak: cleanHit)
+            scheduleOddOneOutAdvance(delayMilliseconds: delayMilliseconds)
+            return .correct(term)
+        } else {
+            oddOneOutWrongCardIDs.insert(term.id)
+            recordOddOneOutMistake(for: question)
+            registerMistake()
+            return .wrong(term)
+        }
+    }
+
+    private func handleOddOneOutReviewSelection(_ term: SynonymTerm) -> OddOneOutSelectionOutcome {
+        guard let question = currentOddOneOutReviewQuestion,
+              let itemID = currentOddOneOutReviewItemID,
+              let itemIndex = oddOneOutReviewItems.firstIndex(where: { $0.id == itemID }),
+              oddOneOutResolvedOddID == nil,
+              !oddOneOutWrongCardIDs.contains(term.id),
+              question.cards.contains(where: { $0.id == term.id }) else {
+            return .ignored
+        }
+
+        if term.id == question.oddTerm.id {
+            oddOneOutResolvedOddID = term.id
+            let cleanHit = oddOneOutWrongCardIDs.isEmpty
+            let delayMilliseconds = cleanHit ? 440 : 540
+
+            if cleanHit {
+                oddOneOutReviewItems[itemIndex].cleanHits += 1
+                registerSuccess(incrementCompletedSteps: false, incrementStreak: true)
+            }
+
+            scheduleOddOneOutReviewAdvance(delayMilliseconds: delayMilliseconds)
+            return .correct(term)
+        } else {
+            oddOneOutWrongCardIDs.insert(term.id)
+            oddOneOutReviewItems[itemIndex].cleanHits = 0
+            oddOneOutReviewItems[itemIndex].requiredCleanHits = oddOneOutReviewMasteryHits
+            registerMistake()
+            return .wrong(term)
+        }
+    }
+
+    private func recordOddOneOutMistake(for question: OddOneOutQuestion) {
+        guard let group = library.group(withID: question.groupID) else { return }
+        let key = MatchPair.makePairKey(
+            groupID: group.id,
+            first: question.synonymFirst,
+            second: question.synonymSecond
+        )
+        oddOneOutLastIntruderByItemID[key] = question.oddTerm.normalizedWord
+        if oddOneOutMistakePairs[key] == nil {
+            oddOneOutMistakePairs[key] = PendingPairSeed(
+                pairKey: key,
+                group: group,
+                firstTerm: question.synonymFirst,
+                secondTerm: question.synonymSecond,
+                preferredPromptID: nil
+            )
+        }
+    }
+
+    private func resetOddOneOutState() {
+        currentEtapOddOneOutQuestions = []
+        currentOddOneOutIndex = 0
+        oddOneOutWrongCardIDs = []
+        oddOneOutResolvedOddID = nil
+        oddOneOutMistakePairs = [:]
+        oddOneOutReviewItems = []
+        currentOddOneOutReviewQuestion = nil
+        currentOddOneOutReviewItemID = nil
+        lastOddOneOutReviewedItemID = nil
+        lastOddOneOutReviewedGroupID = nil
+        lastOddOneOutReviewIntruderWord = nil
+        oddOneOutLastIntruderByItemID = [:]
+    }
+
     // MARK: - Etap Lifecycle & Stage-Local Mistake Reviews
 
     private func prepareCurrentEtap() {
@@ -575,6 +748,7 @@ final class LevelSessionModel {
         currentReviewItemID = nil
         lastReviewedItemID = nil
         lastReviewedGroupID = nil
+        resetOddOneOutState()
 
         guard etaps.indices.contains(currentEtapIndex) else {
             finishLevel()
@@ -587,7 +761,8 @@ final class LevelSessionModel {
             number: existingEtap.number,
             groups: existingEtap.groups,
             matchData: freshMatchStage,
-            quizQuestionCount: existingEtap.quizQuestionCount
+            quizQuestionCount: existingEtap.quizQuestionCount,
+            oddOneOutQuestionCount: existingEtap.oddOneOutQuestionCount
         )
         etaps[currentEtapIndex] = etap
 
@@ -602,6 +777,8 @@ final class LevelSessionModel {
             matchLayoutRevision += 1
         } else if etap.quizQuestionCount > 0 {
             enterQuizPhase()
+        } else if etap.oddOneOutQuestionCount > 0 {
+            enterOddOneOutPhase()
         } else {
             completeCurrentEtap()
         }
@@ -656,14 +833,14 @@ final class LevelSessionModel {
 
         guard let etap = currentEtap, etap.quizQuestionCount > 0 else {
             currentEtapQuizQuestions = []
-            completeCurrentEtap()
+            enterOddOneOutPhase()
             return
         }
 
         let builtQuestions = orderQuizQuestions(buildQuizQuestions(from: etap.groups.shuffled()))
         guard !builtQuestions.isEmpty else {
             currentEtapQuizQuestions = []
-            completeCurrentEtap()
+            enterOddOneOutPhase()
             return
         }
 
@@ -671,7 +848,7 @@ final class LevelSessionModel {
         currentPhase = .quiz
     }
 
-    private func enterQuizMistakeReviewOrCompleteEtap() {
+    private func enterQuizMistakeReviewOrNextPhase() {
         selectedWrongOptionIDs = []
         selectedCorrectOptionID = nil
         hasPendingQuizAdvance = false
@@ -693,7 +870,7 @@ final class LevelSessionModel {
         quizMistakePairs = [:]
 
         guard !items.isEmpty else {
-            completeCurrentEtap()
+            enterOddOneOutPhase()
             return
         }
 
@@ -705,7 +882,7 @@ final class LevelSessionModel {
     private func pickNextReviewQuestion() {
         let unmastered = mistakeReviewItems.filter { !$0.isMastered }
         guard !unmastered.isEmpty else {
-            completeCurrentEtap()
+            enterOddOneOutPhase()
             return
         }
 
@@ -724,7 +901,7 @@ final class LevelSessionModel {
 
         guard let chosen = pool.randomElement(),
               let itemIndex = mistakeReviewItems.firstIndex(where: { $0.id == chosen.id }) else {
-            completeCurrentEtap()
+            enterOddOneOutPhase()
             return
         }
 
@@ -746,6 +923,127 @@ final class LevelSessionModel {
         lastReviewedGroupID = chosen.group.id
         currentReviewItemID = chosen.id
         currentReviewQuestion = makeQuizQuestion(group: chosen.group, prompt: prompt, answer: answer)
+    }
+
+    private func enterOddOneOutPhase() {
+        transitionTask?.cancel()
+        selectedWrongOptionIDs = []
+        selectedCorrectOptionID = nil
+        hasPendingQuizAdvance = false
+        currentEtapQuizQuestions = []
+        quizMistakePairs = [:]
+        mistakeReviewItems = []
+        currentReviewQuestion = nil
+        currentReviewItemID = nil
+        lastReviewedItemID = nil
+        lastReviewedGroupID = nil
+        resetOddOneOutState()
+
+        guard let etap = currentEtap, etap.oddOneOutQuestionCount > 0 else {
+            completeCurrentEtap()
+            return
+        }
+
+        let builtQuestions = orderOddOneOutQuestions(buildOddOneOutQuestions(from: etap.groups.shuffled()))
+        guard !builtQuestions.isEmpty else {
+            completeCurrentEtap()
+            return
+        }
+
+        currentEtapOddOneOutQuestions = builtQuestions
+        currentOddOneOutIndex = 0
+        currentPhase = .oddOneOut
+    }
+
+    private func enterOddOneOutMistakeReviewOrCompleteEtap() {
+        oddOneOutWrongCardIDs = []
+        oddOneOutResolvedOddID = nil
+        lastOddOneOutReviewedItemID = nil
+        lastOddOneOutReviewedGroupID = nil
+        lastOddOneOutReviewIntruderWord = nil
+
+        let items = oddOneOutMistakePairs.values.map { seed in
+            MistakeReviewItem(
+                id: seed.pairKey,
+                group: seed.group,
+                firstTerm: seed.firstTerm,
+                secondTerm: seed.secondTerm,
+                preferredInitialPromptID: nil,
+                requiredCleanHits: oddOneOutReviewMasteryHits,
+                cleanHits: 0,
+                lastPromptID: nil
+            )
+        }
+        oddOneOutMistakePairs = [:]
+
+        guard !items.isEmpty else {
+            completeCurrentEtap()
+            return
+        }
+
+        oddOneOutReviewItems = items.shuffled()
+        currentPhase = .oddOneOutMistakeReview
+        pickNextOddOneOutReviewQuestion()
+    }
+
+    private func pickNextOddOneOutReviewQuestion() {
+        let etapPool = currentEtap.map { makeTermPool(from: $0.groups) } ?? []
+
+        while true {
+            let unmastered = oddOneOutReviewItems.filter { !$0.isMastered }
+            guard !unmastered.isEmpty else {
+                completeCurrentEtap()
+                return
+            }
+
+            let previousGroup = lastOddOneOutReviewedGroupID.flatMap { library.group(withID: $0) }
+            let nonConflicting = unmastered.filter { item in
+                guard item.id != lastOddOneOutReviewedItemID else { return false }
+                if let previousGroup {
+                    return !library.groupsConflict(previousGroup, item.group)
+                }
+                return true
+            }
+            let nonRepeatingItem = unmastered.filter { $0.id != lastOddOneOutReviewedItemID }
+            let pool = !nonConflicting.isEmpty
+                ? nonConflicting
+                : (!nonRepeatingItem.isEmpty ? nonRepeatingItem : unmastered)
+
+            guard let chosen = pool.randomElement(),
+                  let itemIndex = oddOneOutReviewItems.firstIndex(where: { $0.id == chosen.id }) else {
+                completeCurrentEtap()
+                return
+            }
+
+            var avoidingWords: Set<String> = []
+            if let lastForItem = oddOneOutLastIntruderByItemID[chosen.id] {
+                avoidingWords.insert(lastForItem)
+            }
+            if let lastOverall = lastOddOneOutReviewIntruderWord {
+                avoidingWords.insert(lastOverall)
+            }
+
+            var dummyUsage: [String: Int] = [:]
+            guard let question = makeOddOneOutQuestion(
+                group: chosen.group,
+                first: chosen.firstTerm,
+                second: chosen.secondTerm,
+                etapPool: etapPool,
+                intruderUsageCounts: &dummyUsage,
+                avoidingWords: avoidingWords
+            ) else {
+                oddOneOutReviewItems[itemIndex].cleanHits = oddOneOutReviewItems[itemIndex].requiredCleanHits
+                continue
+            }
+
+            oddOneOutLastIntruderByItemID[chosen.id] = question.oddTerm.normalizedWord
+            lastOddOneOutReviewIntruderWord = question.oddTerm.normalizedWord
+            lastOddOneOutReviewedItemID = chosen.id
+            lastOddOneOutReviewedGroupID = chosen.group.id
+            currentOddOneOutReviewItemID = chosen.id
+            currentOddOneOutReviewQuestion = question
+            return
+        }
     }
 
     private func completeCurrentEtap() {
@@ -782,6 +1080,7 @@ final class LevelSessionModel {
         currentReviewItemID = nil
         matchReviewStageData = nil
         hasPendingQuizAdvance = false
+        resetOddOneOutState()
         isLevelComplete = true
         popBurstTrigger += 1
     }
@@ -929,7 +1228,7 @@ final class LevelSessionModel {
         if currentQuestionIndex + 1 < currentEtapQuizQuestions.count {
             currentQuestionIndex += 1
         } else {
-            enterQuizMistakeReviewOrCompleteEtap()
+            enterQuizMistakeReviewOrNextPhase()
         }
     }
 
@@ -939,6 +1238,25 @@ final class LevelSessionModel {
         selectedCorrectOptionID = nil
         selectedWrongOptionIDs = []
         pickNextReviewQuestion()
+    }
+
+    private func advanceStandardOddOneOutNow() {
+        guard currentPhase == .oddOneOut else { return }
+        oddOneOutResolvedOddID = nil
+        oddOneOutWrongCardIDs = []
+
+        if currentOddOneOutIndex + 1 < currentEtapOddOneOutQuestions.count {
+            currentOddOneOutIndex += 1
+        } else {
+            enterOddOneOutMistakeReviewOrCompleteEtap()
+        }
+    }
+
+    private func advanceReviewOddOneOutNow() {
+        guard currentPhase == .oddOneOutMistakeReview else { return }
+        oddOneOutResolvedOddID = nil
+        oddOneOutWrongCardIDs = []
+        pickNextOddOneOutReviewQuestion()
     }
 
     private func scheduleQuizAdvance(delayMilliseconds: Int) {
@@ -959,6 +1277,24 @@ final class LevelSessionModel {
         }
     }
 
+    private func scheduleOddOneOutAdvance(delayMilliseconds: Int) {
+        transitionTask?.cancel()
+        transitionTask = Task {
+            try? await Task.sleep(for: .milliseconds(delayMilliseconds))
+            guard !Task.isCancelled else { return }
+            advanceStandardOddOneOutNow()
+        }
+    }
+
+    private func scheduleOddOneOutReviewAdvance(delayMilliseconds: Int) {
+        transitionTask?.cancel()
+        transitionTask = Task {
+            try? await Task.sleep(for: .milliseconds(delayMilliseconds))
+            guard !Task.isCancelled else { return }
+            advanceReviewOddOneOutNow()
+        }
+    }
+
     func cancelPendingTasks() {
         transitionTask?.cancel()
         wrongResetTask?.cancel()
@@ -971,11 +1307,15 @@ final class LevelSessionModel {
             guard !chunk.isEmpty else { return nil }
             let matchStage = makeMatchStage(from: chunk)
             let quizCount = chunk.reduce(0) { $0 + $1.pairCombinationCount }
+            let oddOneOutCount = chunk.reduce(0) { acc, group in
+                acc + (hasNonConflictingOddCandidate(for: group) ? group.pairCombinationCount : 0)
+            }
             return LevelEtap(
                 number: index + 1,
                 groups: chunk,
                 matchData: matchStage,
-                quizQuestionCount: quizCount
+                quizQuestionCount: quizCount,
+                oddOneOutQuestionCount: oddOneOutCount
             )
         }
     }
@@ -1159,5 +1499,192 @@ final class LevelSessionModel {
             correctAnswer: answer,
             options: options.shuffled()
         )
+    }
+
+    // MARK: - Odd-One-Out Generation
+
+    private func makeTermPool(from groups: [SynonymGroup]) -> [(groupID: String, term: SynonymTerm)] {
+        groups.flatMap { group in
+            group.terms.map { (group.id, $0) }
+        }
+    }
+
+    private func hasNonConflictingOddCandidate(for group: SynonymGroup) -> Bool {
+        guard group.terms.count >= 2 else { return false }
+        if level.groups.contains(where: { !library.groupsConflict(group, $0) }) {
+            return true
+        }
+        return library.groups.contains(where: { !library.groupsConflict(group, $0) })
+    }
+
+    private func buildOddOneOutQuestions(from groups: [SynonymGroup]) -> [OddOneOutQuestion] {
+        let etapPool = makeTermPool(from: groups)
+        var intruderUsageCounts: [String: Int] = [:]
+        var questions: [OddOneOutQuestion] = []
+
+        for group in groups {
+            let shuffledTerms = group.terms.shuffled()
+            let count = shuffledTerms.count
+            guard count >= 2 else { continue }
+
+            for i in 0..<(count - 1) {
+                for j in (i + 1)..<count {
+                    if let question = makeOddOneOutQuestion(
+                        group: group,
+                        first: shuffledTerms[i],
+                        second: shuffledTerms[j],
+                        etapPool: etapPool,
+                        intruderUsageCounts: &intruderUsageCounts
+                    ) {
+                        questions.append(question)
+                    }
+                }
+            }
+        }
+
+        return questions
+    }
+
+    private func makeOddOneOutQuestion(
+        group: SynonymGroup,
+        first: SynonymTerm,
+        second: SynonymTerm,
+        etapPool: [(groupID: String, term: SynonymTerm)],
+        intruderUsageCounts: inout [String: Int],
+        avoidingWords: Set<String> = []
+    ) -> OddOneOutQuestion? {
+        guard let oddTerm = pickOddTerm(
+            for: group,
+            first: first,
+            second: second,
+            etapPool: etapPool,
+            usageCounts: intruderUsageCounts,
+            avoidingWords: avoidingWords
+        ) else {
+            return nil
+        }
+
+        intruderUsageCounts[oddTerm.normalizedWord, default: 0] += 1
+
+        return OddOneOutQuestion(
+            groupID: group.id,
+            synonymFirst: first,
+            synonymSecond: second,
+            oddTerm: oddTerm,
+            cards: [first, second, oddTerm].shuffled()
+        )
+    }
+
+    private func pickOddTerm(
+        for group: SynonymGroup,
+        first: SynonymTerm,
+        second: SynonymTerm,
+        etapPool: [(groupID: String, term: SynonymTerm)],
+        usageCounts: [String: Int],
+        avoidingWords: Set<String>
+    ) -> SynonymTerm? {
+        let pools = [etapPool, levelTermPool, globalTermPool]
+
+        for pool in pools {
+            let validCandidates = pool.filter { entry in
+                guard entry.groupID != group.id else { return false }
+                let candidate = entry.term
+                guard candidate.normalizedWord != first.normalizedWord,
+                      candidate.normalizedWord != second.normalizedWord,
+                      !library.areRelated(first, candidate),
+                      !library.areRelated(second, candidate) else {
+                    return false
+                }
+                if let candidateGroup = library.group(withID: entry.groupID),
+                   library.groupsConflict(group, candidateGroup) {
+                    return false
+                }
+                return true
+            }
+
+            guard !validCandidates.isEmpty else { continue }
+
+            let preferred = validCandidates.filter { !avoidingWords.contains($0.term.normalizedWord) }
+            let source = preferred.isEmpty ? validCandidates : preferred
+            let minUsage = source.map { usageCounts[$0.term.normalizedWord, default: 0] }.min() ?? 0
+            let leastUsed = source.filter { usageCounts[$0.term.normalizedWord, default: 0] == minUsage }
+            if let chosen = leastUsed.randomElement() {
+                return chosen.term
+            }
+        }
+
+        return nil
+    }
+
+    private func orderOddOneOutQuestions(_ questions: [OddOneOutQuestion]) -> [OddOneOutQuestion] {
+        guard questions.count > 2 else { return questions.shuffled() }
+
+        var remaining = questions.shuffled()
+        var ordered: [OddOneOutQuestion] = []
+        ordered.reserveCapacity(remaining.count)
+
+        while !remaining.isEmpty {
+            let nonConflictingIndices = selectNonConflictingOddOneOutIndices(
+                in: remaining,
+                alreadyOrdered: ordered
+            )
+            let lastIntruderWord = ordered.last?.oddTerm.normalizedWord
+            let distinctIntruderIndices = nonConflictingIndices.filter { idx in
+                remaining[idx].oddTerm.normalizedWord != lastIntruderWord
+            }
+            let candidateIndices = distinctIntruderIndices.isEmpty ? nonConflictingIndices : distinctIntruderIndices
+
+            var bestIndex = candidateIndices[0]
+            var bestLoad = 0
+
+            for idx in candidateIndices {
+                guard let candidateGroup = library.group(withID: remaining[idx].groupID) else {
+                    continue
+                }
+                let load = remaining.reduce(0) { acc, other in
+                    guard let otherGroup = library.group(withID: other.groupID) else {
+                        return acc + (other.groupID == candidateGroup.id ? 1 : 0)
+                    }
+                    return acc + (library.groupsConflict(candidateGroup, otherGroup) ? 1 : 0)
+                }
+                if load > bestLoad {
+                    bestLoad = load
+                    bestIndex = idx
+                }
+            }
+
+            ordered.append(remaining.remove(at: bestIndex))
+        }
+
+        return ordered
+    }
+
+    private func selectNonConflictingOddOneOutIndices(
+        in remaining: [OddOneOutQuestion],
+        alreadyOrdered: [OddOneOutQuestion]
+    ) -> [Int] {
+        for windowSize in [2, 1] {
+            guard !alreadyOrdered.isEmpty else { break }
+            let recentSlice = alreadyOrdered.suffix(min(windowSize, alreadyOrdered.count))
+            let recentGroups = recentSlice.compactMap { library.group(withID: $0.groupID) }
+            let recentGroupIDs = Set(recentSlice.map(\.groupID))
+
+            let filtered = remaining.indices.filter { idx in
+                let candidateGroupID = remaining[idx].groupID
+                if recentGroupIDs.contains(candidateGroupID) {
+                    return false
+                }
+                guard let candidateGroup = library.group(withID: candidateGroupID) else {
+                    return true
+                }
+                return !recentGroups.contains { library.groupsConflict($0, candidateGroup) }
+            }
+
+            if !filtered.isEmpty {
+                return filtered
+            }
+        }
+
+        return Array(remaining.indices)
     }
 }
