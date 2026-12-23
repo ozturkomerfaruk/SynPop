@@ -4,6 +4,14 @@ import Observation
 @Observable
 @MainActor
 final class LevelSessionModel {
+    private struct PendingPairSeed: Equatable {
+        let pairKey: String
+        let group: SynonymGroup
+        let firstTerm: SynonymTerm
+        let secondTerm: SynonymTerm
+        let preferredPromptID: String?
+    }
+
     let level: GameLevel
     private let library: WordLibrary
     private let onSaveCheckpoint: (LevelCheckpoint) -> Void
@@ -25,15 +33,17 @@ final class LevelSessionModel {
     private(set) var matchLayoutRevision = 0
 
     private var matchReviewStageData: MatchStageData?
-    private var activeMatchPairsByGroupID: [String: MatchPair] = [:]
     private var remainingMatchPairs: [MatchPair] = []
-    private var matchMistakeGroupIDs: Set<String> = []
+    private var matchMistakePairs: [String: PendingPairSeed] = [:]
+    private var mistakeTileIDsInCurrentRound: Set<UUID> = []
+    private var completedMatchPairKeysInRound: Set<String> = []
 
     // Quiz state
     private(set) var currentEtapQuizQuestions: [QuizQuestion] = []
     private(set) var currentQuestionIndex = 0
     private(set) var selectedWrongOptionIDs: Set<String> = []
     private(set) var selectedCorrectOptionID: String?
+    private var hasPendingQuizAdvance = false
 
     @ObservationIgnored
     private lazy var levelTermPool: [(groupID: String, term: SynonymTerm)] = level.groups.flatMap { group in
@@ -45,10 +55,11 @@ final class LevelSessionModel {
     }
 
     // Stage-local Quiz mistake review state
-    private var quizMistakeGroupIDs: Set<String> = []
+    private var quizMistakePairs: [String: PendingPairSeed] = [:]
     private(set) var mistakeReviewItems: [MistakeReviewItem] = []
     private(set) var currentReviewQuestion: QuizQuestion?
     private(set) var currentReviewItemID: String?
+    private var lastReviewedItemID: String?
     private var lastReviewedGroupID: String?
 
     // Progress & Visual Feedback
@@ -200,13 +211,17 @@ final class LevelSessionModel {
         let rounds = WordLibrary.partitionIntoEtaps(level.groups)
         etaps = buildEtaps(from: rounds)
         currentEtapIndex = 0
-        matchMistakeGroupIDs = []
+        matchMistakePairs = [:]
+        mistakeTileIDsInCurrentRound = []
+        completedMatchPairKeysInRound = []
         matchReviewStageData = nil
-        quizMistakeGroupIDs = []
+        quizMistakePairs = [:]
         mistakeReviewItems = []
         currentReviewQuestion = nil
         currentReviewItemID = nil
+        lastReviewedItemID = nil
         lastReviewedGroupID = nil
+        hasPendingQuizAdvance = false
 
         completedSteps = 0
         totalSteps = max(1, etaps.reduce(0) { $0 + $1.baseStepCount })
@@ -226,7 +241,8 @@ final class LevelSessionModel {
             return .ignored
         }
 
-        guard let currentSelection = selectedTile else {
+        guard let currentSelection = selectedTile,
+              activeMatchTiles.contains(where: { $0.id == currentSelection.id }) else {
             wrongTileIDs = []
             selectedTile = tile
             return .selected(tile)
@@ -238,13 +254,24 @@ final class LevelSessionModel {
         }
 
         if currentSelection.groupID == tile.groupID {
-            handleCorrectMatch(groupID: tile.groupID)
+            // If two visible tiles share the exact same term (only possible in the end-of-queue
+            // fallback when e.g. (a, c) and (b, c) are on screen together), switch selection to
+            // the tapped copy rather than self-matching identical words or penalizing the user.
+            if currentSelection.term.id == tile.term.id {
+                wrongTileIDs = []
+                selectedTile = tile
+                return .selected(tile)
+            }
+
+            handleCorrectMatch(firstTile: currentSelection, secondTile: tile)
             return .matched(tile)
         } else {
             selectedTile = nil
             wrongTileIDs = [currentSelection.id, tile.id]
-            recordMatchMistakeGroup(currentSelection.groupID)
-            recordMatchMistakeGroup(tile.groupID)
+            mistakeTileIDsInCurrentRound.insert(currentSelection.id)
+            mistakeTileIDsInCurrentRound.insert(tile.id)
+            recordMatchMistake(for: currentSelection)
+            recordMatchMistake(for: tile)
             registerMistake()
             scheduleWrongTileReset()
             return .mismatched(tile)
@@ -252,14 +279,29 @@ final class LevelSessionModel {
     }
 
     @discardableResult
-    func selectQuizOption(_ option: SynonymTerm) -> QuizSelectionOutcome {
+    func selectQuizOption(_ option: SynonymTerm, deferAdvance: Bool = false) -> QuizSelectionOutcome {
         switch currentPhase {
         case .quiz:
-            return handleStandardQuizSelection(option)
+            return handleStandardQuizSelection(option, deferAdvance: deferAdvance)
         case .quizMistakeReview:
-            return handleMistakeReviewSelection(option)
+            return handleMistakeReviewSelection(option, deferAdvance: deferAdvance)
         case .match, .matchMistakeReview:
             return .ignored
+        }
+    }
+
+    func advancePendingQuizQuestion() {
+        guard hasPendingQuizAdvance, selectedCorrectOptionID != nil else { return }
+        hasPendingQuizAdvance = false
+        transitionTask?.cancel()
+
+        switch currentPhase {
+        case .quiz:
+            advanceStandardQuizNow()
+        case .quizMistakeReview:
+            advanceReviewQuizNow()
+        case .match, .matchMistakeReview:
+            break
         }
     }
 
@@ -278,17 +320,21 @@ final class LevelSessionModel {
         }
 
         currentEtapIndex = checkpoint.completedEtapCount
-        matchMistakeGroupIDs = []
+        matchMistakePairs = [:]
+        mistakeTileIDsInCurrentRound = []
+        completedMatchPairKeysInRound = []
         matchReviewStageData = nil
-        quizMistakeGroupIDs = []
+        quizMistakePairs = [:]
         mistakeReviewItems = []
         currentReviewQuestion = nil
         currentReviewItemID = nil
+        lastReviewedItemID = nil
         lastReviewedGroupID = nil
+        hasPendingQuizAdvance = false
 
         totalSteps = max(1, etaps.reduce(0) { $0 + $1.baseStepCount })
         let priorEtapSteps = etaps[..<currentEtapIndex].reduce(0) { $0 + $1.baseStepCount }
-        completedSteps = max(priorEtapSteps, min(totalSteps, checkpoint.completedSteps))
+        completedSteps = min(totalSteps, priorEtapSteps)
         mistakes = max(0, checkpoint.mistakes)
         maxStreak = max(0, checkpoint.maxStreak)
         streak = max(0, checkpoint.streak)
@@ -300,11 +346,20 @@ final class LevelSessionModel {
 
     // MARK: - Match Handlers
 
-    private func handleCorrectMatch(groupID: String) {
-        activeMatchTiles.removeAll { $0.groupID == groupID }
-        activeMatchPairsByGroupID.removeValue(forKey: groupID)
+    private func handleCorrectMatch(firstTile: MatchTile, secondTile: MatchTile) {
+        let groupID = firstTile.groupID
+        let removedIDs: Set<UUID> = [firstTile.id, secondTile.id]
+        activeMatchTiles.removeAll { removedIDs.contains($0.id) }
         selectedTile = nil
         wrongTileIDs = []
+
+        let matchedKey = MatchPair.makePairKey(
+            groupID: groupID,
+            first: firstTile.term,
+            second: secondTile.term
+        )
+        completedMatchPairKeysInRound.insert(matchedKey)
+        repairActiveTilesInvariantIfNeeded(for: groupID)
 
         switch currentPhase {
         case .match:
@@ -312,7 +367,8 @@ final class LevelSessionModel {
             registerSuccess(incrementCompletedSteps: true)
         case .matchMistakeReview:
             matchedPairsInEtap += 1
-            let isCleanMatch = !matchMistakeGroupIDs.contains(groupID)
+            let isCleanMatch = !mistakeTileIDsInCurrentRound.contains(firstTile.id)
+                && !mistakeTileIDsInCurrentRound.contains(secondTile.id)
             registerSuccess(incrementCompletedSteps: false, incrementStreak: isCleanMatch)
         case .quiz, .quizMistakeReview:
             return
@@ -322,7 +378,7 @@ final class LevelSessionModel {
         matchLayoutRevision += 1
 
         if activeMatchTiles.isEmpty && remainingMatchPairs.isEmpty {
-            if !matchMistakeGroupIDs.isEmpty {
+            if !matchMistakePairs.isEmpty {
                 schedulePhaseAdvanceToMatchMistakeReview()
             } else {
                 schedulePhaseAdvanceToQuiz()
@@ -330,9 +386,63 @@ final class LevelSessionModel {
         }
     }
 
+    /// Ensures that when multiple pairs of the same multi-synonym group overlap on the board
+    /// (for example `(a, c)` and `(b, c)`) and the user matches across pairs (`a` + `b`),
+    /// the remaining tiles of that group can still be paired as distinct synonyms rather than `[c, c]`.
+    private func repairActiveTilesInvariantIfNeeded(for groupID: String) {
+        let groupIndices = activeMatchTiles.indices.filter { activeMatchTiles[$0].groupID == groupID }
+        let remainingPairCount = groupIndices.count / 2
+        guard remainingPairCount > 0,
+              let group = library.group(withID: groupID),
+              group.terms.count >= 2 else {
+            return
+        }
+
+        var indicesByTermID: [String: [Int]] = [:]
+        for idx in groupIndices {
+            indicesByTermID[activeMatchTiles[idx].term.id, default: []].append(idx)
+        }
+
+        while let (excessTermID, excessIndices) = indicesByTermID.first(where: { $0.value.count > remainingPairCount }),
+              let replaceTileIndex = excessIndices.last {
+            let excessTerm = activeMatchTiles[replaceTileIndex].term
+            let eligibleTerms = group.terms.filter { term in
+                term.id != excessTermID && (indicesByTermID[term.id]?.count ?? 0) < remainingPairCount
+            }
+            guard !eligibleTerms.isEmpty else { break }
+
+            let uncompletedTerms = eligibleTerms.filter { candidate in
+                let candidateKey = MatchPair.makePairKey(groupID: groupID, first: excessTerm, second: candidate)
+                return !completedMatchPairKeysInRound.contains(candidateKey)
+            }
+            let sourcePool = uncompletedTerms.isEmpty ? eligibleTerms : uncompletedTerms
+            let minCount = sourcePool.map { indicesByTermID[$0.id]?.count ?? 0 }.min() ?? 0
+            let leastUsedPool = sourcePool.filter { (indicesByTermID[$0.id]?.count ?? 0) == minCount }
+            guard let replacementTerm = leastUsedPool.randomElement() else { break }
+
+            let oldTileID = activeMatchTiles[replaceTileIndex].id
+            let wasDirty = mistakeTileIDsInCurrentRound.remove(oldTileID) != nil
+            let replacementTile = MatchTile(
+                groupID: groupID,
+                term: replacementTerm,
+                partnerTerm: excessTerm
+            )
+            activeMatchTiles[replaceTileIndex] = replacementTile
+            if wasDirty {
+                mistakeTileIDsInCurrentRound.insert(replacementTile.id)
+            }
+
+            indicesByTermID[excessTermID]?.removeLast()
+            indicesByTermID[replacementTerm.id, default: []].append(replaceTileIndex)
+        }
+    }
+
     // MARK: - Quiz & Mistake Review Handlers
 
-    private func handleStandardQuizSelection(_ option: SynonymTerm) -> QuizSelectionOutcome {
+    private func handleStandardQuizSelection(
+        _ option: SynonymTerm,
+        deferAdvance: Bool
+    ) -> QuizSelectionOutcome {
         guard let question = activeQuizQuestion,
               selectedCorrectOptionID == nil,
               !selectedWrongOptionIDs.contains(option.id) else {
@@ -342,18 +452,27 @@ final class LevelSessionModel {
         if option.id == question.correctAnswer.id {
             selectedCorrectOptionID = option.id
             let cleanHit = selectedWrongOptionIDs.isEmpty
+            let delayMilliseconds = cleanHit ? 240 : 300
             registerSuccess(incrementCompletedSteps: true, incrementStreak: cleanHit)
-            scheduleQuizAdvance(delayMilliseconds: cleanHit ? 240 : 300)
-            return .correct(option)
+            if deferAdvance {
+                hasPendingQuizAdvance = true
+            } else {
+                hasPendingQuizAdvance = false
+                scheduleQuizAdvance(delayMilliseconds: delayMilliseconds)
+            }
+            return .correct(option, minimumDelayMilliseconds: delayMilliseconds)
         } else {
             selectedWrongOptionIDs.insert(option.id)
-            recordQuizMistakeGroup(question.groupID)
+            recordQuizMistake(for: question)
             registerMistake()
             return .wrong(option)
         }
     }
 
-    private func handleMistakeReviewSelection(_ option: SynonymTerm) -> QuizSelectionOutcome {
+    private func handleMistakeReviewSelection(
+        _ option: SynonymTerm,
+        deferAdvance: Bool
+    ) -> QuizSelectionOutcome {
         guard let question = currentReviewQuestion,
               let itemID = currentReviewItemID,
               let itemIndex = mistakeReviewItems.firstIndex(where: { $0.id == itemID }),
@@ -365,14 +484,20 @@ final class LevelSessionModel {
         if option.id == question.correctAnswer.id {
             selectedCorrectOptionID = option.id
             let cleanHit = selectedWrongOptionIDs.isEmpty
+            let delayMilliseconds = cleanHit ? 200 : 280
 
             if cleanHit {
                 mistakeReviewItems[itemIndex].cleanHits += 1
                 registerSuccess(incrementCompletedSteps: false, incrementStreak: true)
             }
 
-            scheduleReviewAdvance(delayMilliseconds: cleanHit ? 200 : 280)
-            return .correct(option)
+            if deferAdvance {
+                hasPendingQuizAdvance = true
+            } else {
+                hasPendingQuizAdvance = false
+                scheduleReviewAdvance(delayMilliseconds: delayMilliseconds)
+            }
+            return .correct(option, minimumDelayMilliseconds: delayMilliseconds)
         } else {
             selectedWrongOptionIDs.insert(option.id)
             mistakeReviewItems[itemIndex].cleanHits = 0
@@ -382,14 +507,51 @@ final class LevelSessionModel {
         }
     }
 
-    private func recordMatchMistakeGroup(_ groupID: String) {
-        guard library.group(withID: groupID) != nil else { return }
-        matchMistakeGroupIDs.insert(groupID)
+    private func recordMatchMistake(for tile: MatchTile) {
+        guard let group = library.group(withID: tile.groupID), group.terms.count >= 2 else { return }
+
+        let partner = activeMatchTiles.first {
+            $0.groupID == tile.groupID
+                && $0.id != tile.id
+                && $0.term.id == tile.partnerTerm?.id
+                && $0.term.id != tile.term.id
+        }?.term ?? activeMatchTiles.first {
+            $0.groupID == tile.groupID
+                && $0.id != tile.id
+                && $0.term.id != tile.term.id
+        }?.term ?? tile.partnerTerm.flatMap { candidate in
+            candidate.id != tile.term.id ? candidate : nil
+        } ?? group.terms.first {
+            $0.id != tile.term.id
+        }
+
+        guard let partner else { return }
+        let key = MatchPair.makePairKey(groupID: group.id, first: tile.term, second: partner)
+        matchMistakePairs[key] = PendingPairSeed(
+            pairKey: key,
+            group: group,
+            firstTerm: tile.term,
+            secondTerm: partner,
+            preferredPromptID: nil
+        )
     }
 
-    private func recordQuizMistakeGroup(_ groupID: String) {
-        guard library.group(withID: groupID) != nil else { return }
-        quizMistakeGroupIDs.insert(groupID)
+    private func recordQuizMistake(for question: QuizQuestion) {
+        guard let group = library.group(withID: question.groupID) else { return }
+        let key = MatchPair.makePairKey(
+            groupID: group.id,
+            first: question.prompt,
+            second: question.correctAnswer
+        )
+        if quizMistakePairs[key] == nil {
+            quizMistakePairs[key] = PendingPairSeed(
+                pairKey: key,
+                group: group,
+                firstTerm: question.prompt,
+                secondTerm: question.correctAnswer,
+                preferredPromptID: question.prompt.id
+            )
+        }
     }
 
     // MARK: - Etap Lifecycle & Stage-Local Mistake Reviews
@@ -402,12 +564,16 @@ final class LevelSessionModel {
         currentQuestionIndex = 0
         selectedWrongOptionIDs = []
         selectedCorrectOptionID = nil
-        matchMistakeGroupIDs = []
+        hasPendingQuizAdvance = false
+        matchMistakePairs = [:]
+        mistakeTileIDsInCurrentRound = []
+        completedMatchPairKeysInRound = []
         matchReviewStageData = nil
-        quizMistakeGroupIDs = []
+        quizMistakePairs = [:]
         mistakeReviewItems = []
         currentReviewQuestion = nil
         currentReviewItemID = nil
+        lastReviewedItemID = nil
         lastReviewedGroupID = nil
 
         guard etaps.indices.contains(currentEtapIndex) else {
@@ -429,7 +595,6 @@ final class LevelSessionModel {
             currentPhase = .match
             currentEtapQuizQuestions = []
             remainingMatchPairs = etap.matchData.pairs
-            activeMatchPairsByGroupID = [:]
             activeMatchTiles = []
             matchedPairsInEtap = 0
             totalPairsInEtap = etap.matchData.pairs.count
@@ -447,10 +612,15 @@ final class LevelSessionModel {
         selectedTile = nil
         wrongTileIDs = []
 
-        let reviewGroups = matchMistakeGroupIDs.compactMap { library.group(withID: $0) }
-        matchMistakeGroupIDs = []
+        let reviewSeeds = Array(matchMistakePairs.values)
+        matchMistakePairs = [:]
+        mistakeTileIDsInCurrentRound = []
+        completedMatchPairKeysInRound = []
 
-        let reviewPairs = reviewGroups.compactMap { makeMatchPair(from: $0) }.shuffled()
+        let reviewPairs = reviewSeeds.map { seed in
+            makeMatchPair(group: seed.group, firstTerm: seed.firstTerm, secondTerm: seed.secondTerm)
+        }.shuffled()
+
         guard !reviewPairs.isEmpty else {
             enterQuizPhase()
             return
@@ -459,7 +629,6 @@ final class LevelSessionModel {
         matchReviewStageData = MatchStageData(pairs: reviewPairs)
         currentPhase = .matchMistakeReview
         remainingMatchPairs = reviewPairs
-        activeMatchPairsByGroupID = [:]
         activeMatchTiles = []
         matchedPairsInEtap = 0
         totalPairsInEtap = reviewPairs.count
@@ -471,16 +640,18 @@ final class LevelSessionModel {
         wrongResetTask?.cancel()
         selectedTile = nil
         wrongTileIDs = []
-        matchMistakeGroupIDs = []
+        matchMistakePairs = [:]
+        mistakeTileIDsInCurrentRound = []
+        completedMatchPairKeysInRound = []
         matchReviewStageData = nil
-        activeMatchPairsByGroupID = [:]
         activeMatchTiles = []
         remainingMatchPairs = []
         matchedPairsInEtap = 0
         totalPairsInEtap = 0
         selectedWrongOptionIDs = []
         selectedCorrectOptionID = nil
-        quizMistakeGroupIDs = []
+        hasPendingQuizAdvance = false
+        quizMistakePairs = [:]
         currentQuestionIndex = 0
 
         guard let etap = currentEtap, etap.quizQuestionCount > 0 else {
@@ -489,7 +660,7 @@ final class LevelSessionModel {
             return
         }
 
-        let builtQuestions = buildQuizQuestions(from: etap.groups.shuffled()).shuffled()
+        let builtQuestions = orderQuizQuestions(buildQuizQuestions(from: etap.groups.shuffled()))
         guard !builtQuestions.isEmpty else {
             currentEtapQuizQuestions = []
             completeCurrentEtap()
@@ -503,18 +674,23 @@ final class LevelSessionModel {
     private func enterQuizMistakeReviewOrCompleteEtap() {
         selectedWrongOptionIDs = []
         selectedCorrectOptionID = nil
+        hasPendingQuizAdvance = false
+        lastReviewedItemID = nil
         lastReviewedGroupID = nil
 
-        let items = quizMistakeGroupIDs.compactMap { groupID -> MistakeReviewItem? in
-            guard let group = library.group(withID: groupID) else { return nil }
-            return MistakeReviewItem(
-                group: group,
+        let items = quizMistakePairs.values.map { seed in
+            MistakeReviewItem(
+                id: seed.pairKey,
+                group: seed.group,
+                firstTerm: seed.firstTerm,
+                secondTerm: seed.secondTerm,
+                preferredInitialPromptID: seed.preferredPromptID,
                 requiredCleanHits: quizReviewMasteryHits,
                 cleanHits: 0,
                 lastPromptID: nil
             )
         }
-        quizMistakeGroupIDs = []
+        quizMistakePairs = [:]
 
         guard !items.isEmpty else {
             completeCurrentEtap()
@@ -533,8 +709,18 @@ final class LevelSessionModel {
             return
         }
 
-        let nonRepeating = unmastered.filter { $0.id != lastReviewedGroupID }
-        let pool = nonRepeating.isEmpty ? unmastered : nonRepeating
+        let previousGroup = lastReviewedGroupID.flatMap { library.group(withID: $0) }
+        let nonConflicting = unmastered.filter { item in
+            guard item.id != lastReviewedItemID else { return false }
+            if let previousGroup {
+                return !library.groupsConflict(previousGroup, item.group)
+            }
+            return true
+        }
+        let nonRepeatingItem = unmastered.filter { $0.id != lastReviewedItemID }
+        let pool = !nonConflicting.isEmpty
+            ? nonConflicting
+            : (!nonRepeatingItem.isEmpty ? nonRepeatingItem : unmastered)
 
         guard let chosen = pool.randomElement(),
               let itemIndex = mistakeReviewItems.firstIndex(where: { $0.id == chosen.id }) else {
@@ -542,16 +728,24 @@ final class LevelSessionModel {
             return
         }
 
-        let group = chosen.group
-        let alternatePrompts = group.terms.filter { $0.id != chosen.lastPromptID }
-        let prompt = (alternatePrompts.isEmpty ? group.terms : alternatePrompts).randomElement() ?? group.terms[0]
-        let validAnswers = group.terms.filter { $0.id != prompt.id }
-        let answer = validAnswers.randomElement() ?? group.terms.last ?? prompt
+        let pairTerms = [chosen.firstTerm, chosen.secondTerm]
+        let prompt: SynonymTerm
+        if chosen.lastPromptID == nil,
+           let preferredID = chosen.preferredInitialPromptID,
+           let preferred = pairTerms.first(where: { $0.id == preferredID }) {
+            prompt = preferred
+        } else if let alternate = pairTerms.first(where: { $0.id != chosen.lastPromptID }) {
+            prompt = alternate
+        } else {
+            prompt = pairTerms.randomElement() ?? chosen.firstTerm
+        }
+        let answer = prompt.id == chosen.firstTerm.id ? chosen.secondTerm : chosen.firstTerm
 
         mistakeReviewItems[itemIndex].lastPromptID = prompt.id
-        lastReviewedGroupID = chosen.id
+        lastReviewedItemID = chosen.id
+        lastReviewedGroupID = chosen.group.id
         currentReviewItemID = chosen.id
-        currentReviewQuestion = makeQuizQuestion(group: group, prompt: prompt, answer: answer)
+        currentReviewQuestion = makeQuizQuestion(group: chosen.group, prompt: prompt, answer: answer)
     }
 
     private func completeCurrentEtap() {
@@ -587,6 +781,7 @@ final class LevelSessionModel {
         currentReviewQuestion = nil
         currentReviewItemID = nil
         matchReviewStageData = nil
+        hasPendingQuizAdvance = false
         isLevelComplete = true
         popBurstTrigger += 1
     }
@@ -598,9 +793,8 @@ final class LevelSessionModel {
 
         var newlyAdded: [MatchTile] = []
 
-        while activeMatchPairsByGroupID.count < targetVisiblePairs,
-              let nextPair = popNextConflictFreePair() {
-            activeMatchPairsByGroupID[nextPair.id] = nextPair
+        while (activeMatchTiles.count + newlyAdded.count) / 2 < targetVisiblePairs,
+              let nextPair = popNextConflictFreePair(pendingAdditions: newlyAdded) {
             newlyAdded.append(nextPair.first)
             newlyAdded.append(nextPair.second)
         }
@@ -614,17 +808,68 @@ final class LevelSessionModel {
         }
     }
 
-    private func popNextConflictFreePair() -> MatchPair? {
+    private func popNextConflictFreePair(pendingAdditions: [MatchTile]) -> MatchPair? {
         guard !remainingMatchPairs.isEmpty else { return nil }
 
-        let activeGroups = activeMatchPairsByGroupID.values.map(\.group)
-        if let index = remainingMatchPairs.firstIndex(where: { candidate in
-            !activeGroups.contains(where: { library.groupsConflict($0, candidate.group) })
-        }) {
-            return remainingMatchPairs.remove(at: index)
+        var activeGroupIDs: Set<String> = []
+        for tile in activeMatchTiles {
+            activeGroupIDs.insert(tile.groupID)
+        }
+        for tile in pendingAdditions {
+            activeGroupIDs.insert(tile.groupID)
+        }
+        let activeGroups = activeGroupIDs.compactMap { library.group(withID: $0) }
+
+        let conflictFreeIndices = remainingMatchPairs.indices.filter { idx in
+            let candidateGroup = remainingMatchPairs[idx].group
+            return !activeGroups.contains { library.groupsConflict($0, candidateGroup) }
         }
 
-        return remainingMatchPairs.removeFirst()
+        if !conflictFreeIndices.isEmpty {
+            // Prioritize groups or polysemous conflict families with >1 remaining queued pair
+            // so e.g. (a, b), (b, c), (a, c) come out sequentially across the etap instead of
+            // bunching up together when the queue runs out of other words.
+            var bestIndex = conflictFreeIndices[0]
+            var bestConflictLoad = 0
+
+            for idx in conflictFreeIndices {
+                let candidateGroup = remainingMatchPairs[idx].group
+                let load = remainingMatchPairs.reduce(0) { acc, other in
+                    acc + (library.groupsConflict(candidateGroup, other.group) ? 1 : 0)
+                }
+                if load > bestConflictLoad {
+                    bestConflictLoad = load
+                    bestIndex = idx
+                }
+            }
+
+            return remainingMatchPairs.remove(at: bestIndex)
+        }
+
+        // End-of-queue fallback: when no other non-conflicting words remain, still emit the pair,
+        // preferring pairs with fewer terms already visible on the board.
+        var visibleTermIDs: Set<String> = []
+        for tile in activeMatchTiles {
+            visibleTermIDs.insert(tile.term.id)
+        }
+        for tile in pendingAdditions {
+            visibleTermIDs.insert(tile.term.id)
+        }
+
+        var bestFallbackIndex = remainingMatchPairs.startIndex
+        var bestDuplicateScore = Int.max
+        for idx in remainingMatchPairs.indices {
+            let pair = remainingMatchPairs[idx]
+            let duplicates = (visibleTermIDs.contains(pair.first.term.id) ? 1 : 0)
+                + (visibleTermIDs.contains(pair.second.term.id) ? 1 : 0)
+            if duplicates < bestDuplicateScore {
+                bestDuplicateScore = duplicates
+                bestFallbackIndex = idx
+                if duplicates == 0 { break }
+            }
+        }
+
+        return remainingMatchPairs.remove(at: bestFallbackIndex)
     }
 
     // MARK: - Feedback & Timers
@@ -677,6 +922,7 @@ final class LevelSessionModel {
 
     private func advanceStandardQuizNow() {
         guard currentPhase == .quiz else { return }
+        hasPendingQuizAdvance = false
         selectedCorrectOptionID = nil
         selectedWrongOptionIDs = []
 
@@ -689,6 +935,7 @@ final class LevelSessionModel {
 
     private func advanceReviewQuizNow() {
         guard currentPhase == .quizMistakeReview else { return }
+        hasPendingQuizAdvance = false
         selectedCorrectOptionID = nil
         selectedWrongOptionIDs = []
         pickNextReviewQuestion()
@@ -717,16 +964,13 @@ final class LevelSessionModel {
         wrongResetTask?.cancel()
     }
 
-    // MARK: - Etap Generation
+    // MARK: - Etap, Match & Quiz Generation
 
     private func buildEtaps(from rounds: [[SynonymGroup]]) -> [LevelEtap] {
         rounds.enumerated().compactMap { index, chunk in
             guard !chunk.isEmpty else { return nil }
             let matchStage = makeMatchStage(from: chunk)
-            let quizCount = chunk.reduce(0) { count, group in
-                guard group.terms.count >= 2 else { return count }
-                return count + (group.terms.count == 2 ? 1 : group.terms.count)
-            }
+            let quizCount = chunk.reduce(0) { $0 + $1.pairCombinationCount }
             return LevelEtap(
                 number: index + 1,
                 groups: chunk,
@@ -737,17 +981,44 @@ final class LevelSessionModel {
     }
 
     private func makeMatchStage(from groups: [SynonymGroup]) -> MatchStageData {
-        let pairs = groups.shuffled().compactMap { makeMatchPair(from: $0) }
+        let pairs = groups.shuffled().flatMap { makeMatchPairs(from: $0) }.shuffled()
         return MatchStageData(pairs: pairs)
     }
 
-    private func makeMatchPair(from group: SynonymGroup) -> MatchPair? {
-        let picked = Array(group.terms.shuffled().prefix(2))
-        guard picked.count == 2 else { return nil }
+    private func makeMatchPairs(from group: SynonymGroup) -> [MatchPair] {
+        let shuffledTerms = group.terms.shuffled()
+        guard shuffledTerms.count >= 2 else { return [] }
+
+        var pairs: [MatchPair] = []
+        pairs.reserveCapacity(group.pairCombinationCount)
+
+        for i in 0..<(shuffledTerms.count - 1) {
+            for j in (i + 1)..<shuffledTerms.count {
+                pairs.append(
+                    makeMatchPair(
+                        group: group,
+                        firstTerm: shuffledTerms[i],
+                        secondTerm: shuffledTerms[j]
+                    )
+                )
+            }
+        }
+
+        return pairs.shuffled()
+    }
+
+    private func makeMatchPair(
+        group: SynonymGroup,
+        firstTerm: SynonymTerm,
+        secondTerm: SynonymTerm
+    ) -> MatchPair {
+        let swapOrder = Bool.random()
+        let left = swapOrder ? secondTerm : firstTerm
+        let right = swapOrder ? firstTerm : secondTerm
         return MatchPair(
             group: group,
-            first: MatchTile(groupID: group.id, term: picked[0]),
-            second: MatchTile(groupID: group.id, term: picked[1])
+            first: MatchTile(groupID: group.id, term: left, partnerTerm: right),
+            second: MatchTile(groupID: group.id, term: right, partnerTerm: left)
         )
     }
 
@@ -755,23 +1026,89 @@ final class LevelSessionModel {
         var questions: [QuizQuestion] = []
 
         for group in groups {
-            guard group.terms.count >= 2 else { continue }
+            let shuffledTerms = group.terms.shuffled()
+            let count = shuffledTerms.count
+            guard count >= 2 else { continue }
 
-            if group.terms.count == 2 {
-                let askFirst = Bool.random()
-                let prompt = askFirst ? group.terms[0] : group.terms[1]
-                let answer = askFirst ? group.terms[1] : group.terms[0]
-                questions.append(makeQuizQuestion(group: group, prompt: prompt, answer: answer))
-            } else {
-                for prompt in group.terms {
-                    let validAnswers = group.terms.filter { $0.id != prompt.id }
-                    guard let chosenAnswer = validAnswers.randomElement() else { continue }
-                    questions.append(makeQuizQuestion(group: group, prompt: prompt, answer: chosenAnswer))
+            for i in 0..<(count - 1) {
+                for j in (i + 1)..<count {
+                    let distance = j - i
+                    let askIFirst = (2 * distance < count) || (2 * distance == count && i < count / 2)
+                    let prompt = askIFirst ? shuffledTerms[i] : shuffledTerms[j]
+                    let answer = askIFirst ? shuffledTerms[j] : shuffledTerms[i]
+                    questions.append(makeQuizQuestion(group: group, prompt: prompt, answer: answer))
                 }
             }
         }
 
         return questions
+    }
+
+    private func orderQuizQuestions(_ questions: [QuizQuestion]) -> [QuizQuestion] {
+        guard questions.count > 2 else { return questions.shuffled() }
+
+        var remaining = questions.shuffled()
+        var ordered: [QuizQuestion] = []
+        ordered.reserveCapacity(remaining.count)
+
+        while !remaining.isEmpty {
+            let candidateIndices = selectNonConflictingQuizIndices(
+                in: remaining,
+                alreadyOrdered: ordered
+            )
+
+            var bestIndex = candidateIndices[0]
+            var bestLoad = 0
+
+            for idx in candidateIndices {
+                guard let candidateGroup = library.group(withID: remaining[idx].groupID) else {
+                    continue
+                }
+                let load = remaining.reduce(0) { acc, other in
+                    guard let otherGroup = library.group(withID: other.groupID) else {
+                        return acc + (other.groupID == candidateGroup.id ? 1 : 0)
+                    }
+                    return acc + (library.groupsConflict(candidateGroup, otherGroup) ? 1 : 0)
+                }
+                if load > bestLoad {
+                    bestLoad = load
+                    bestIndex = idx
+                }
+            }
+
+            ordered.append(remaining.remove(at: bestIndex))
+        }
+
+        return ordered
+    }
+
+    private func selectNonConflictingQuizIndices(
+        in remaining: [QuizQuestion],
+        alreadyOrdered: [QuizQuestion]
+    ) -> [Int] {
+        for windowSize in [2, 1] {
+            guard !alreadyOrdered.isEmpty else { break }
+            let recentSlice = alreadyOrdered.suffix(min(windowSize, alreadyOrdered.count))
+            let recentGroups = recentSlice.compactMap { library.group(withID: $0.groupID) }
+            let recentGroupIDs = Set(recentSlice.map(\.groupID))
+
+            let filtered = remaining.indices.filter { idx in
+                let candidateGroupID = remaining[idx].groupID
+                if recentGroupIDs.contains(candidateGroupID) {
+                    return false
+                }
+                guard let candidateGroup = library.group(withID: candidateGroupID) else {
+                    return true
+                }
+                return !recentGroups.contains { library.groupsConflict($0, candidateGroup) }
+            }
+
+            if !filtered.isEmpty {
+                return filtered
+            }
+        }
+
+        return Array(remaining.indices)
     }
 
     private func makeQuizQuestion(group: SynonymGroup, prompt: SynonymTerm, answer: SynonymTerm) -> QuizQuestion {

@@ -21,12 +21,14 @@ struct LevelPlayView: View {
     @State private var isShowingCallout = false
     @State private var calloutTask: Task<Void, Never>?
     @State private var speechTask: Task<Void, Never>?
+    @State private var quizAdvanceTask: Task<Void, Never>?
     @State private var activeSpeechTaskID: UUID?
     @State private var lastAutoSpokenQuestionID: UUID?
     @State private var isPromptSpeaking = false
 
     private let autoSpeakDelayMilliseconds = 240
     private let reduceMotionAutoSpeakDelayMilliseconds = 150
+    private let postAnswerSettleMilliseconds = 55
 
     init(
         level: GameLevel,
@@ -291,6 +293,8 @@ struct LevelPlayView: View {
         }
         .onDisappear {
             calloutTask?.cancel()
+            quizAdvanceTask?.cancel()
+            quizAdvanceTask = nil
             cancelSpeech()
             session.cancelPendingTasks()
         }
@@ -353,13 +357,17 @@ struct LevelPlayView: View {
         }
     }
 
-    private func cancelSpeech(deactivateAudioSession: Bool = true) {
+    private func stopPromptSpeechTask() {
         speechTask?.cancel()
         speechTask = nil
         activeSpeechTaskID = nil
         if isPromptSpeaking {
             isPromptSpeaking = false
         }
+    }
+
+    private func cancelSpeech(deactivateAudioSession: Bool = true) {
+        stopPromptSpeechTask()
         if deactivateAudioSession {
             speaker.stop()
         } else {
@@ -374,12 +382,7 @@ struct LevelPlayView: View {
             return
         }
 
-        speechTask?.cancel()
-        speechTask = nil
-        activeSpeechTaskID = nil
-        if isPromptSpeaking {
-            isPromptSpeaking = false
-        }
+        stopPromptSpeechTask()
         speaker.speak(spokenTerm.word)
     }
 
@@ -388,24 +391,14 @@ struct LevelPlayView: View {
             if session.isLevelComplete {
                 cancelSpeech(deactivateAudioSession: true)
             } else {
-                speechTask?.cancel()
-                speechTask = nil
-                activeSpeechTaskID = nil
-                if isPromptSpeaking {
-                    isPromptSpeaking = false
-                }
+                stopPromptSpeechTask()
             }
             return
         }
 
-        // Cancel any previous prompt task without abruptly cutting off an in-flight option
-        // pronunciation during the card slide; `scheduleAutoSpeak` will replace it when ready.
-        speechTask?.cancel()
-        speechTask = nil
-        activeSpeechTaskID = nil
-        if isPromptSpeaking {
-            isPromptSpeaking = false
-        }
+        // Cancel any previous prompt task without abruptly cutting off an in-flight match/option
+        // pronunciation during the card slide; `scheduleAutoSpeak` waits cleanly if needed.
+        stopPromptSpeechTask()
         scheduleAutoSpeak(for: question)
     }
 
@@ -464,6 +457,18 @@ struct LevelPlayView: View {
             }
 
             try? await Task.sleep(for: .milliseconds(delayMilliseconds))
+
+            // If the final matched tile from the Match phase is still finishing its word,
+            // let it complete before starting the first Quiz question's prompt.
+            var waitedForPriorSpeech = false
+            while speaker.isSpeaking && !Task.isCancelled {
+                waitedForPriorSpeech = true
+                try? await Task.sleep(for: .milliseconds(30))
+            }
+            if waitedForPriorSpeech && !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(55))
+            }
+
             guard !Task.isCancelled,
                   activeSpeechTaskID == taskID,
                   scenePhase == .active,
@@ -494,21 +499,52 @@ struct LevelPlayView: View {
         guard let question = session.activeQuizQuestion else { return }
 
         let shouldSpeakOption = !isVoiceOverEnabled && scenePhase == .active && !isAssistantOpen
-        let outcome = session.selectQuizOption(option)
+        let outcome = session.selectQuizOption(option, deferAdvance: shouldSpeakOption)
 
         switch outcome {
         case .ignored:
             return
-        case .wrong(let tappedOption), .correct(let tappedOption):
+
+        case .wrong(let tappedOption):
             lastAutoSpokenQuestionID = question.id
             guard shouldSpeakOption else { return }
-            speechTask?.cancel()
-            speechTask = nil
-            activeSpeechTaskID = nil
-            if isPromptSpeaking {
-                isPromptSpeaking = false
-            }
+            stopPromptSpeechTask()
             speaker.speak(tappedOption.word)
+
+        case .correct(let tappedOption, let minimumDelayMilliseconds):
+            lastAutoSpokenQuestionID = question.id
+            guard shouldSpeakOption else { return }
+            stopPromptSpeechTask()
+            quizAdvanceTask?.cancel()
+
+            let expectedSessionID = session.sessionID
+            let expectedQuestionID = question.id
+            let word = tappedOption.word
+            let settleMilliseconds = postAnswerSettleMilliseconds
+
+            quizAdvanceTask = Task {
+                let startedAt = ContinuousClock.now
+                let finishedNaturally = await speaker.speakAndWait(word)
+                guard !Task.isCancelled else { return }
+
+                let elapsed = startedAt.duration(to: ContinuousClock.now)
+                let remainingMinimum = Duration.milliseconds(minimumDelayMilliseconds) - elapsed
+                let postSettle: Duration = finishedNaturally
+                    ? .milliseconds(settleMilliseconds)
+                    : .zero
+                let extraWait = max(remainingMinimum, postSettle)
+                if extraWait > .zero {
+                    try? await Task.sleep(for: extraWait)
+                }
+
+                guard !Task.isCancelled,
+                      session.sessionID == expectedSessionID,
+                      session.activeQuizQuestion?.id == expectedQuestionID else {
+                    return
+                }
+                quizAdvanceTask = nil
+                session.advancePendingQuizQuestion()
+            }
         }
     }
 
@@ -547,6 +583,8 @@ struct LevelPlayView: View {
     private func closeLevel() {
         isAssistantOpen = false
         calloutTask?.cancel()
+        quizAdvanceTask?.cancel()
+        quizAdvanceTask = nil
         cancelSpeech()
         session.cancelPendingTasks()
         onClose()
