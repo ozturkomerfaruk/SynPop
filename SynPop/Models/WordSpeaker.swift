@@ -439,6 +439,8 @@ final class WordSpeaker {
         private let synthesisFallbackSeconds: Double = 0.50
         private let maxCachedClips = 64
         private let maxCachedFrames = 1_000_000
+        private let standardPlaybackVolume: Float = 1.0
+        private let mixedPlaybackVolume: Float = 0.75
 
         // Exclusively accessed on `queue`.
         private var bufferSynthesizer: AVSpeechSynthesizer?
@@ -585,6 +587,7 @@ final class WordSpeaker {
                 }
 
                 playerNode.stop()
+                playerNode.volume = 0.0
                 activePlaybackToken = token
 
                 playerNode.scheduleBuffer(
@@ -808,6 +811,7 @@ final class WordSpeaker {
                 }
 
                 playerNode.stop()
+                playerNode.volume = resolvedPlaybackVolumeOnQueue()
                 activePlaybackToken = token
 
                 let duration = Double(buffer.frameLength) / buffer.format.sampleRate
@@ -868,6 +872,7 @@ final class WordSpeaker {
             guard isCurrent(token: token) else { return }
             let utterance = AVSpeechUtterance(string: text)
             utterance.voice = resolveVoiceOnQueue()
+            utterance.volume = resolvedPlaybackVolumeOnQueue()
             utterance.rate = rate
             utterance.pitchMultiplier = 1.0
             utterance.preUtteranceDelay = 0
@@ -1229,6 +1234,7 @@ final class WordSpeaker {
                 return bufferSynthesizer
             }
             let created = AVSpeechSynthesizer()
+            created.usesApplicationAudioSession = true
             bufferSynthesizer = created
             return created
         }
@@ -1238,6 +1244,7 @@ final class WordSpeaker {
                 return directSynthesizer
             }
             let created = AVSpeechSynthesizer()
+            created.usesApplicationAudioSession = true
             created.delegate = self
             directSynthesizer = created
             return created
@@ -1313,12 +1320,23 @@ final class WordSpeaker {
             sessionObservers = [interruptionObserver, mediaResetObserver]
         }
 
+        private func resolvedPlaybackVolumeOnQueue() -> Float {
+            AVAudioSession.sharedInstance().isOtherAudioPlaying
+                ? mixedPlaybackVolume
+                : standardPlaybackVolume
+        }
+
         private func configureAudioSessionOnQueue(mode: AudioSessionMode) {
             registerAudioSessionObserversIfNeededOnQueue()
-            guard audioSessionMode != mode else { return }
-            let options: AVAudioSession.CategoryOptions = mode == .warmUp ? [.mixWithOthers] : [.duckOthers]
+            guard mode != .inactive, audioSessionMode != mode else { return }
+            if audioSessionMode != .inactive {
+                // Both `.warmUp` and `.playback` share the same non-ducking `.mixWithOthers`
+                // session configuration, so switching modes requires no CoreAudio reconfiguration.
+                audioSessionMode = mode
+                return
+            }
             let session = AVAudioSession.sharedInstance()
-            try? session.setCategory(.playback, mode: .spokenAudio, options: options)
+            try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             if (try? session.setActive(true)) != nil {
                 audioSessionMode = mode
             }
