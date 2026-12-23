@@ -13,6 +13,7 @@ struct LevelPlayView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverEnabled
     @State private var session: LevelSessionModel
     @State private var isAssistantOpen = false
@@ -27,7 +28,8 @@ struct LevelPlayView: View {
     @State private var isPromptSpeaking = false
     @State private var pendingAdvanceQuestionID: UUID?
 
-    private let autoSpeakDelayMilliseconds = 160
+    private let autoSpeakDelayMilliseconds = 240
+    private let reduceMotionAutoSpeakDelayMilliseconds = 150
     private let postAnswerSpeechAdvanceDelayMilliseconds = 60
 
     init(
@@ -212,7 +214,6 @@ struct LevelPlayView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .transition(.opacity)
                     } else if let question = session.activeQuizQuestion {
-                        Spacer(minLength: 0)
                         VStack(spacing: 10) {
                             if let reviewItem = session.currentReviewItem {
                                 MistakeReviewBannerView(
@@ -222,37 +223,35 @@ struct LevelPlayView: View {
                                 )
                             }
 
-                            QuizStageView(
-                                question: question,
-                                theme: level.theme,
-                                selectedCorrectID: session.selectedCorrectOptionID,
-                                selectedWrongIDs: session.selectedWrongOptionIDs,
-                                isSpeaking: isPromptSpeaking,
-                                isInteractionLocked: isQuizInteractionLocked,
-                                onSpeak: {
-                                    speakQuestionManually(question)
-                                },
-                                onSelect: handleQuizOptionSelection
-                            )
-                            .id(question.id)
-                            .transition(.asymmetric(
-                                insertion: .move(edge: .trailing).combined(with: .opacity),
-                                removal: .move(edge: .leading).combined(with: .opacity)
-                            ))
+                            ZStack {
+                                QuizStageView(
+                                    question: question,
+                                    theme: level.theme,
+                                    selectedCorrectID: session.selectedCorrectOptionID,
+                                    selectedWrongIDs: session.selectedWrongOptionIDs,
+                                    isSpeaking: isPromptSpeaking,
+                                    isInteractionLocked: isQuizInteractionLocked,
+                                    onSpeak: {
+                                        speakQuestionManually(question)
+                                    },
+                                    onSelect: handleQuizOptionSelection
+                                )
+                                .id(question.id)
+                                .transition(quizQuestionTransition)
+                            }
                         }
+                        .animation(quizQuestionAnimation, value: question.id)
                         .padding(.horizontal, 12)
-                        .frame(maxWidth: 500)
+                        .frame(maxWidth: 500, maxHeight: .infinity)
                         .transition(.opacity)
-                        Spacer(minLength: 0)
                     }
                 }
                 .padding(.top, 4)
                 .padding(.bottom, 2)
                 .frame(maxWidth: 680, maxHeight: .infinity)
-                .animation(.easeInOut(duration: 0.25), value: session.currentEtapIndex)
-                .animation(.easeInOut(duration: 0.24), value: session.currentPhase)
-                .animation(.easeInOut(duration: 0.22), value: session.activeQuizQuestion?.id)
-                .animation(.spring(response: 0.42, dampingFraction: 0.78), value: session.isLevelComplete)
+                .animation(reduceMotion ? .easeInOut(duration: 0.16) : .easeInOut(duration: 0.25), value: session.currentEtapIndex)
+                .animation(reduceMotion ? .easeInOut(duration: 0.16) : .easeInOut(duration: 0.24), value: session.currentPhase)
+                .animation(reduceMotion ? .easeInOut(duration: 0.20) : .spring(response: 0.42, dampingFraction: 0.78), value: session.isLevelComplete)
 
                 if isShowingCallout && !session.isLevelComplete {
                     Text(visibleCallout)
@@ -285,12 +284,19 @@ struct LevelPlayView: View {
         .onChange(of: session.popCalloutID, triggerCallout)
         .onChange(of: session.isLevelComplete, handleLevelCompletion)
         .onChange(of: session.currentMatchData?.id) {
-            isMatchInteractionLocked = false
+            if isMatchInteractionLocked {
+                isMatchInteractionLocked = false
+            }
         }
         .onChange(of: session.activeQuizQuestion?.id, initial: true) {
             handleQuizQuestionChange()
         }
         .onChange(of: session.assistantContextKey, initial: true, handleAssistantContextChange)
+        .onChange(of: isAssistantOpen) { _, nowOpen in
+            if nowOpen, let questionID = session.activeQuizQuestion?.id {
+                lastAutoSpokenQuestionID = questionID
+            }
+        }
         .onChange(of: scenePhase) { _, newPhase in
             handleScenePhaseChange(newPhase)
         }
@@ -300,6 +306,26 @@ struct LevelPlayView: View {
             pendingAdvanceQuestionID = nil
             session.cancelPendingTasks()
         }
+    }
+
+    private var quizQuestionTransition: AnyTransition {
+        if reduceMotion {
+            return .opacity
+        }
+        return .asymmetric(
+            insertion: .move(edge: .trailing).combined(with: .opacity),
+            removal: .move(edge: .leading).combined(with: .opacity)
+        )
+    }
+
+    private var quizQuestionAnimation: Animation {
+        reduceMotion
+            ? .easeInOut(duration: 0.14)
+            : .easeInOut(duration: 0.22)
+    }
+
+    private var effectiveAutoSpeakDelayMilliseconds: Int {
+        reduceMotion ? reduceMotionAutoSpeakDelayMilliseconds : autoSpeakDelayMilliseconds
     }
 
     private var modeBadgeGradient: LinearGradient {
@@ -339,14 +365,27 @@ struct LevelPlayView: View {
         }
     }
 
-    private func cancelSpeechAndUnlock() {
+    private func cancelSpeechAndUnlock(
+        deactivateAudioSession: Bool = true,
+        keepQuizLock: Bool = false
+    ) {
         speechTask?.cancel()
         speechTask = nil
         activeSpeechTaskID = nil
-        isPromptSpeaking = false
-        isMatchInteractionLocked = false
-        isQuizInteractionLocked = false
-        speaker.stop()
+        if isPromptSpeaking {
+            isPromptSpeaking = false
+        }
+        if isMatchInteractionLocked {
+            isMatchInteractionLocked = false
+        }
+        if !keepQuizLock && isQuizInteractionLocked {
+            isQuizInteractionLocked = false
+        }
+        if deactivateAudioSession {
+            speaker.stop()
+        } else {
+            speaker.cancelCurrentSpeech()
+        }
     }
 
     private func handleMatchTileTap(_ tile: MatchTile) {
@@ -404,13 +443,18 @@ struct LevelPlayView: View {
     }
 
     private func handleQuizQuestionChange() {
-        cancelSpeechAndUnlock()
         pendingAdvanceQuestionID = nil
 
         guard let question = session.activeQuizQuestion else {
+            cancelSpeechAndUnlock(deactivateAudioSession: session.isLevelComplete)
             return
         }
 
+        let willAutoSpeak = shouldAutoSpeak(for: question)
+        cancelSpeechAndUnlock(
+            deactivateAudioSession: false,
+            keepQuizLock: willAutoSpeak
+        )
         scheduleAutoSpeak(for: question)
     }
 
@@ -445,36 +489,53 @@ struct LevelPlayView: View {
         }
     }
 
+    private func shouldAutoSpeak(for question: QuizQuestion) -> Bool {
+        !isVoiceOverEnabled
+            && scenePhase == .active
+            && !isAssistantOpen
+            && lastAutoSpokenQuestionID != question.id
+            && session.selectedCorrectOptionID == nil
+    }
+
     private func scheduleAutoSpeak(for question: QuizQuestion) {
-        guard !isVoiceOverEnabled,
-              scenePhase == .active,
-              !isAssistantOpen,
-              lastAutoSpokenQuestionID != question.id,
-              session.selectedCorrectOptionID == nil else {
-            isPromptSpeaking = false
-            isQuizInteractionLocked = false
+        guard shouldAutoSpeak(for: question) else {
+            if isPromptSpeaking {
+                isPromptSpeaking = false
+            }
+            if isQuizInteractionLocked {
+                isQuizInteractionLocked = false
+            }
             return
         }
 
         let taskID = UUID()
         speechTask?.cancel()
         activeSpeechTaskID = taskID
-        isPromptSpeaking = false
-        isQuizInteractionLocked = true
+        if isPromptSpeaking {
+            isPromptSpeaking = false
+        }
+        if !isQuizInteractionLocked {
+            isQuizInteractionLocked = true
+        }
 
         let questionID = question.id
         let word = question.prompt.word
+        let delayMilliseconds = effectiveAutoSpeakDelayMilliseconds
 
         speechTask = Task {
             defer {
                 if activeSpeechTaskID == taskID {
                     activeSpeechTaskID = nil
-                    isPromptSpeaking = false
-                    isQuizInteractionLocked = false
+                    if isPromptSpeaking {
+                        isPromptSpeaking = false
+                    }
+                    if isQuizInteractionLocked {
+                        isQuizInteractionLocked = false
+                    }
                 }
             }
 
-            try? await Task.sleep(for: .milliseconds(autoSpeakDelayMilliseconds))
+            try? await Task.sleep(for: .milliseconds(delayMilliseconds))
             guard !Task.isCancelled,
                   activeSpeechTaskID == taskID,
                   scenePhase == .active,
@@ -573,8 +634,10 @@ struct LevelPlayView: View {
 
                 pendingAdvanceQuestionID = nil
                 activeSpeechTaskID = nil
-                isQuizInteractionLocked = false
                 session.completePendingQuizAdvance()
+                if session.activeQuizQuestion == nil || session.activeQuizQuestion?.id == questionID {
+                    isQuizInteractionLocked = false
+                }
             }
         }
     }
@@ -629,9 +692,6 @@ struct LevelPlayView: View {
 
     private func prepareAssistantContext() -> AssistantContext {
         cancelSpeechAndUnlock()
-        if let questionID = session.activeQuizQuestion?.id {
-            lastAutoSpokenQuestionID = questionID
-        }
         let contextKey = session.assistantContextKey
         assistant.syncContext(key: contextKey)
 

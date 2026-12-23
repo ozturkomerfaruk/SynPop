@@ -382,8 +382,12 @@ final class WordAssistantModel {
         activeGenerationID = nil
         activeStreamingMessageID = nil
         activeRegenerationRestore = nil
-        isGenerating = false
-        messages.removeAll()
+        if isGenerating {
+            isGenerating = false
+        }
+        if !messages.isEmpty {
+            messages.removeAll()
+        }
         session = nil
         sessionTurnCount = 0
         lastCachedExchange = nil
