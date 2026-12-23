@@ -19,9 +19,10 @@ final class WordAssistantModel {
     }
 
     private static let maxTurnsPerSession = 4
-    private static let cachePromptVersion = 1
-    private static let defaultMaxResponseTokens = 160
-    private static let warmMaxResponseTokens = 110
+    private static let cachePromptVersion = 2
+    private static let defaultMaxResponseTokens = 120
+    private static let warmMaxResponseTokens = 90
+    private static let generationTemperature = 0.2
     private static let streamUpdateInterval: Duration = .milliseconds(80)
 
     private(set) var messages: [AssistantMessage] = []
@@ -565,35 +566,50 @@ final class WordAssistantModel {
         assistantMessageID: UUID,
         remainingRetries: Int,
         overridePrompt: String? = nil,
-        overrideSession: LanguageModelSession? = nil
+        overrideSession: LanguageModelSession? = nil,
+        useStructuredOutput: Bool? = nil
     ) async {
         let activeSession = overrideSession ?? ensureSession()
+        let shouldUseStructuredOutput = useStructuredOutput ?? (matchedTerm != nil)
         let promptText = overridePrompt ?? buildPrompt(
             rawInput: rawInput,
             matchedTerm: matchedTerm,
-            cachedFollowUpContext: cachedFollowUpContext
+            cachedFollowUpContext: cachedFollowUpContext,
+            useStructuredOutput: shouldUseStructuredOutput
         )
         let maxTokens = thermalStateProvider() == .serious
             ? Self.warmMaxResponseTokens
             : Self.defaultMaxResponseTokens
-        let options = GenerationOptions(temperature: 0.4, maximumResponseTokens: maxTokens)
+        let options = GenerationOptions(
+            temperature: Self.generationTemperature,
+            maximumResponseTokens: maxTokens
+        )
 
         do {
-            let clock = ContinuousClock()
-            var lastUIUpdate = clock.now - Self.streamUpdateInterval
-            var latestContent = ""
-
-            let stream = activeSession.streamResponse(to: Prompt(promptText), options: options)
-            for try await snapshot in stream {
-                if Task.isCancelled { break }
-                latestContent = snapshot.content
-                let now = clock.now
-                if now - lastUIUpdate >= Self.streamUpdateInterval {
-                    lastUIUpdate = now
-                    updateMessage(id: assistantMessageID) { message in
-                        message.text = latestContent
-                    }
+            let latestContent: String
+            if shouldUseStructuredOutput {
+                if prefersTurkishInstructions {
+                    latestContent = try await streamStructuredTurkishAnswer(
+                        session: activeSession,
+                        promptText: promptText,
+                        options: options,
+                        assistantMessageID: assistantMessageID
+                    )
+                } else {
+                    latestContent = try await streamStructuredEnglishAnswer(
+                        session: activeSession,
+                        promptText: promptText,
+                        options: options,
+                        assistantMessageID: assistantMessageID
+                    )
                 }
+            } else {
+                latestContent = try await streamPlainTextAnswer(
+                    session: activeSession,
+                    promptText: promptText,
+                    options: options,
+                    assistantMessageID: assistantMessageID
+                )
             }
 
             if !Task.isCancelled && !latestContent.isEmpty {
@@ -629,6 +645,27 @@ final class WordAssistantModel {
                 removeIfEmpty: true,
                 restoreState: activeRegenerationRestore
             )
+        } catch is GeneratedContent.ParsingError {
+            if shouldUseStructuredOutput && remainingRetries > 0 {
+                clearMessageText(id: assistantMessageID)
+                await streamAnswer(
+                    rawInput: rawInput,
+                    matchedTerm: matchedTerm,
+                    cacheKey: cacheKey,
+                    cachedFollowUpContext: cachedFollowUpContext,
+                    assistantMessageID: assistantMessageID,
+                    remainingRetries: remainingRetries - 1,
+                    overridePrompt: overridePrompt,
+                    overrideSession: overrideSession,
+                    useStructuredOutput: false
+                )
+                return
+            }
+            failOrRestoreMessage(
+                id: assistantMessageID,
+                text: "Yanıt biçimlendirilemedi. Lütfen tekrar dene.",
+                fallbackQuery: matchedTerm?.word ?? rawInput
+            )
         } catch let error as LanguageModelError {
             switch error {
             case .contextSizeExceeded:
@@ -642,13 +679,36 @@ final class WordAssistantModel {
                         cacheKey: cacheKey,
                         cachedFollowUpContext: cachedFollowUpContext,
                         assistantMessageID: assistantMessageID,
-                        remainingRetries: remainingRetries - 1
+                        remainingRetries: remainingRetries - 1,
+                        useStructuredOutput: shouldUseStructuredOutput
                     )
                     return
                 }
                 failOrRestoreMessage(
                     id: assistantMessageID,
                     text: "Sohbet geçmişi doldu. Üstten sohbeti temizleyip tekrar sorabilirsin.",
+                    fallbackQuery: matchedTerm?.word ?? rawInput
+                )
+
+            case .unsupportedGenerationGuide, .unsupportedCapability:
+                if shouldUseStructuredOutput && remainingRetries > 0 {
+                    clearMessageText(id: assistantMessageID)
+                    await streamAnswer(
+                        rawInput: rawInput,
+                        matchedTerm: matchedTerm,
+                        cacheKey: cacheKey,
+                        cachedFollowUpContext: cachedFollowUpContext,
+                        assistantMessageID: assistantMessageID,
+                        remainingRetries: remainingRetries - 1,
+                        overridePrompt: overridePrompt,
+                        overrideSession: overrideSession,
+                        useStructuredOutput: false
+                    )
+                    return
+                }
+                failOrRestoreMessage(
+                    id: assistantMessageID,
+                    text: "Yerel modelden yanıt alınamadı. Aşağıdan çevrimdışı çeviriye bakabilirsin.",
                     fallbackQuery: matchedTerm?.word ?? rawInput
                 )
 
@@ -670,7 +730,8 @@ final class WordAssistantModel {
                         cacheKey: fallbackCacheKey,
                         cachedFollowUpContext: cachedFollowUpContext,
                         assistantMessageID: assistantMessageID,
-                        remainingRetries: remainingRetries - 1
+                        remainingRetries: remainingRetries - 1,
+                        useStructuredOutput: shouldUseStructuredOutput
                     )
                     return
                 }
@@ -692,8 +753,8 @@ final class WordAssistantModel {
                         )
                     )
                     let neutralPrompt = prefersTurkishInstructions
-                        ? "İngilizce sözlük maddesi olarak \"\(wordToDefine)\" ifadesinin Türkçe karşılığını ve kısa bir örnek cümlesini yaz."
-                        : "Define the English dictionary term \"\(wordToDefine)\" briefly with one short example sentence."
+                        ? "İngilizce \"\(wordToDefine)\" ifadesinin kısa Türkçe karşılığını (1-5 kelime), \"\(wordToDefine)\" geçen 1 kısa İngilizce örnek cümleyi ve Türkçe çevirisini yaz."
+                        : "Give a brief meaning (3-8 words) of \"\(wordToDefine)\" and one short English example sentence."
                     clearMessageText(id: assistantMessageID)
                     await streamAnswer(
                         rawInput: rawInput,
@@ -703,7 +764,8 @@ final class WordAssistantModel {
                         assistantMessageID: assistantMessageID,
                         remainingRetries: remainingRetries - 1,
                         overridePrompt: neutralPrompt,
-                        overrideSession: cleanSession
+                        overrideSession: cleanSession,
+                        useStructuredOutput: matchedTerm != nil
                     )
                     return
                 }
@@ -774,6 +836,205 @@ final class WordAssistantModel {
         }
     }
 
+    private func streamStructuredTurkishAnswer(
+        session: LanguageModelSession,
+        promptText: String,
+        options: GenerationOptions,
+        assistantMessageID: UUID
+    ) async throws -> String {
+        let clock = ContinuousClock()
+        var lastUIUpdate = clock.now - Self.streamUpdateInterval
+        var latestContent = ""
+
+        let stream = session.streamResponse(
+            to: Prompt(promptText),
+            generating: TurkishTermExplanation.self,
+            options: options
+        )
+        for try await snapshot in stream {
+            if Task.isCancelled { break }
+            let formatted = Self.formatTurkishExplanation(
+                meaning: snapshot.content.turkishMeaning,
+                example: snapshot.content.englishExample,
+                translation: snapshot.content.turkishTranslation
+            )
+            guard !formatted.isEmpty else { continue }
+            latestContent = formatted
+            let now = clock.now
+            if now - lastUIUpdate >= Self.streamUpdateInterval {
+                lastUIUpdate = now
+                updateMessage(id: assistantMessageID) { message in
+                    message.text = latestContent
+                }
+            }
+        }
+        return latestContent
+    }
+
+    private func streamStructuredEnglishAnswer(
+        session: LanguageModelSession,
+        promptText: String,
+        options: GenerationOptions,
+        assistantMessageID: UUID
+    ) async throws -> String {
+        let clock = ContinuousClock()
+        var lastUIUpdate = clock.now - Self.streamUpdateInterval
+        var latestContent = ""
+
+        let stream = session.streamResponse(
+            to: Prompt(promptText),
+            generating: EnglishTermExplanation.self,
+            options: options
+        )
+        for try await snapshot in stream {
+            if Task.isCancelled { break }
+            let formatted = Self.formatEnglishExplanation(
+                meaning: snapshot.content.meaning,
+                example: snapshot.content.englishExample
+            )
+            guard !formatted.isEmpty else { continue }
+            latestContent = formatted
+            let now = clock.now
+            if now - lastUIUpdate >= Self.streamUpdateInterval {
+                lastUIUpdate = now
+                updateMessage(id: assistantMessageID) { message in
+                    message.text = latestContent
+                }
+            }
+        }
+        return latestContent
+    }
+
+    private func streamPlainTextAnswer(
+        session: LanguageModelSession,
+        promptText: String,
+        options: GenerationOptions,
+        assistantMessageID: UUID
+    ) async throws -> String {
+        let clock = ContinuousClock()
+        var lastUIUpdate = clock.now - Self.streamUpdateInterval
+        var latestContent = ""
+
+        let stream = session.streamResponse(to: Prompt(promptText), options: options)
+        for try await snapshot in stream {
+            if Task.isCancelled { break }
+            latestContent = snapshot.content
+            let now = clock.now
+            if now - lastUIUpdate >= Self.streamUpdateInterval {
+                lastUIUpdate = now
+                updateMessage(id: assistantMessageID) { message in
+                    message.text = latestContent
+                }
+            }
+        }
+        return latestContent
+    }
+
+    private static func formatTurkishExplanation(
+        meaning rawMeaning: String?,
+        example rawExample: String?,
+        translation rawTranslation: String?
+    ) -> String {
+        let meaning = sanitizeField(
+            rawMeaning,
+            strippingPrefixes: ["anlamı:", "anlami:", "türkçe anlamı:", "turkce anlami:", "meaning:"]
+        )
+        let example = sanitizeField(
+            rawExample,
+            strippingPrefixes: ["örnek:", "ornek:", "örnek cümle:", "ornek cumle:", "example:"],
+            stripAsterisks: true
+        )
+        var translation = sanitizeField(
+            rawTranslation,
+            strippingPrefixes: ["çeviri:", "ceviri:", "türkçesi:", "turkcesi:", "translation:"],
+            stripAsterisks: true,
+            stripOuterParentheses: true
+        )
+
+        if !example.isEmpty, translation.caseInsensitiveCompare(example) == .orderedSame {
+            translation = ""
+        }
+
+        var sections: [String] = []
+        if !meaning.isEmpty {
+            sections.append("**Anlamı:** \(meaning)")
+        }
+        if !example.isEmpty {
+            if !translation.isEmpty {
+                sections.append("**Örnek:** *\(example)*\n*(\(translation))*")
+            } else {
+                sections.append("**Örnek:** *\(example)*")
+            }
+        } else if !translation.isEmpty {
+            sections.append("**Örnek:** \(translation)")
+        }
+
+        return sections.joined(separator: "\n\n")
+    }
+
+    private static func formatEnglishExplanation(
+        meaning rawMeaning: String?,
+        example rawExample: String?
+    ) -> String {
+        let meaning = sanitizeField(
+            rawMeaning,
+            strippingPrefixes: ["meaning:", "definition:"]
+        )
+        let example = sanitizeField(
+            rawExample,
+            strippingPrefixes: ["example:", "example sentence:"],
+            stripAsterisks: true
+        )
+
+        var sections: [String] = []
+        if !meaning.isEmpty {
+            sections.append("**Meaning:** \(meaning)")
+        }
+        if !example.isEmpty {
+            sections.append("**Example:** *\(example)*")
+        }
+        return sections.joined(separator: "\n\n")
+    }
+
+    private static func sanitizeField(
+        _ raw: String?,
+        strippingPrefixes prefixes: [String],
+        stripAsterisks: Bool = false,
+        stripOuterParentheses: Bool = false
+    ) -> String {
+        guard let raw else { return "" }
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if stripAsterisks {
+            text = text.replacingOccurrences(of: "*", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if stripOuterParentheses, text.hasPrefix("("), text.hasSuffix(")"), text.count >= 2 {
+            text = String(text.dropFirst().dropLast())
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if text.count >= 2,
+           (text.hasPrefix("\"") && text.hasSuffix("\""))
+            || (text.hasPrefix("“") && text.hasSuffix("”")) {
+            text = String(text.dropFirst().dropLast())
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        let lower = text.lowercased()
+        for prefix in prefixes {
+            if lower.hasPrefix(prefix) {
+                text = String(text.dropFirst(prefix.count))
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                break
+            }
+        }
+
+        if stripAsterisks {
+            text = text.replacingOccurrences(of: "*", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return text
+    }
+
     private func cachedLookup(for term: SynonymTerm) -> (key: String, entry: CachedAssistantAnswer)? {
         let primaryLanguage = preferredLanguageCode
         let primaryKey = termCacheKey(for: term, languageCode: primaryLanguage)
@@ -816,46 +1077,54 @@ final class WordAssistantModel {
     private func buildPrompt(
         rawInput: String,
         matchedTerm: SynonymTerm?,
-        cachedFollowUpContext: CachedExchangeContext?
+        cachedFollowUpContext: CachedExchangeContext?,
+        useStructuredOutput: Bool
     ) -> String {
         if let term = matchedTerm {
             if prefersTurkishInstructions {
-                if let hint = term.hint {
-                    return "İngilizce \"\(term.word)\" ifadesinin \"(\(hint))\" bağlamındaki Türkçe anlamını ve örnek cümlesini yaz."
+                let contextNote = term.hint.map { " yalnızca \"\($0)\" bağlamında" } ?? ""
+                if useStructuredOutput {
+                    return "İngilizce \"\(term.word)\" ifadesini\(contextNote) açıkla. Kısa Türkçe karşılık (1-5 kelime), \"\(term.word)\" geçen 1 kısa İngilizce örnek cümle ve Türkçe çevirisini ver. İngilizce eş anlamlı yazma."
                 }
-                return "İngilizce \"\(term.word)\" ifadesinin Türkçe anlamını ve örnek cümlesini yaz."
+                return """
+                    İngilizce "\(term.word)" ifadesini\(contextNote) çok kısa açıkla.
+                    Sadece şu 2 satırı yaz, gereksiz cümle ekleme, İngilizce eş anlamlı yazma:
+                    **Anlamı:** <1-5 kelimelik Türkçe karşılık>
+                    **Örnek:** *<"\(term.word)" içeren 1 kısa İngilizce cümle>*
+                    *(<Türkçe çevirisi>)*
+                    """
             }
 
-            if let hint = term.hint {
-                return "Explain the English dictionary term \"\(term.word)\" in the context of \"(\(hint))\" with one short example sentence."
-            }
-            return "Explain the English dictionary term \"\(term.word)\" briefly with one short example sentence."
+            let contextNote = term.hint.map { " only in the context of \"\($0)\"" } ?? ""
+            return "Give a very brief meaning (3-8 words) of \"\(term.word)\"\(contextNote) and one short English example sentence using \"\(term.word)\". Do not list synonyms."
         }
 
         if let prior = cachedFollowUpContext {
             if prefersTurkishInstructions {
                 return """
-                    Kullanıcı az önce "\(prior.term)" ifadesini sordu ve şu açıklama verildi:
+                    Az önce sorulan ifade: "\(prior.term)"
+                    Verilen açıklama:
                     \(prior.answer)
 
-                    Kullanıcının takip sorusu: \(rawInput)
-                    İngilizce eş anlamlı kelime vermeden kısa ve net Türkçe cevap ver.
+                    Takip sorusu: \(rawInput)
+                    En fazla 2 kısa cümleyle, gereksiz giriş yapmadan, İngilizce eş anlamlı vermeden cevap ver. Örnek istenirse önce kısa bir İngilizce cümle, altına Türkçe çevirisini yaz.
                     """
             }
 
             return """
-                The user just asked about "\(prior.term)" and received this explanation:
+                Previous term: "\(prior.term)"
+                Previous answer:
                 \(prior.answer)
 
-                Follow-up question: \(rawInput)
-                Answer briefly without listing English synonyms.
+                Follow-up: \(rawInput)
+                Reply in at most 2 short sentences without listing English synonyms.
                 """
         }
 
         if prefersTurkishInstructions {
-            return rawInput
+            return "\(rawInput)\n(En fazla 2 kısa cümleyle, gereksiz giriş yapmadan, İngilizce eş anlamlı vermeden cevap ver. Örnek istenirse önce kısa bir İngilizce cümle, altına Türkçe çevirisini yaz.)"
         }
-        return "Explain this English vocabulary question briefly without listing synonyms: \(rawInput)"
+        return "Answer in at most 2 short sentences without listing synonyms: \(rawInput)"
     }
 
     private func updateMessage(id: UUID, mutate: (inout AssistantMessage) -> Void) {
@@ -925,26 +1194,50 @@ final class WordAssistantModel {
     }
 
     private static let turkishInstructions = """
-        Sen bir İngilizce-Türkçe kelime sözlüğü asistanısın.
-        Kullanıcı bir İngilizce kelime veya ifade sorduğunda şu formatta kısa ve net Türkçe cevap ver:
-        **Anlamı:** Kelimenin Türkçe anlamı, kelime türü ve varsa kısa kullanım bağlamı.
-        **Örnek:** Sorulan ifadeyi içeren 1 kısa İngilizce cümle ve altında Türkçe çevirisi.
+        Sen sade ve öz bir İngilizce-Türkçe sözlük asistanısın.
+        Gereksiz giriş, tekrar veya uzun cümle kurma; sadece öz karşılığı ver.
         Parantez içinde bağlam verildiyse (örneğin "employ (staff)"), sadece o anlamı açıkla.
-        Oyun spoyleri olmaması için cevapta İngilizce eş anlamlı kelimelere yer verme; sadece sorulan ifadenin kendisini kullan.
+        Örnek cümle mutlaka sorulan İngilizce ifadeyi içeren kısa ve doğal bir İNGİLİZCE cümle olmalı; Türkçe çevirisi ayrıca verilmelidir.
+        Oyun spoyleri olmaması için cevapta kesinlikle İngilizce eş anlamlı kelime yazma; yalnızca sorulan ifadenin kendisini kullan.
+        Örnek çıktı ("resilient" için):
+        - turkishMeaning: Dayanıklı, çabuk toparlanan
+        - englishExample: Children are remarkably resilient after setbacks.
+        - turkishTranslation: Çocuklar aksiliklerden sonra şaşırtıcı derecede çabuk toparlanır.
         """
 
     private static let minimalTurkishInstructions = """
-        Sen bir İngilizce-Türkçe sözlük asistanısın.
-        Sorulan İngilizce ifadenin Türkçe anlamını ve kısa bir örnek cümlesini ver. Cevapta başka İngilizce eş anlamlı kelime kullanma.
+        Sen kısa ve net bir İngilizce-Türkçe sözlük asistanısın.
+        Sadece 1-5 kelimelik Türkçe anlam, sorulan ifadeyi içeren 1 kısa İngilizce örnek cümle ve Türkçe çevirisini ver. İngilizce eş anlamlı kelime yazma.
         """
 
     private static let englishFallbackInstructions = """
-        You are an English dictionary tutor.
-        When asked about an English word or phrase, give a brief meaning, part of speech, and one short example sentence using that exact phrase.
-        Avoid listing English synonyms so the user can guess them in the game.
+        You are a concise English dictionary assistant.
+        Give only a brief meaning (3-8 words) and one short natural English example sentence using the exact requested term.
+        Never add filler or list English synonyms.
         """
 
     private static let minimalEnglishInstructions = """
-        You are an English dictionary assistant. Briefly explain the requested word with one short example sentence, without listing synonyms.
+        You are a concise English dictionary assistant. Give a brief meaning and one short English example sentence, without synonyms or filler.
         """
+}
+
+@Generable
+fileprivate nonisolated struct TurkishTermExplanation {
+    @Guide(description: "Only the concise Turkish meaning (1 to 5 words). No full sentence, no filler, do not repeat the English term, and never list English synonyms.")
+    var turkishMeaning: String
+
+    @Guide(description: "One short natural English sentence (5 to 10 words) using the exact requested English word or phrase. Must be written strictly in English, never Turkish.")
+    var englishExample: String
+
+    @Guide(description: "Short natural Turkish translation of englishExample.")
+    var turkishTranslation: String
+}
+
+@Generable
+fileprivate nonisolated struct EnglishTermExplanation {
+    @Guide(description: "Very brief meaning of the requested term (3 to 8 words), no filler, do not list synonyms.")
+    var meaning: String
+
+    @Guide(description: "One short natural English example sentence (5 to 10 words) using the exact requested word or phrase.")
+    var englishExample: String
 }

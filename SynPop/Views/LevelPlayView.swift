@@ -30,7 +30,6 @@ struct LevelPlayView: View {
 
     private let autoSpeakDelayMilliseconds = 240
     private let reduceMotionAutoSpeakDelayMilliseconds = 150
-    private let postAnswerSpeechAdvanceDelayMilliseconds = 60
 
     init(
         level: GameLevel,
@@ -414,7 +413,7 @@ struct LevelPlayView: View {
                 }
             }
 
-            let finished = await speaker.speakAndWait(spokenTerm.word)
+            _ = await speaker.speakAndWait(spokenTerm.word)
 
             guard !Task.isCancelled,
                   activeSpeechTaskID == taskID,
@@ -422,19 +421,10 @@ struct LevelPlayView: View {
                 return
             }
 
-            if shouldAdvancePhaseAfterSpeech && session.hasPendingMatchPhaseAdvance {
-                if finished {
-                    try? await Task.sleep(for: .milliseconds(postAnswerSpeechAdvanceDelayMilliseconds))
-                }
-                guard !Task.isCancelled,
-                      activeSpeechTaskID == taskID,
-                      scenePhase == .active,
-                      !isAssistantOpen,
-                      session.currentMatchData?.id == boardID,
-                      session.hasPendingMatchPhaseAdvance else {
-                    return
-                }
-
+            if shouldAdvancePhaseAfterSpeech,
+               scenePhase == .active,
+               !isAssistantOpen,
+               session.hasPendingMatchPhaseAdvance {
                 activeSpeechTaskID = nil
                 isMatchInteractionLocked = false
                 session.completePendingMatchPhaseAdvance()
@@ -471,15 +461,17 @@ struct LevelPlayView: View {
 
         if session.hasPendingMatchPhaseAdvance {
             isMatchInteractionLocked = false
-            session.schedulePendingMatchPhaseAdvance(delayMilliseconds: postAnswerSpeechAdvanceDelayMilliseconds)
+            session.completePendingMatchPhaseAdvance()
             return
         }
 
         if let pendingID = pendingAdvanceQuestionID,
            session.activeQuizQuestion?.id == pendingID {
             pendingAdvanceQuestionID = nil
-            isQuizInteractionLocked = false
-            session.schedulePendingQuizAdvance(delayMilliseconds: postAnswerSpeechAdvanceDelayMilliseconds)
+            session.completePendingQuizAdvance()
+            if session.activeQuizQuestion == nil || session.activeQuizQuestion?.id == pendingID {
+                isQuizInteractionLocked = false
+            }
             return
         }
 
@@ -611,7 +603,7 @@ struct LevelPlayView: View {
                 }
             }
 
-            let finished = await speaker.speakAndWait(word)
+            _ = await speaker.speakAndWait(word)
 
             guard !Task.isCancelled,
                   activeSpeechTaskID == taskID,
@@ -619,19 +611,10 @@ struct LevelPlayView: View {
                 return
             }
 
-            if advanceAfterSpeech {
-                if finished {
-                    try? await Task.sleep(for: .milliseconds(postAnswerSpeechAdvanceDelayMilliseconds))
-                }
-                guard !Task.isCancelled,
-                      activeSpeechTaskID == taskID,
-                      scenePhase == .active,
-                      !isAssistantOpen,
-                      pendingAdvanceQuestionID == questionID,
-                      session.activeQuizQuestion?.id == questionID else {
-                    return
-                }
-
+            if advanceAfterSpeech,
+               scenePhase == .active,
+               !isAssistantOpen,
+               pendingAdvanceQuestionID == questionID {
                 pendingAdvanceQuestionID = nil
                 activeSpeechTaskID = nil
                 session.completePendingQuizAdvance()

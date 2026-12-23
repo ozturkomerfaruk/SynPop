@@ -271,21 +271,6 @@ final class LevelSessionModel {
         }
     }
 
-    func schedulePendingMatchPhaseAdvance(delayMilliseconds: Int) {
-        guard currentPhase.isMatchStage,
-              hasPendingMatchPhaseAdvance,
-              activeMatchTiles.isEmpty,
-              remainingMatchPairs.isEmpty else {
-            return
-        }
-
-        if !matchMistakeGroupIDs.isEmpty {
-            schedulePhaseAdvanceToMatchMistakeReview(delayMilliseconds: delayMilliseconds)
-        } else {
-            schedulePhaseAdvanceToQuiz(delayMilliseconds: delayMilliseconds)
-        }
-    }
-
     @discardableResult
     func selectQuizOption(_ option: SynonymTerm, deferAdvance: Bool = false) -> QuizSelectionOutcome {
         switch currentPhase {
@@ -307,19 +292,6 @@ final class LevelSessionModel {
             advanceStandardQuizNow()
         case .quizMistakeReview:
             advanceReviewQuizNow()
-        case .match, .matchMistakeReview:
-            return
-        }
-    }
-
-    func schedulePendingQuizAdvance(delayMilliseconds: Int) {
-        guard selectedCorrectOptionID != nil else { return }
-
-        switch currentPhase {
-        case .quiz:
-            scheduleQuizAdvance(delayMilliseconds: delayMilliseconds)
-        case .quizMistakeReview:
-            scheduleReviewAdvance(delayMilliseconds: delayMilliseconds)
         case .match, .matchMistakeReview:
             return
         }
