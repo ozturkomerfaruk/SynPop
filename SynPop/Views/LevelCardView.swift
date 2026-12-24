@@ -183,7 +183,6 @@ struct LevelCardView: View {
                     levelNumber: 2,
                     roundGroupIDs: [["a"], ["b"], ["c"]],
                     completedEtapCount: 1,
-                    levelMistakeGroupIDs: [],
                     completedSteps: 40,
                     mistakes: 2,
                     maxStreak: 9,

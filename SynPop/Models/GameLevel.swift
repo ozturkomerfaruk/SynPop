@@ -16,8 +16,4 @@ struct GameLevel: Identifiable, Hashable {
     var title: String {
         isDaily ? "Günlük" : "Bölüm \(number)"
     }
-
-    var previewWords: [String] {
-        Array(groups.prefix(3).compactMap { $0.terms.first?.word })
-    }
 }

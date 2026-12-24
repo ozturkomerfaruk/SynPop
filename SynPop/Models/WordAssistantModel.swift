@@ -83,13 +83,6 @@ final class WordAssistantModel {
         prefersTurkishInstructions ? "tr" : "en"
     }
 
-    func refreshAvailability() {
-        guard !isPreviewInstance else { return }
-        let snapshot = Self.readAvailabilitySnapshot(for: model)
-        hasCheckedAvailability = true
-        applyAvailabilitySnapshot(snapshot)
-    }
-
     func prepareSession() async {
         guard !isPreviewInstance else { return }
         async let preloadCache: Void = answerCache.preload()

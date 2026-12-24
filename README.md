@@ -1,2 +1,0 @@
-# SynPop
-YDS Kelime Çalışma

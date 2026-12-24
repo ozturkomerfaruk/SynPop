@@ -14,16 +14,6 @@ struct ArcadeButtonStyle: ButtonStyle {
         self.cornerRadius = cornerRadius
     }
 
-    init(
-        primary: Color,
-        secondary: Color,
-        cornerRadius: CGFloat = 14
-    ) {
-        self.primary = primary
-        self.secondary = secondary
-        self.cornerRadius = cornerRadius
-    }
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(.white)

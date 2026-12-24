@@ -228,7 +228,6 @@ struct LevelResetMenuOverlay: View {
                     levelNumber: 0,
                     roundGroupIDs: [["a"], ["b"]],
                     completedEtapCount: 1,
-                    levelMistakeGroupIDs: [],
                     completedSteps: 25,
                     mistakes: 1,
                     maxStreak: 12,

@@ -4,7 +4,6 @@ struct LevelCheckpoint: Codable, Hashable {
     let levelNumber: Int
     let roundGroupIDs: [[String]]
     let completedEtapCount: Int
-    let levelMistakeGroupIDs: [String]
     let completedSteps: Int
     let mistakes: Int
     let maxStreak: Int

@@ -3,13 +3,13 @@ overwhelming,overpowering
 demanding (task),challenging
 employ (a method),use
 employ (staff),hire
-cope with,deal with,handle,manage
+cope with,deal with,handle (an issue),manage (a difficulty)
 inventive,creative
-express,convey
+express (an idea),convey
 passage (text),excerpt
-gradually,slowly (over time)
+gradually,progressively
 accompany (to guide),escort
-undergo,experience
+undergo,experience (a change)
 varying,differing
 eruption (volcano),violent discharge
 hospitable,welcoming
@@ -17,21 +17,21 @@ be composed of,consist of
 building block,component
 exploit,take advantage of
 locate,find (a place)
-vegetation,plant life
+vegetation,flora
 diverse,varied
 potion,elixir
 pace,speed
 endemic,native (to one area)
-expose to,subject to
+expose to,subject to (an effect)
 exploitation (resources),utilization
-contract (disease),catch (disease)
+contract (disease),catch (an illness)
 counterpart,equivalent
 foremost,leading
 fertile,productive (soil)
 lag behind,fall behind
 sanitation,public hygiene
 sustainability,long-term viability
-consistency,uniformity
+consistency (sameness),uniformity
 meager,scant
 impotent,powerless
 straightforward,uncomplicated
@@ -39,11 +39,11 @@ extravagantly,lavishly
 content (feeling),satisfied
 mandated,required (by law)
 conscience,moral sense
-emerge,appear
+emerge,appear (into view)
 disparity,inequality
 evenly,uniformly
 demolish,destroy (a building)
-owe,be indebted to
+owe a debt to,be indebted to
 as to,regarding
 be apt to,tend to
 carry on,continue
@@ -52,7 +52,7 @@ withhold,hold back
 offset,counterbalance
 preventive,precautionary
 vanish,disappear
-give and take,compromise
+give and take,compromise (mutual)
 simply put,in plain words
 esteem,respect
 designation,title (official)
@@ -61,7 +61,7 @@ yearn for,long for
 elusive,hard to grasp
 trait,characteristic
 subtle (style),understated
-blow away,amaze
+blow away (impress),amaze
 ratify,approve (formally)
 in the course of,during
 proper,appropriate
@@ -77,18 +77,18 @@ keep up with,keep pace with
 whereabouts,location
 confession,admission (guilt)
 put up with,tolerate
-pose (a risk),present (a risk)
+pose (a risk),present (a threat)
 catastrophic,disastrous
 subsequently,afterward
 make up for,compensate for
 scare away,frighten off
-outbreak,eruption (crisis)
-after all,despite expectations
+outbreak (conflict),eruption (of violence)
+after all (in the end),despite expectations
 praise,commend
 despise,loathe
 ease off,lessen
 take off (flight),depart
-crack down,take strict action
+crack down on,clamp down on
 underlying,fundamental
 put forward,propose
 yield (a result),produce
@@ -98,11 +98,11 @@ deter,discourage
 abide by,comply with
 reluctance,unwillingness
 incentive,motivation (external)
-impose,force upon
+impose on,force upon
 fierce,ferocious
 ruthless,merciless
 sweep away,clear away
-fall under,be classified as
+fall under,be classified under
 within reach of,accessible to
 set one's sights on,aim for
 sparse,thinly scattered
@@ -124,12 +124,12 @@ be correlated with,be linked to
 as such (on its own),in itself
 ambiguous,unclear (two meanings)
 palm (body),inner hand
-take for granted (as true),assume
+take for granted (as true),assume (without proof)
 scrutinize,examine closely
 pave the way for,facilitate
 put at risk,endanger
 peril,jeopardy,danger
-exposure (to risk),vulnerability
+vulnerability,susceptibility
 bend (will),make someone yield
 strain (pressure),tension
 clumsy,awkward (in movement)
@@ -144,10 +144,10 @@ demonstrate (with evidence),prove
 conceal,hide
 relatively,comparatively
 cognitive,mental (thinking)
-indicate,show
+indicate,show (a sign)
 consent,agree (permission)
 cherish,treasure (deeply)
-deliberate,intentional
+deliberate (action),intentional
 put in (an object),insert
 glory,great honor
 correlation,association (connection)
@@ -176,17 +176,17 @@ uprising,rebellion
 divine,heavenly (from God)
 humidity,moisture (in air)
 rampant,uncontrolled (spread)
-foster,nurture,encourage,stimulate (growth)
+foster,nurture
 sanitary,hygienic
-rape,sexual assault
+rape,sexual assault (forced)
 prenatal,antenatal
-so-called,alleged
-opt,choose
+alleged,purported
+opt for,choose
 prosperity,wealth,affluence
-labor union,syndicate (workers)
+labor union,trade union
 plentiful,abundant
-tract housing,subdivision (residential)
-subsidize,fund (a project)
+tract housing,mass-produced homes
+subsidize,financially support
 fixation,obsession
 in essence,essentially
 come off (physically),detach
@@ -202,43 +202,52 @@ gloomy,bleak,dismal
 offspring,descendant,progeny
 work out (a problem),figure out
 livestock,farm animals
-strain (biology),variety
-enhance,improve,refine,polish (a work)
+strain (biology),variety (subtype)
+enhance,improve
+refine,polish (a work)
 vulnerable,susceptible
 obsolete,outdated
-insecticide,pesticide
+insecticide,bug killer
 cultivation (land),farming
 staggering,astonishing
 swiftly,rapidly
-state (a fact),assert
+state (a fact),declare
+assert,contend
 advent,arrival (notable)
 beyond dispute,undeniable,indisputable
-funk (in fear),flinch
+flinch,recoil
 brush off,dismiss (casually)
 eliminate,remove
-respiratory,breathing
+respiration,breathing
 prudent,wise
-prescribe,recommend
-counsel,advice
+prescribe (a rule),stipulate
+recommend,advise
+counsel (from an expert),advice
 envision,imagine
 malign (influence),harmful
-commodity,merchandise
-smuggling,contraband
+commodity,tradable product
+merchandise,goods
+contraband,banned items
+smuggling,illegal transport
 trafficking,illicit trade
 grave (problem),severe
 beat down (resistance),wear down
 torment,torture
-intensify,strengthen,amplify
+intensify,amplify
+strengthen,reinforce
 put in (effort),devote
 obliterate,wipe out
 glimmer (light),gleam
-glimmer (of hope),hint
-leafy,verdant
+glimmer (of hope),faint sign
+leafy (landscape),verdant
 be dotted with,be scattered with
 dainty,delicate
 slender,slim
-be strapped with,be burdened with
+be saddled with,be burdened with
 morph into,turn into
 scowl,frown
 lullaby,cradle song
-sponge (liquid),absorb
+sponge up,soak up,absorb
+encourage (development),promote (growth)
+stimulate (growth),boost
+so-called (ironic),supposed (doubtful)

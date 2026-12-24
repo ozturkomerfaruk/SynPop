@@ -270,7 +270,6 @@ struct WordAssistantView: View {
         context: AssistantContext(
             theme: LevelTheme.forLevel(1),
             levelTitle: "Bölüm 1",
-            isInActiveGame: true,
             visibleTerms: [
                 SynonymTerm(raw: "hire"),
                 SynonymTerm(raw: "be apt to"),
@@ -305,7 +304,6 @@ struct WordAssistantView: View {
         context: AssistantContext(
             theme: LevelTheme.forLevel(1),
             levelTitle: "Bölüm 1",
-            isInActiveGame: true,
             visibleTerms: [
                 SynonymTerm(raw: "indispensable"),
                 SynonymTerm(raw: "employ (a method)"),

@@ -9,7 +9,6 @@ enum ForestColor {
     static let surface = Color("ForestSurface")
     static let surfaceElevated = Color("ForestSurfaceElevated")
     static let surfaceMuted = Color("ForestSurfaceMuted")
-    static let surfaceSelected = Color("ForestSurfaceSelected")
     static let border = Color("ForestBorder")
 
     static let textPrimary = Color("ForestTextPrimary")

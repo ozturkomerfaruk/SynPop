@@ -4,26 +4,30 @@ struct LevelEtap: Identifiable, Equatable {
     let id: UUID
     let number: Int
     let groups: [SynonymGroup]
-    let matchData: MatchStageData
+    let matchPhases: [MatchStageData]
     let quizQuestionCount: Int
     let oddOneOutQuestionCount: Int
 
     init(
         number: Int,
         groups: [SynonymGroup],
-        matchData: MatchStageData,
+        matchPhases: [MatchStageData],
         quizQuestionCount: Int,
         oddOneOutQuestionCount: Int = 0
     ) {
         self.id = UUID()
         self.number = number
         self.groups = groups
-        self.matchData = matchData
+        self.matchPhases = matchPhases
         self.quizQuestionCount = quizQuestionCount
         self.oddOneOutQuestionCount = oddOneOutQuestionCount
     }
 
+    var matchPairCount: Int {
+        matchPhases.reduce(0) { $0 + $1.pairs.count }
+    }
+
     var baseStepCount: Int {
-        matchData.pairs.count + quizQuestionCount + oddOneOutQuestionCount
+        matchPairCount + quizQuestionCount + oddOneOutQuestionCount
     }
 }

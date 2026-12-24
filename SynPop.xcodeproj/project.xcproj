@@ -12,6 +12,8 @@
   },
   "files": [
     { "kind": "folder", "path": "SynPop", "target-membership": [ "SynPop" ] },
+    { "path": "AGENTS.md" },
+    { "path": "PRODUCT.md" },
     {
       "kind": "group",
       "name": "Products",

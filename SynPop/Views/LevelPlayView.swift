@@ -139,11 +139,12 @@ struct LevelPlayView: View {
                         }
 
                         if !session.isLevelComplete {
-                            HStack {
+                            HStack(spacing: 8) {
                                 HStack(spacing: 8) {
                                     Text(level.title)
                                         .font(.system(.headline, design: .rounded, weight: .black))
                                         .foregroundStyle(ForestColor.textPrimary)
+                                        .lineLimit(1)
 
                                     Text(session.etapLabel)
                                         .font(.system(.caption, design: .rounded, weight: .bold))
@@ -155,21 +156,34 @@ struct LevelPlayView: View {
                                             Capsule()
                                                 .strokeBorder(ForestColor.border.opacity(0.8), lineWidth: 1)
                                         }
+                                        .lineLimit(1)
                                 }
 
-                                Spacer()
+                                Spacer(minLength: 6)
 
-                                HStack(spacing: 5) {
-                                    Image(systemName: session.currentMode.systemImage)
-                                        .font(.system(size: 12, weight: .bold))
-                                    Text(session.currentMode.title)
-                                        .font(.system(.caption, design: .rounded, weight: .bold))
+                                HStack(spacing: 6) {
+                                    if let phaseProgress = session.activeGamePhaseProgress,
+                                       phaseProgress.totalCount > 1 {
+                                        GamePhaseDotsView(
+                                            currentIndex: phaseProgress.currentIndex,
+                                            totalCount: phaseProgress.totalCount,
+                                            accentColor: modeAccentColor
+                                        )
+                                        .transition(.opacity)
+                                    }
+
+                                    HStack(spacing: 5) {
+                                        Image(systemName: session.currentMode.systemImage)
+                                            .font(.system(size: 12, weight: .bold))
+                                        Text(session.currentMode.title)
+                                            .font(.system(.caption, design: .rounded, weight: .bold))
+                                    }
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 5)
+                                    .background(modeBadgeGradient, in: .capsule)
+                                    .animation(.snappy(duration: 0.25), value: session.currentMode)
                                 }
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 5)
-                                .background(modeBadgeGradient, in: .capsule)
-                                .animation(.snappy(duration: 0.25), value: session.currentMode)
                             }
                         }
                     }
@@ -274,6 +288,7 @@ struct LevelPlayView: View {
                 .frame(maxWidth: 680, maxHeight: .infinity)
                 .animation(reduceMotion ? .easeInOut(duration: 0.16) : .easeInOut(duration: 0.25), value: session.currentEtapIndex)
                 .animation(reduceMotion ? .easeInOut(duration: 0.16) : .easeInOut(duration: 0.24), value: session.currentPhase)
+                .animation(reduceMotion ? .easeInOut(duration: 0.16) : .easeInOut(duration: 0.24), value: session.currentMatchPhaseIndex)
                 .animation(reduceMotion ? .easeInOut(duration: 0.20) : .spring(response: 0.42, dampingFraction: 0.78), value: session.isLevelComplete)
 
                 if isShowingCallout && !session.isLevelComplete {
@@ -355,6 +370,19 @@ struct LevelPlayView: View {
 
     private var effectiveAutoSpeakDelayMilliseconds: Int {
         reduceMotion ? reduceMotionAutoSpeakDelayMilliseconds : autoSpeakDelayMilliseconds
+    }
+
+    private var modeAccentColor: Color {
+        switch session.currentMode {
+        case .match:
+            level.theme.primary
+        case .quiz:
+            ForestColor.quizAccent
+        case .oddOneOut:
+            ForestColor.oddAccent
+        case .review:
+            ForestColor.warning
+        }
     }
 
     private var modeBadgeGradient: LinearGradient {
@@ -702,7 +730,6 @@ struct LevelPlayView: View {
         return AssistantContext(
             theme: level.theme,
             levelTitle: level.title,
-            isInActiveGame: !session.isLevelComplete,
             visibleTerms: uniqueTerms,
             contextKey: contextKey
         )
