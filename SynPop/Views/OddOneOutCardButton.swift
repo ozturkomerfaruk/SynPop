@@ -3,6 +3,7 @@ import SwiftUI
 struct OddOneOutCardButton: View {
     let indexNumber: Int
     let term: SynonymTerm
+    let theme: LevelTheme
     let state: OddOneOutCardState
     let isDisabled: Bool
     let action: () -> Void
@@ -126,8 +127,8 @@ struct OddOneOutCardButton: View {
             return (
                 title: "Farklı",
                 systemImage: "checkmark.circle.fill",
-                foreground: ForestColor.oddAccent,
-                background: ForestColor.oddAccent.opacity(colorScheme == .dark ? 0.24 : 0.15)
+                foreground: theme.primary,
+                background: theme.primary.opacity(colorScheme == .dark ? 0.24 : 0.15)
             )
         case .revealedSynonym:
             return (
@@ -157,11 +158,11 @@ struct OddOneOutCardButton: View {
         case .idle:
             colorScheme == .dark
                 ? Color.black.opacity(0.45)
-                : ForestColor.oddAccent.opacity(0.20)
+                : theme.primary.opacity(0.20)
         case .wrong:
             ForestColor.error.opacity(0.55)
         case .eliminatedOdd:
-            ForestColor.oddAccent.opacity(0.32)
+            theme.primary.opacity(0.32)
         case .revealedSynonym:
             ForestColor.success.opacity(0.72)
         }
@@ -172,11 +173,11 @@ struct OddOneOutCardButton: View {
         case .idle:
             colorScheme == .dark
                 ? ForestColor.border
-                : ForestColor.oddAccent.opacity(0.24)
+                : theme.primary.opacity(0.24)
         case .wrong:
             ForestColor.error.opacity(0.85)
         case .eliminatedOdd:
-            ForestColor.oddAccent.opacity(0.55)
+            theme.primary.opacity(0.55)
         case .revealedSynonym:
             ForestColor.success
         }
@@ -232,11 +233,11 @@ struct OddOneOutCardButton: View {
     private var badgeBackground: Color {
         switch state {
         case .idle:
-            ForestColor.oddAccent.opacity(colorScheme == .dark ? 0.22 : 0.14)
+            theme.primary.opacity(colorScheme == .dark ? 0.22 : 0.14)
         case .wrong:
             ForestColor.error.opacity(0.22)
         case .eliminatedOdd:
-            ForestColor.oddAccent
+            theme.primary
         case .revealedSynonym:
             ForestColor.success
         }
@@ -245,7 +246,7 @@ struct OddOneOutCardButton: View {
     private var badgeForeground: Color {
         switch state {
         case .idle:
-            ForestColor.oddAccent
+            theme.primary
         case .wrong:
             ForestColor.error
         case .eliminatedOdd, .revealedSynonym:
@@ -271,7 +272,7 @@ struct OddOneOutCardButton: View {
         case .wrong:
             ForestColor.error.opacity(0.75)
         case .eliminatedOdd:
-            ForestColor.oddAccent.opacity(0.85)
+            theme.primary.opacity(0.85)
         case .revealedSynonym:
             ForestColor.success
         }
@@ -321,13 +322,14 @@ struct OddOneOutCardButton: View {
 }
 
 #Preview("Gündüz") {
+    let theme = LevelTheme.forEtap(1)
     ZStack {
-        SynPopBackground(theme: LevelTheme.forLevel(1))
+        SynPopBackground(theme: theme)
         VStack(spacing: 12) {
-            OddOneOutCardButton(indexNumber: 1, term: SynonymTerm(raw: "contract (disease)"), state: .idle, isDisabled: false) {}
-            OddOneOutCardButton(indexNumber: 2, term: SynonymTerm(raw: "meager"), state: .eliminatedOdd, isDisabled: true) {}
-            OddOneOutCardButton(indexNumber: 3, term: SynonymTerm(raw: "catch (disease)"), state: .revealedSynonym, isDisabled: true) {}
-            OddOneOutCardButton(indexNumber: 1, term: SynonymTerm(raw: "indispensable"), state: .wrong, isDisabled: true) {}
+            OddOneOutCardButton(indexNumber: 1, term: SynonymTerm(raw: "contract (disease)"), theme: theme, state: .idle, isDisabled: false) {}
+            OddOneOutCardButton(indexNumber: 2, term: SynonymTerm(raw: "meager"), theme: theme, state: .eliminatedOdd, isDisabled: true) {}
+            OddOneOutCardButton(indexNumber: 3, term: SynonymTerm(raw: "catch (disease)"), theme: theme, state: .revealedSynonym, isDisabled: true) {}
+            OddOneOutCardButton(indexNumber: 1, term: SynonymTerm(raw: "indispensable"), theme: theme, state: .wrong, isDisabled: true) {}
         }
         .padding()
     }
@@ -335,13 +337,14 @@ struct OddOneOutCardButton: View {
 }
 
 #Preview("Gece") {
+    let theme = LevelTheme.forEtap(2)
     ZStack {
-        SynPopBackground(theme: LevelTheme.forLevel(1))
+        SynPopBackground(theme: theme)
         VStack(spacing: 12) {
-            OddOneOutCardButton(indexNumber: 1, term: SynonymTerm(raw: "contract (disease)"), state: .idle, isDisabled: false) {}
-            OddOneOutCardButton(indexNumber: 2, term: SynonymTerm(raw: "meager"), state: .eliminatedOdd, isDisabled: true) {}
-            OddOneOutCardButton(indexNumber: 3, term: SynonymTerm(raw: "catch (disease)"), state: .revealedSynonym, isDisabled: true) {}
-            OddOneOutCardButton(indexNumber: 1, term: SynonymTerm(raw: "indispensable"), state: .wrong, isDisabled: true) {}
+            OddOneOutCardButton(indexNumber: 1, term: SynonymTerm(raw: "contract (disease)"), theme: theme, state: .idle, isDisabled: false) {}
+            OddOneOutCardButton(indexNumber: 2, term: SynonymTerm(raw: "meager"), theme: theme, state: .eliminatedOdd, isDisabled: true) {}
+            OddOneOutCardButton(indexNumber: 3, term: SynonymTerm(raw: "catch (disease)"), theme: theme, state: .revealedSynonym, isDisabled: true) {}
+            OddOneOutCardButton(indexNumber: 1, term: SynonymTerm(raw: "indispensable"), theme: theme, state: .wrong, isDisabled: true) {}
         }
         .padding()
     }

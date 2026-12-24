@@ -15,6 +15,8 @@ final class LevelSessionModel {
     let level: GameLevel
     private let library: WordLibrary
     private let onSaveCheckpoint: (LevelCheckpoint) -> Void
+    private let onPeekEtapThemeIndex: () -> Int
+    private let onDrawEtapThemeIndex: () -> Int
 
     private let targetVisiblePairs = 7
     private let quizReviewMasteryHits = 1
@@ -23,7 +25,9 @@ final class LevelSessionModel {
     private(set) var sessionID = UUID()
     private(set) var etaps: [LevelEtap] = []
     private(set) var currentEtapIndex = 0
+    private(set) var currentEtapTheme: LevelTheme = LevelTheme.forEtap(0)
     private(set) var currentPhase: EtapPhase = .match
+    private var hasConsumedInitialTheme = false
 
     // Streaming Match state (multi-phase per game)
     private var currentEtapMatchPhases: [MatchStageData] = []
@@ -101,17 +105,27 @@ final class LevelSessionModel {
         level: GameLevel,
         library: WordLibrary,
         checkpoint: LevelCheckpoint? = nil,
-        onSaveCheckpoint: @escaping (LevelCheckpoint) -> Void = { _ in }
+        onSaveCheckpoint: @escaping (LevelCheckpoint) -> Void = { _ in },
+        onPeekEtapThemeIndex: @escaping () -> Int = { 0 },
+        onDrawEtapThemeIndex: @escaping () -> Int = { Int.random(in: 0..<LevelTheme.etapPalette.count) }
     ) {
         self.level = level
         self.library = library
         self.onSaveCheckpoint = onSaveCheckpoint
+        self.onPeekEtapThemeIndex = onPeekEtapThemeIndex
+        self.onDrawEtapThemeIndex = onDrawEtapThemeIndex
 
-        if let checkpoint, startFromCheckpoint(checkpoint) {
+        if let checkpoint, startFromCheckpoint(checkpoint, isInitialSetup: true) {
             return
         }
 
-        restart()
+        restart(isInitialSetup: true)
+    }
+
+    func consumeInitialEtapThemeIfNeeded() {
+        guard !hasConsumedInitialTheme, !isLevelComplete else { return }
+        hasConsumedInitialTheme = true
+        currentEtapTheme = LevelTheme.forEtap(onDrawEtapThemeIndex())
     }
 
     var currentEtap: LevelEtap? {
@@ -169,6 +183,18 @@ final class LevelSessionModel {
         case .quizMistakeReview:
             return currentReviewQuestion
         }
+    }
+
+    var quizProgress: (current: Int, total: Int)? {
+        guard currentPhase == .quiz,
+              !isLevelComplete,
+              !currentEtapQuizQuestions.isEmpty else {
+            return nil
+        }
+        return (
+            current: min(currentQuestionIndex + 1, currentEtapQuizQuestions.count),
+            total: currentEtapQuizQuestions.count
+        )
     }
 
     var activeOddOneOutQuestion: OddOneOutQuestion? {
@@ -273,9 +299,15 @@ final class LevelSessionModel {
         return "Etap \(current)/\(etaps.count)"
     }
 
+    var completedEtapCount: Int {
+        guard !etaps.isEmpty else { return 0 }
+        if isLevelComplete { return etaps.count }
+        return min(max(currentEtapIndex, 0), etaps.count)
+    }
+
     var progressFraction: Double {
-        guard totalSteps > 0 else { return 0 }
-        return min(1, Double(completedSteps) / Double(totalSteps))
+        guard !etaps.isEmpty else { return 0 }
+        return Double(completedEtapCount) / Double(etaps.count)
     }
 
     var accuracy: Int {
@@ -290,7 +322,7 @@ final class LevelSessionModel {
         return 1
     }
 
-    func restart() {
+    func restart(isInitialSetup: Bool = false) {
         cancelPendingTasks()
         sessionID = UUID()
 
@@ -320,7 +352,7 @@ final class LevelSessionModel {
         mistakes = 0
         isLevelComplete = false
 
-        prepareCurrentEtap()
+        prepareCurrentEtap(isInitialSetup: isInitialSetup)
     }
 
     @discardableResult
@@ -407,7 +439,7 @@ final class LevelSessionModel {
 
     // MARK: - Checkpoint Restoration
 
-    private func startFromCheckpoint(_ checkpoint: LevelCheckpoint) -> Bool {
+    private func startFromCheckpoint(_ checkpoint: LevelCheckpoint, isInitialSetup: Bool = false) -> Bool {
         guard let rounds = library.resolveRounds(from: checkpoint) else {
             return false
         }
@@ -444,7 +476,7 @@ final class LevelSessionModel {
         streak = max(0, checkpoint.streak)
         isLevelComplete = false
 
-        prepareCurrentEtap()
+        prepareCurrentEtap(isInitialSetup: isInitialSetup)
         return true
     }
 
@@ -692,7 +724,7 @@ final class LevelSessionModel {
 
     // MARK: - Etap Lifecycle & Stage-Local Mistake Reviews
 
-    private func prepareCurrentEtap() {
+    private func prepareCurrentEtap(isInitialSetup: Bool = false) {
         cancelPendingTasks()
 
         currentEtapMatchPhases = []
@@ -720,6 +752,13 @@ final class LevelSessionModel {
         guard etaps.indices.contains(currentEtapIndex) else {
             finishLevel()
             return
+        }
+
+        if isInitialSetup && !hasConsumedInitialTheme {
+            currentEtapTheme = LevelTheme.forEtap(onPeekEtapThemeIndex())
+        } else {
+            hasConsumedInitialTheme = true
+            currentEtapTheme = LevelTheme.forEtap(onDrawEtapThemeIndex())
         }
 
         let existingEtap = etaps[currentEtapIndex]

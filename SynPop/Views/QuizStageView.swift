@@ -2,6 +2,7 @@ import SwiftUI
 
 struct QuizStageView: View {
     let question: QuizQuestion
+    let progressPosition: (current: Int, total: Int)?
     let theme: LevelTheme
     let selectedCorrectID: String?
     let selectedWrongIDs: Set<String>
@@ -14,11 +15,61 @@ struct QuizStageView: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            VStack(spacing: 6) {
-                Text("Eş anlamlısını seç")
-                    .font(.system(.subheadline, design: .rounded, weight: .bold))
-                    .foregroundStyle(theme.primary)
-                    .padding(.horizontal, 36)
+            VStack(spacing: 2) {
+                HStack(spacing: 8) {
+                    Group {
+                        if let progressPosition {
+                            Text("\(progressPosition.current)/\(progressPosition.total)")
+                                .font(.system(.caption, design: .rounded, weight: .heavy))
+                                .foregroundStyle(theme.primary)
+                                .monospacedDigit()
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(
+                                    theme.primary.opacity(colorScheme == .dark ? 0.22 : 0.14),
+                                    in: .capsule
+                                )
+                                .fixedSize(horizontal: true, vertical: false)
+                                .accessibilityLabel("\(progressPosition.total) sorudan \(progressPosition.current).")
+                        } else {
+                            Color.clear
+                                .frame(width: 38, height: 1)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .frame(minWidth: 38, alignment: .leading)
+
+                    Text("Eş anlamlısını seç")
+                        .font(.system(.subheadline, design: .rounded, weight: .bold))
+                        .foregroundStyle(theme.primary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+
+                    Button("Kelimeyi seslendir", systemImage: "speaker.wave.2.fill", action: onSpeak)
+                        .labelStyle(.iconOnly)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(isSpeaking ? theme.primary : ForestColor.textSecondary)
+                        .symbolEffect(.variableColor.iterative, isActive: isSpeaking)
+                        .frame(width: 32, height: 32)
+                        .background(
+                            isSpeaking ? theme.primary.opacity(0.14) : ForestColor.surface,
+                            in: .circle
+                        )
+                        .overlay {
+                            Circle()
+                                .strokeBorder(
+                                    isSpeaking ? theme.primary.opacity(0.55) : ForestColor.border,
+                                    lineWidth: 1
+                                )
+                        }
+                        .padding(6)
+                        .contentShape(.rect)
+                        .buttonStyle(.plain)
+                        .allowsHitTesting(selectedCorrectID == nil)
+                }
+                .padding(.top, 6)
+                .padding(.leading, 12)
+                .padding(.trailing, 6)
 
                 TermLabelView(
                     term: question.prompt,
@@ -27,10 +78,10 @@ struct QuizStageView: View {
                     accentColor: ForestColor.sage
                 )
                 .foregroundStyle(ForestColor.textPrimary)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 18)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 18)
-            .padding(.horizontal, 16)
             .background {
                 RoundedRectangle(cornerRadius: 18)
                     .fill(ForestColor.surfaceElevated)
@@ -43,30 +94,6 @@ struct QuizStageView: View {
                         RoundedRectangle(cornerRadius: 18)
                             .strokeBorder(theme.primary.opacity(0.35), lineWidth: 1.2)
                     }
-            }
-            .overlay(alignment: .topTrailing) {
-                Button("Kelimeyi seslendir", systemImage: "speaker.wave.2.fill", action: onSpeak)
-                    .labelStyle(.iconOnly)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(isSpeaking ? theme.primary : ForestColor.textSecondary)
-                    .symbolEffect(.variableColor.iterative, isActive: isSpeaking)
-                    .frame(width: 32, height: 32)
-                    .background(
-                        isSpeaking ? theme.primary.opacity(0.14) : ForestColor.surface,
-                        in: .circle
-                    )
-                    .overlay {
-                        Circle()
-                            .strokeBorder(
-                                isSpeaking ? theme.primary.opacity(0.55) : ForestColor.border,
-                                lineWidth: 1
-                            )
-                    }
-                    .padding(6)
-                    .contentShape(.rect)
-                    .buttonStyle(.plain)
-                    .allowsHitTesting(selectedCorrectID == nil)
-                    .padding(4)
             }
 
             VStack(spacing: 8) {
@@ -107,6 +134,7 @@ struct QuizStageView: View {
                     SynonymTerm(raw: "scant"),
                 ]
             ),
+            progressPosition: (3, 10),
             theme: LevelTheme.forLevel(1),
             selectedCorrectID: nil,
             selectedWrongIDs: [],
@@ -133,6 +161,7 @@ struct QuizStageView: View {
                     SynonymTerm(raw: "scant"),
                 ]
             ),
+            progressPosition: (7, 10),
             theme: LevelTheme.forLevel(1),
             selectedCorrectID: nil,
             selectedWrongIDs: [],

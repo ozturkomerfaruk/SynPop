@@ -3,6 +3,7 @@ import SwiftUI
 struct OddOneOutStageView: View {
     let question: OddOneOutQuestion
     let progressPosition: (current: Int, total: Int)?
+    let theme: LevelTheme
     let isMistakeReview: Bool
     let resolvedOddID: String?
     let wrongCardIDs: Set<String>
@@ -66,6 +67,7 @@ struct OddOneOutStageView: View {
                     OddOneOutCardButton(
                         indexNumber: index + 1,
                         term: term,
+                        theme: theme,
                         state: state,
                         isDisabled: state == .wrong
                     ) {
@@ -78,7 +80,7 @@ struct OddOneOutStageView: View {
     }
 
     private var headerAccent: Color {
-        isMistakeReview ? ForestColor.warning : ForestColor.oddAccent
+        isMistakeReview ? ForestColor.warning : theme.primary
     }
 
     private func cardState(for term: SynonymTerm) -> OddOneOutCardState {
@@ -93,8 +95,9 @@ struct OddOneOutStageView: View {
 }
 
 #Preview("Gündüz") {
+    let theme = LevelTheme.forEtap(1)
     ZStack {
-        SynPopBackground(theme: LevelTheme.forLevel(1))
+        SynPopBackground(theme: theme)
         OddOneOutStageView(
             question: OddOneOutQuestion(
                 groupID: "demo",
@@ -107,7 +110,8 @@ struct OddOneOutStageView: View {
                     SynonymTerm(raw: "essential"),
                 ]
             ),
-            progressPosition: (4, 25),
+            progressPosition: (4, 10),
+            theme: theme,
             isMistakeReview: false,
             resolvedOddID: nil,
             wrongCardIDs: []
@@ -118,8 +122,9 @@ struct OddOneOutStageView: View {
 }
 
 #Preview("Gece") {
+    let theme = LevelTheme.forEtap(2)
     ZStack {
-        SynPopBackground(theme: LevelTheme.forLevel(1))
+        SynPopBackground(theme: theme)
         OddOneOutStageView(
             question: OddOneOutQuestion(
                 groupID: "demo",
@@ -132,7 +137,8 @@ struct OddOneOutStageView: View {
                     SynonymTerm(raw: "catch (disease)"),
                 ]
             ),
-            progressPosition: (12, 25),
+            progressPosition: (7, 10),
+            theme: theme,
             isMistakeReview: false,
             resolvedOddID: nil,
             wrongCardIDs: []
@@ -144,8 +150,9 @@ struct OddOneOutStageView: View {
 
 #Preview("Çözüldü") {
     let oddTerm = SynonymTerm(raw: "meager")
+    let theme = LevelTheme.forEtap(3)
     ZStack {
-        SynPopBackground(theme: LevelTheme.forLevel(1))
+        SynPopBackground(theme: theme)
         OddOneOutStageView(
             question: OddOneOutQuestion(
                 groupID: "demo",
@@ -158,7 +165,8 @@ struct OddOneOutStageView: View {
                     SynonymTerm(raw: "essential"),
                 ]
             ),
-            progressPosition: (5, 25),
+            progressPosition: (5, 10),
+            theme: theme,
             isMistakeReview: false,
             resolvedOddID: oddTerm.id,
             wrongCardIDs: []

@@ -54,10 +54,17 @@ struct LevelPlayView: View {
             initialValue: LevelSessionModel(
                 level: level,
                 library: library,
-                checkpoint: checkpoint
-            ) { saved in
-                progress.saveCheckpoint(saved)
-            }
+                checkpoint: checkpoint,
+                onSaveCheckpoint: { saved in
+                    progress.saveCheckpoint(saved)
+                },
+                onPeekEtapThemeIndex: {
+                    progress.peekNextEtapThemeIndex()
+                },
+                onDrawEtapThemeIndex: {
+                    progress.drawNextEtapThemeIndex()
+                }
+            )
         )
     }
 
@@ -66,16 +73,20 @@ struct LevelPlayView: View {
         return library.level(numbered: level.number + 1)
     }
 
+    private var activeTheme: LevelTheme {
+        session.isLevelComplete ? level.theme : session.currentEtapTheme
+    }
+
     var body: some View {
         AssistantDrawerContainer(
             isOpen: $isAssistantOpen,
             assistant: assistant,
-            theme: level.theme,
+            theme: activeTheme,
             onPrepareOpen: prepareAssistantContext,
             onDidClose: resumeAudioFlowIfNeeded
         ) {
             ZStack {
-                SynPopBackground(theme: level.theme)
+                SynPopBackground(theme: activeTheme)
 
                 VStack(spacing: 6) {
                     VStack(spacing: 6) {
@@ -97,45 +108,31 @@ struct LevelPlayView: View {
                                     .fill(ForestColor.surfaceMuted)
                                     .overlay {
                                         Capsule()
-                                            .strokeBorder(ForestColor.border.opacity(0.6), lineWidth: 0.8)
+                                            .strokeBorder(
+                                                activeTheme.primary.opacity(colorScheme == .dark ? 0.34 : 0.24),
+                                                lineWidth: 0.9
+                                            )
                                     }
 
                                 Capsule()
-                                    .fill(level.theme.gradient)
+                                    .fill(activeTheme.gradient)
                                     .scaleEffect(x: max(0.03, session.progressFraction), y: 1, anchor: .leading)
-                                    .animation(.spring(response: 0.35, dampingFraction: 0.78), value: session.progressFraction)
+                                    .animation(
+                                        reduceMotion ? .easeInOut(duration: 0.16) : .spring(response: 0.38, dampingFraction: 0.78),
+                                        value: session.progressFraction
+                                    )
+                                    .animation(
+                                        reduceMotion ? .easeInOut(duration: 0.16) : .easeInOut(duration: 0.32),
+                                        value: activeTheme
+                                    )
                             }
                             .frame(height: 10)
                             .clipShape(.capsule)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Bölüm ilerlemesi")
+                            .accessibilityValue("\(session.completedEtapCount) / \(max(1, session.etaps.count)) etap")
 
-                            HStack(spacing: 4) {
-                                Image(systemName: "flame.fill")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(session.streak > 0 ? ForestColor.warning : ForestColor.textMuted)
-
-                                Text("\(session.streak)")
-                                    .font(.system(.subheadline, design: .rounded, weight: .black))
-                                    .foregroundStyle(session.streak > 0 ? ForestColor.textPrimary : ForestColor.textMuted)
-                                    .monospacedDigit()
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(
-                                session.streak >= 3 ? ForestColor.warningSurface : ForestColor.surface,
-                                in: .capsule
-                            )
-                            .overlay {
-                                Capsule()
-                                    .strokeBorder(
-                                        session.streak >= 3 ? ForestColor.warning.opacity(0.55) : ForestColor.border,
-                                        lineWidth: 1
-                                    )
-                            }
-                            .scaleEffect(session.streak > 0 ? 1.03 : 1)
-                            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: session.streak)
-                            .accessibilityLabel("Seri \(session.streak)")
-
-                            AssistantButton(theme: level.theme, action: openAssistant)
+                            AssistantButton(theme: activeTheme, action: openAssistant)
                         }
 
                         if !session.isLevelComplete {
@@ -148,14 +145,25 @@ struct LevelPlayView: View {
 
                                     Text(session.etapLabel)
                                         .font(.system(.caption, design: .rounded, weight: .bold))
-                                        .foregroundStyle(ForestColor.textSecondary)
+                                        .foregroundStyle(activeTheme.primary)
+                                        .monospacedDigit()
                                         .padding(.horizontal, 9)
                                         .padding(.vertical, 4)
-                                        .background(ForestColor.surface, in: .capsule)
+                                        .background(
+                                            activeTheme.primary.opacity(colorScheme == .dark ? 0.20 : 0.12),
+                                            in: .capsule
+                                        )
                                         .overlay {
                                             Capsule()
-                                                .strokeBorder(ForestColor.border.opacity(0.8), lineWidth: 1)
+                                                .strokeBorder(
+                                                    activeTheme.primary.opacity(colorScheme == .dark ? 0.42 : 0.30),
+                                                    lineWidth: 1
+                                                )
                                         }
+                                        .animation(
+                                            reduceMotion ? .easeInOut(duration: 0.14) : .easeInOut(duration: 0.28),
+                                            value: activeTheme
+                                        )
                                         .lineLimit(1)
                                 }
 
@@ -167,7 +175,7 @@ struct LevelPlayView: View {
                                         GamePhaseDotsView(
                                             currentIndex: phaseProgress.currentIndex,
                                             totalCount: phaseProgress.totalCount,
-                                            accentColor: modeAccentColor
+                                            isMistakeReview: session.currentMode == .review
                                         )
                                         .transition(.opacity)
                                     }
@@ -182,7 +190,10 @@ struct LevelPlayView: View {
                                     .padding(.horizontal, 11)
                                     .padding(.vertical, 5)
                                     .background(modeBadgeGradient, in: .capsule)
-                                    .animation(.snappy(duration: 0.25), value: session.currentMode)
+                                    .animation(
+                                        reduceMotion ? .easeInOut(duration: 0.14) : .snappy(duration: 0.25),
+                                        value: modeBadgeAnimationID
+                                    )
                                 }
                             }
                         }
@@ -215,7 +226,7 @@ struct LevelPlayView: View {
                             matchedCount: session.matchedPairsInEtap,
                             totalPairs: session.totalPairsInEtap,
                             isMistakeReview: session.isMatchMistakeReview,
-                            theme: level.theme,
+                            theme: activeTheme,
                             selectedTile: session.selectedTile,
                             wrongTileIDs: session.wrongTileIDs,
                             onTap: handleMatchTileTap
@@ -237,7 +248,8 @@ struct LevelPlayView: View {
                             ZStack {
                                 QuizStageView(
                                     question: question,
-                                    theme: level.theme,
+                                    progressPosition: session.quizProgress,
+                                    theme: activeTheme,
                                     selectedCorrectID: session.selectedCorrectOptionID,
                                     selectedWrongIDs: session.selectedWrongOptionIDs,
                                     isSpeaking: isPromptSpeaking,
@@ -268,6 +280,7 @@ struct LevelPlayView: View {
                                 OddOneOutStageView(
                                     question: oddQuestion,
                                     progressPosition: session.oddOneOutProgress,
+                                    theme: activeTheme,
                                     isMistakeReview: session.currentPhase == .oddOneOutMistakeReview,
                                     resolvedOddID: session.oddOneOutResolvedOddID,
                                     wrongCardIDs: session.oddOneOutWrongCardIDs,
@@ -294,7 +307,7 @@ struct LevelPlayView: View {
                 if isShowingCallout && !session.isLevelComplete {
                     Text(visibleCallout)
                         .font(.system(size: 14, weight: .black, design: .rounded))
-                        .foregroundStyle(ForestColor.primary)
+                        .foregroundStyle(activeTheme.primary)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
                         .background {
@@ -303,7 +316,7 @@ struct LevelPlayView: View {
                                 .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: 8, y: 2)
                                 .overlay {
                                     Capsule()
-                                        .strokeBorder(level.theme.primary.opacity(0.6), lineWidth: 1.2)
+                                        .strokeBorder(activeTheme.primary.opacity(0.6), lineWidth: 1.2)
                                 }
                         }
                         .frame(maxHeight: .infinity, alignment: .top)
@@ -314,7 +327,7 @@ struct LevelPlayView: View {
 
                 PopBurstView(
                     trigger: session.popBurstTrigger,
-                    theme: level.theme,
+                    theme: activeTheme,
                     isCelebration: true
                 )
             }
@@ -342,6 +355,9 @@ struct LevelPlayView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             handleScenePhaseChange(newPhase)
+        }
+        .onAppear {
+            session.consumeInitialEtapThemeIfNeeded()
         }
         .onDisappear {
             calloutTask?.cancel()
@@ -372,37 +388,44 @@ struct LevelPlayView: View {
         reduceMotion ? reduceMotionAutoSpeakDelayMilliseconds : autoSpeakDelayMilliseconds
     }
 
-    private var modeAccentColor: Color {
-        switch session.currentMode {
-        case .match:
-            level.theme.primary
-        case .quiz:
-            ForestColor.quizAccent
-        case .oddOneOut:
-            ForestColor.oddAccent
-        case .review:
-            ForestColor.warning
+    private var activeSubPhaseTheme: GamePhaseTheme? {
+        guard session.currentMode != .review,
+              let phaseProgress = session.activeGamePhaseProgress,
+              phaseProgress.totalCount > 1 else {
+            return nil
         }
+        return GamePhaseTheme.forPhase(phaseProgress.currentIndex)
+    }
+
+    private var modeBadgeAnimationID: String {
+        if let phaseProgress = session.activeGamePhaseProgress,
+           phaseProgress.totalCount > 1 {
+            return "\(session.currentMode.rawValue)-\(phaseProgress.currentIndex)"
+        }
+        return "\(session.currentMode.rawValue)-etap-\(session.currentEtapIndex)"
     }
 
     private var modeBadgeGradient: LinearGradient {
+        if let activeSubPhaseTheme {
+            return activeSubPhaseTheme.gradient
+        }
         switch session.currentMode {
         case .match:
-            level.theme.gradient
+            return activeTheme.gradient
         case .quiz:
-            LinearGradient(
+            return LinearGradient(
                 colors: [ForestColor.quizAccent, ForestColor.quizAccentSecondary],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
         case .oddOneOut:
-            LinearGradient(
+            return LinearGradient(
                 colors: [ForestColor.oddAccent, ForestColor.oddAccentSecondary],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
         case .review:
-            LinearGradient(
+            return LinearGradient(
                 colors: [ForestColor.warning, ForestColor.error],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -728,7 +751,7 @@ struct LevelPlayView: View {
         }
 
         return AssistantContext(
-            theme: level.theme,
+            theme: activeTheme,
             levelTitle: level.title,
             visibleTerms: uniqueTerms,
             contextKey: contextKey

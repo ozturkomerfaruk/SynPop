@@ -88,13 +88,16 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
     - **`Bölüm 3` (53 grup, satır 201–253):** `ceil(53 / 25) = 3` etap → **Etap 1–3: 25, 25, 3 satır** (`201–225`, `226–250`, `251–253`; oyun başına toplam çift/soru ve faz dağılımı: **Etap 1:** 31 → 3 faz `[11, 10, 10]`, **Etap 2:** 27 → 3 faz `[9, 9, 9]`, **Etap 3:** 3 → 1 faz `[3]`).
   - **Mevcut 75 gruplu günlük CSV (`daily_synonyms.csv`) için:** `ceil(75 / 25) = 3` etap → **Etap 1–3: 25, 25, 25 satır** (`1–25`, `26–50`, `51–75`; oyun başına toplam çift/soru ve faz dağılımı: **Etap 1:** 35 → 3 faz `[12, 12, 11]`, **Etap 2:** 27 → 3 faz `[9, 9, 9]`, **Etap 3:** 27 → 3 faz `[9, 9, 9]`).
 
-#### Üst HUD (Heads-Up Display)
-- **Üst Satır:** Kapat (`xmark`), animasyonlu bölüm ilerleme çubuğu (`scaleEffect` ile `progressFraction`, minimum görünür genişlik `0.03`), seri sayacı (`flame.fill` + `streak`; seri ≥ 3 olduğunda kehribar vurgu yüzeyine geçer) ve Kelime Asistanı düğmesi (`AssistantButton`).
-- **İkinci Satır (bölüm bitmediyse):** Sol tarafta `Bölüm X` / `Günlük` başlığı + `Etap M/N` hapı; sağ tarafta aktif oyunun `> 1` fazı varsa dairesel **Faz Nokta Göstergesi (`GamePhaseDotsView`)** (`● ○ ○`, `○ ● ○`, `○ ○ ●`: aktif faz içi dolu ve hafif vurgulu yuvarlak, tamamlanan fazlar tema renginde içi boş halka, sıradaki fazlar soluk içi boş yuvarlak; yanlış tekrarında kehribar vurguya döner) ve hemen yanında aktif mod rozeti:
-  - `.match` → `Eşleştir` (`square.grid.2x2.fill`, bölüm teması gradyanı)
-  - `.quiz` → `Seç` (`bolt.circle.fill`, `ForestQuizAccent` teal gradyanı)
-  - `.oddOneOut` → `Farklıyı At` (`scope`, `ForestOddAccent` orman böğürtleni/mor-ardıç gradyanı)
-  - `.review` → `Tekrar` (`arrow.trianglehead.2.clockwise`, `ForestWarning → ForestError` gradyanı)
+#### Üst HUD (Heads-Up Display) ve Etap Bazlı Dinamik Tema
+- **Etap Teması (10 Renkli Tekrarsız Rastgele Torba — `LevelTheme.etapPalette` & `ProgressStore`):** Her etap açılışında `LevelTheme.etapPalette` içindeki **10 farklı renk temasından** (Çam Yeşili, Okyanus Mavisi, Ardıç Moru, Yaban Gülü, Okaliptüs Turkuazı, Orman Çiviti, Zeytin, Orkide, Arduvaz, Ceviz) rastgele biri seçilir. `ProgressStore` üzerindeki `@ObservationIgnored` ve kalıcı (`"SynPop.EtapThemeBag.v1"`) **tekrarsız torba (bag-shuffle)** mekanizması sayesinde 10 temanın tamamı görülmeden hiçbiri tekrar etmez; 10. tema tüketildiğinde torba taze karıştırılarak yenilenir ve döngü sınırında son görülen rengin hemen tekrar gelmesi engellenir. İlk etap için `peekNextEtapThemeIndex()` ile yan etkisiz ön okuma yapılır ve gerçek görünüm bağlandığında (`onAppear` → `consumeInitialEtapThemeIfNeeded()`) tek seferde tüketilir; sonraki etap geçişlerinde doğrudan `drawNextEtapThemeIndex()` çağrılır. Aktif etap değiştikçe arka plan orb'u (`SynPopBackground`), üst ilerleme çubuğu, `Etap M/N` hapı, Kelime Asistanı düğmesi/çekmecesi, Eşleştirme arenası/seçili karoları, Sınav soru kartı/A–D rozetleri, Farklıyı At yönerge kartı/kart rozetleri ve etap kayıt balonu bu etabın tema rengine yumuşakça geçer (bölüm tamamlanınca zafer ekranı `level.theme` ile bütünleşir). Buna karşın çoklu alt faz noktaları (`● ○ ○`) ve mod rozeti her etapta sabit `GamePhaseTheme` faz renklerini korur.
+- **Üst Satır:** Kapat (`xmark`), etap bazlı kademeli animasyonlu ilerleme çubuğu (`scaleEffect` ile `progressFraction = completedEtapCount / etaps.count`, minimum görünür genişlik `0.03`, aktif etabın tema gradyanı ve ince kenarlığıyla boyanır; yalnızca bir etap tamamlandığında `0/4 → 1/4 → 2/4 → 3/4 → 4/4` şeklinde kademeli artar; VoiceOver: `"Bölüm ilerlemesi"`, `"X / Y etap"`) ve Kelime Asistanı düğmesi (`AssistantButton`). *(Üst HUD'da seri/alev kapsülü yer almaz; en yüksek seri `MAX SERİ` olarak zafer ekranında gösterilir.)*
+- **İkinci Satır (bölüm bitmediyse):** Sol tarafta `Bölüm X` / `Günlük` başlığı + aktif etap temasıyla renklendirilmiş `Etap M/N` hapı; sağ tarafta aktif oyunun `> 1` alt fazı varsa dairesel **Faz Nokta Göstergesi (`GamePhaseDotsView`)** (`● ○ ○`, `○ ● ○`, `○ ○ ●`: her alt faz `GamePhaseTheme.palette` içinden kendi faza özel sabit rengini alır — Faz 1 Zümrüt, Faz 2 Kobalt, Faz 3 Mor, Faz 4 Yaban Gülü, Faz 5 Lagün, Faz 6 Zeytin; aktif faz kendi renginde dolu ve hafif vurgulu yuvarlak, kapsül kenarlığı aktif faz tonunda ince çerçeveli, tamamlanan fazlar kendi faz renklerinde içi dolgulu halka, sıradaki fazlar soluk içi boş yuvarlak; yanlış tekrarında aktif faz noktası ve kapsül kenarlığı kehribara (`ForestColor.warning`) dönerken tamamlanan fazlar kendi renklerini korur) ve hemen yanında aktif mod rozeti:
+  - **Çoklu alt fazlı oyunlarda (`activeGamePhaseProgress.totalCount > 1`):** `.match` (`Eşleştir`, `square.grid.2x2.fill`), `.quiz` (`Seç`, `bolt.circle.fill`) ve `.oddOneOut` (`Farklıyı At`, `scope`) rozetleri aktif alt fazın faza özel `GamePhaseTheme.gradient` rengiyle boyanır (her etapta aynı faz renkleri) ve hem mod hem alt faz geçişlerinde (`modeBadgeAnimationID`, `reduceMotion` uyumlu) yumuşak animasyonla renk değiştirir.
+  - **Tek fazlı etaplarda (`totalCount == 1`):** Faz noktaları gizlenir ve mod rozetleri klasik oyun renklerini korur:
+    - `.match` → `Eşleştir` (`square.grid.2x2.fill`, aktif etap teması gradyanı)
+    - `.quiz` → `Seç` (`bolt.circle.fill`, `ForestQuizAccent` teal gradyanı)
+    - `.oddOneOut` → `Farklıyı At` (`scope`, `ForestOddAccent` orman böğürtleni/mor-ardıç gradyanı)
+  - `.review` → `Tekrar` (`arrow.trianglehead.2.clockwise`, her durumda `ForestWarning → ForestError` gradyanı)
 
 #### Oyun 1 — Faz 1: Akışlı Dağınık Eşleştirme (`.match`, Çoklu Alt Fazlı)
 - **Görünür Çift Kapasitesi:** `targetVisiblePairs = 7` (aynı anda en fazla **14 karo**).
@@ -112,7 +115,7 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 
 #### Oyun 1 — Faz 2: Eşleştirme Yanlış Tekrarı (`.matchMistakeReview`)
 - Yalnızca aktif eşleştirme alt fazında hata yapılan spesifik eş anlam çiftlerinden (`matchMistakePairs`) taze çiftler oluşturulur.
-- Üst başlık kehribar renkte `"Yanlış Tekrarı"`, tahta radyal gradyanı ve faz noktaları uyarı tonuna (`ForestColor.warning`) döner; aktif faz indeksi korunur.
+- Üst başlık kehribar renkte `"Yanlış Tekrarı"`, tahta radyal gradyanı ile HUD aktif faz noktası ve kapsül kenarlığı uyarı tonuna (`ForestColor.warning`) döner; tamamlanan önceki faz noktaları kendi faz renklerini korur ve aktif faz indeksi değişmez.
 - **Tur Bazlı Tekrar Kuralı (`matchMistakePairs`):** Tekrar turu sırasında yanlış eşleştirilen karoların aktif çiftleri yeniden `matchMistakePairs` içine kaydedilir; ancak bu çiftler mevcut tur bitmeden tahtaya veya `remainingMatchPairs` kuyruğuna geri eklenmez. Tahta tamamen boşaldığında (`180ms` sonra):
   - `matchMistakePairs` doluysa → yalnızca o turda hata yapılan çiftlerden oluşan taze bir **`.matchMistakeReview`** turu başlatılır.
   - Boşsa (tüm çiftler temiz eşleştirildiyse) → varsa **sonraki Eşleştirme alt fazına**, tüm Eşleştirme alt fazları bittiyse **Oyun 2 (`.quiz`)** Faz 1'e geçilir.
@@ -122,7 +125,7 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 - `buildQuizPhases` etabın tüm gruplarını `EtapPhasePlanner.buildPhaseBuckets` üzerinden kelime-ayrık alt fazlara ayırır; her alt fazdaki sorular `orderQuizQuestions` ile çakışma aralıklı sıralanır:
   - **2 terimli grup:** Rastgele yönde **1 soru** (A sorulup B istenir veya B sorulup A istenir) ve uygun alt fazlardan birine dengeli yerleşir.
   - **3+ terimli grup (`terms.count > 2`):** Gruptaki **tüm $\binom{n}{2}$ eş anlam çiftleri** Çember Yöntemi ile kelime-ayrık alt fazlara dağıtılır ve dengeli turnuva yönelimiyle her terim hem soru hem cevap konumuna eşit yakınlıkta dağıtılır (ör. 3 terimli `a, b, c` grubu 3 alt fazda `a→b`, `b→c`, `c→a`; 4 terimli grup 3 alt fazda faz başına 2 kelime-ayrık soru). `orderQuizQuestions` her alt faz içinde 2 soruluk yakın pencereyle aynı gruba veya ortak köke ait soruların arka arkaya gelmesini engeller.
-- **Soru Kartı (`QuizStageView`):** `"Eş anlamlısını seç"`, büyük puntolu hedef kelime (`27pt`, varsa parantezli bağlam ipucu kapsülü) ve sağ üstte seslendirme düğmesi (`speaker.wave.2.fill`, yalnızca hedef kelime okunurken `.symbolEffect(.variableColor.iterative)`). Soru kartı açıldığında (VoiceOver kapalı ve uygulama aktifken) soru geçiş animasyonu (`220ms` yatay kayma / Reduce Motion'da `140ms` opaklık geçişi) tamamlandıktan hemen sonra (`240ms`, Reduce Motion açıkken `150ms`; eşleştirme fazının son kelimesi hâlâ okunuyorsa bitimi beklendikten sonra) hedef kelime otomatik olarak seslendirilir. **Şıklar ve hoparlör düğmesi ses sırasında kilitlenmez** — kullanıcı ses bitmeden doğrudan şık seçebilir veya hoparlöre tekrar dokunabilir.
+- **Soru Kartı (`QuizStageView`):** Üst satırda sol tarafta aktif alt fazın `M/N` soru sayacı kapsülü (`1/10`, `3/25` vb., `session.quizProgress`, `.monospacedDigit()`, VoiceOver: `"N sorudan M."`; yanlış tekrarında gizlenir), ortada `"Eş anlamlısını seç"`, sağ tarafta seslendirme düğmesi (`speaker.wave.2.fill`, yalnızca hedef kelime okunurken `.symbolEffect(.variableColor.iterative)`), altta ise büyük puntolu hedef kelime (`27pt`, varsa parantezli bağlam ipucu kapsülü) yer alır. Soru kartı açıldığında (VoiceOver kapalı ve uygulama aktifken) soru geçiş animasyonu (`220ms` yatay kayma / Reduce Motion'da `140ms` opaklık geçişi) tamamlandıktan hemen sonra (`240ms`, Reduce Motion açıkken `150ms`; eşleştirme fazının son kelimesi hâlâ okunuyorsa bitimi beklendikten sonra) hedef kelime otomatik olarak seslendirilir. **Şıklar ve hoparlör düğmesi ses sırasında kilitlenmez** — kullanıcı ses bitmeden doğrudan şık seçebilir veya hoparlöre tekrar dokunabilir.
 - **Seçenekler (`QuizOptionButton`):** A, B, C, D etiketli 4 seçenek (en az 1 doğru + en fazla 3 çakışmasız çeldirici).
 - **Etkileşim Kuralları:**
   - Yanlış seçenek seçildiğinde: Seçenek kırmızıya döner, sarsılır, soluklaşır (`opacity 0.65`) ve devre dışı kalır; sorunun spesifik eş anlam çifti (`{prompt, correctAnswer}`) `quizMistakePairs` sözlüğüne eklenir, `streak = 0`, `mistakes += 1`. Seçilen şıkkın kelimesi (`option.word`) mevcut sesi anında iptal ederek seslendirilir; kalan şıklar ve hoparlör düğmesi kilitlenmeden anında seçilebilir kalır.
@@ -134,7 +137,7 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 
 #### Oyun 2 — Faz 4: Sınav Yanlış Tekrarı (`.quizMistakeReview`)
 - Aktif sınav alt fazında hata yapılan her eş anlam çifti (`quizMistakePairs`) için bir `MistakeReviewItem` oluşturulur (`requiredCleanHits = quizReviewMasteryHits = 1`, `cleanHits = 0`).
-- Üstte `MistakeReviewBannerView` görünür (`"Yanlış Tekrarı"` ve `"X kelime kaldı"`; `requiredCleanHits > 1` yapılandırılırsa otomatik olarak dolu/boş yeşil nokta göstergesine geçer) ve HUD faz noktaları aktif fazda kehribar tonuna döner.
+- Üstte `MistakeReviewBannerView` görünür (`"Yanlış Tekrarı"` ve `"X kelime kaldı"`; `requiredCleanHits > 1` yapılandırılırsa otomatik olarak dolu/boş yeşil nokta göstergesine geçer) ve HUD aktif faz noktası ile kapsül kenarlığı kehribar tonuna döner.
 - **Soru Seçimi (`pickNextReviewQuestion`):**
   - Henüz ustalaşılmamış (`!isMastered`) öğeler arasından, mümkünse bir önceki sorudan farklı ve çakışmayan grup (`lastReviewedItemID` / `lastReviewedGroupID`) seçilir.
   - İlk tekrarda kullanıcının hata yaptığı soru yönü (`preferredInitialPromptID`) sorulur; aynı çift tekrar sorulursa diğer terim yönüne (`lastPromptID` değişimi) geçilir.
@@ -149,14 +152,14 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 - **Görünüm (`OddOneOutStageView` & `OddOneOutCardButton`):** Üstte kompakt `"Eş anlamlı olmayanı seç"` / `"2'si eş anlamlı, 1'i farklı"` yönerge kartı + aktif alt fazın `M/N` sayacı (`1/14`, `1/13` vb.), altında 3D alt dudaklı ve numaralı (`1`, `2`, `3`) 3 geniş kelime kartı yer alır. Bu fazda **titreşim (haptic) kullanılmaz** ve **otomatik soru seslendirmesi yapılmaz**.
 - **Etkileşim Kuralları:**
   - **Yanlış karta (2 eş anlamlıdan birine) dokunma:** Kart kırmızı hata stiline (`ForestColor.errorSurface`, `Eş anlamlı` + `xmark.circle.fill`) girer, `ShakeModifier` ile sarsılır ve devre dışı kalır; çift `oddOneOutMistakePairs` içine kaydedilir, `streak = 0`, `mistakes += 1`. VoiceOver kapalıyken dokunulan kartın kelimesi (`term.word`) önceki sesi keserek anında seslendirilir (`speaker.speak(_:)`).
-  - **Doğru karta (yabancı kelimeye) dokunma:** Dokunulan yabancı kart `"Farklı"` + `checkmark.circle.fill` (`ForestColor.oddAccent`) etiketiyle geri çekilerek elenir (`scale 0.95`, `offset x: +10`, Reduce Motion'da yalnızca yumuşak opaklık), kalan 2 eş anlamlı kart ise yeşil vurguyla (`ForestColor.successSurface`, `link` ikonu, `"Eş anlam"` + `checkmark.circle.fill`, `scale 1.02`) parlayarak çifti pekiştirir. VoiceOver kapalıyken dokunulan kelimenin telaffuzu anında çalınır (`speaker.speak(_:)`). `completedSteps += 1` ve ilk denemede bilindiyse `streak += 1` işlenir; `480ms` (yanlış sonrası `560ms`) görsel onay penceresi ardından sıradaki 3'lü soruya geçilir.
+  - **Doğru karta (yabancı kelimeye) dokunma:** Dokunulan yabancı kart `"Farklı"` + `checkmark.circle.fill` (aktif etabın `theme.primary` rengi) etiketiyle geri çekilerek elenir (`scale 0.95`, `offset x: +10`, Reduce Motion'da yalnızca yumuşak opaklık), kalan 2 eş anlamlı kart ise yeşil vurguyla (`ForestColor.successSurface`, `link` ikonu, `"Eş anlam"` + `checkmark.circle.fill`, `scale 1.02`) parlayarak çifti pekiştirir. VoiceOver kapalıyken dokunulan kelimenin telaffuzu anında çalınır (`speaker.speak(_:)`). `completedSteps += 1` ve ilk denemede bilindiyse `streak += 1` işlenir; `480ms` (yanlış sonrası `560ms`) görsel onay penceresi ardından sıradaki 3'lü soruya geçilir.
 - **Alt Faz ve Oyun Bitişi:** Aktif Farklıyı At alt fazındaki tüm sorular bitince:
   - `oddOneOutMistakePairs` doluysa → **Faz 6 (`.oddOneOutMistakeReview`)** (o alt fazın hataları tekrarlanır)
   - Boşsa ve Farklıyı At oyununun sonraki alt fazı varsa → **sonraki Farklıyı At alt fazı** (`currentOddOneOutPhaseIndex += 1`)
   - Tüm Farklıyı At alt fazları bittiyse → `completeCurrentEtap()` çağrılır.
 
 #### Oyun 3 — Faz 6: Farklıyı At Yanlış Tekrarı (`.oddOneOutMistakeReview`)
-- Aktif Farklıyı At alt fazında hata yapılan her eş anlam çifti (`oddOneOutMistakePairs`) için `MistakeReviewItem` (`requiredCleanHits = oddOneOutReviewMasteryHits = 1`) oluşturulur; üstte `MistakeReviewBannerView` görünür ve yönerge kartı ile HUD faz noktaları kehribara (`ForestColor.warning`) döner.
+- Aktif Farklıyı At alt fazında hata yapılan her eş anlam çifti (`oddOneOutMistakePairs`) için `MistakeReviewItem` (`requiredCleanHits = oddOneOutReviewMasteryHits = 1`) oluşturulur; üstte `MistakeReviewBannerView` görünür ve yönerge kartı ile HUD aktif faz noktası ve kapsül kenarlığı kehribara (`ForestColor.warning`) döner.
 - `pickNextOddOneOutReviewQuestion()` henüz ustalaşılmamış çiftlerden çakışmasız birini seçer ve `oddOneOutLastIntruderByItemID` / `lastOddOneOutReviewIntruderWord` sayesinde mümkünse bir öncekinden **farklı** taze bir yabancı kelime atar.
 - Tek seferde doğru (`cleanHit`): `cleanHits += 1`, `streak += 1` (`completedSteps` artmaz), `440ms` sonra sıradaki soruya geçilir. Yanlış dokunma `cleanHits = 0`, `mistakes += 1`, `streak = 0` işler; doğru bulununca `540ms` sonra geçilir ancak çift havuzda kalır. Dokunulan her kart yine titreşimsiz ve anında seslendirilir.
 - Tüm öğeler `isMastered` olduğunda varsa **sonraki Farklıyı At alt fazına**, tüm Farklıyı At alt fazları bittiyse `completeCurrentEtap()` çağrılır.
@@ -177,7 +180,8 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 |---|---|---|
 | `totalSteps` | `max(1, Σ etap.baseStepCount)` | `baseStepCount = etap.matchPairCount + quizQuestionCount + oddOneOutQuestionCount` (tüm oyun alt fazlarındaki toplam temel adımlar). Hata tekrarları `totalSteps`'e eklenmez. |
 | `completedSteps` | Ana Eşleştirme çiftleri + Ana Sınav soruları + Ana Farklıyı At soruları | Yalnızca `.match`, `.quiz` ve `.oddOneOut` fazlarındaki tamamlamalarda artar. |
-| `progressFraction` | `min(1.0, completedSteps / totalSteps)` | Üst ilerleme çubuğu oranı. |
+| `completedEtapCount` | `isLevelComplete ? etaps.count : currentEtapIndex` | Tamamlanan etap sayısı (`0...etaps.count`). |
+| `progressFraction` | `completedEtapCount / etaps.count` | Üst ilerleme çubuğu oranı; yalnızca bir etap tamamlandığında kademeli artar (ör. 4 etapta `0/4 → 1/4 → 2/4 → 3/4 → 4/4`). |
 | `accuracy` | `round(completedSteps / (completedSteps + mistakes) × 100)` | Hiç deneme yoksa `100`. **Tüm fazlardaki** (tekrar turları dahil) yanlışlar `mistakes`'i artırarak doğruluğu etkiler. |
 | `earnedStars` | `≥ 92% → 3★`, `≥ 80% → 2★`, `< 80% → 1★` | Bölüm tamamlandığında en az 1 yıldız garanti edilir. |
 | `bestStars` / `bestAccuracy` | `max(eski, yeni)` | `ProgressStore` her zaman bölüm başına en yüksek başarıyı korur. |
@@ -325,15 +329,15 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 | `sage` | `ForestSage` | `#538464` | `#81BF99` | Bağlam ipucu metni ve parçacık rengi |
 | `success` | `ForestSuccess` | `#2A7A4B` | `#64BA84` | Doğru cevap, tamamlandı rozeti |
 | `successSurface` | `ForestSuccessSurface` | `#DEF0E4` | `#1D3C2B` | Doğru cevap kart dolgusu |
-| `warning` | `ForestWarning` | `#B5741A` | `#E0A54B` | Yanlış tekrarı, checkpoint `DEVAM`, seri ateşi |
-| `warningSurface` | `ForestWarningSurface` | `#F6ECD8` | `#342919` | Yanlış tekrarı bandı, seri ≥ 3 kapsülü, AI uyarı şeridi |
+| `warning` | `ForestWarning` | `#B5741A` | `#E0A54B` | Yanlış tekrarı, checkpoint `DEVAM`, zafer `MAX SERİ` vurgusu |
+| `warningSurface` | `ForestWarningSurface` | `#F6ECD8` | `#342919` | Yanlış tekrarı bandı, AI uyarı şeridi |
 | `error` | `ForestError` | `#B8493D` | `#DF7B6F` | Hatalı eşleşme/seçim, durdur düğmesi, AI hata metni |
 | `errorSurface` | `ForestErrorSurface` | `#F7E3DF` | `#3A211F` | Hata yüzeyi dolgusu |
 | `gold` | `ForestGold` | `#C6881A` | `#E5B856` | Yıldızlar, gece modu güneş ikonu |
-| `quizAccent` | `ForestQuizAccent` | `#2E6F67` | `#5AA197` | Sınav modu rozet gradyan başı |
-| `quizAccentSecondary` | `ForestQuizAccentSecondary` | `#458A80` | `#43857C` | Sınav modu rozet gradyan sonu |
-| `oddAccent` | `ForestOddAccent` | `#5E4B7E` | `#9A83C4` | Farklıyı At modu rozet, yönerge ve elenen kart vurgusu |
-| `oddAccentSecondary` | `ForestOddAccentSecondary` | `#78639C` | `#705A99` | Farklıyı At modu rozet gradyan sonu |
+| `quizAccent` | `ForestQuizAccent` | `#2E6F67` | `#5AA197` | Tek fazlı sınav modu rozet gradyan başı |
+| `quizAccentSecondary` | `ForestQuizAccentSecondary` | `#458A80` | `#43857C` | Tek fazlı sınav modu rozet gradyan sonu |
+| `oddAccent` | `ForestOddAccent` | `#5E4B7E` | `#9A83C4` | Tek fazlı Farklıyı At modu rozet gradyan başı |
+| `oddAccentSecondary` | `ForestOddAccentSecondary` | `#78639C` | `#705A99` | Tek fazlı Farklıyı At modu rozet gradyan sonu |
 
 #### Bölüm Temaları (`LevelTheme.palette` — 6 Orman Teması + Günlük Tema)
 | Sıra / Tür | Tema Adı | Primary (Light / Dark) | Secondary (Light / Dark) | SF Symbol |
@@ -345,6 +349,34 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 | 3 (Bölüm 4, 10, …) | Woodland Moss | `#4B763F` / `#7FB06E` | `#6A945A` / `#5F8E51` | `camera.macro` |
 | 4 (Bölüm 5, 11, …) | Woodland Cedar | `#356956` / `#64A08A` | `#538974` / `#4A826E` | `mountain.2.fill` |
 | 5 (Bölüm 6, 12, …) | Woodland Olive | `#5C753F` / `#8EA96A` | `#7A935A` / `#6F894F` | `sun.max.fill` |
+
+#### Oyun İçi Etap Temaları (`LevelTheme.etapPalette` — 10 Farklı Renk Grubu, Tekrarsız Rastgele Torba)
+`ProgressStore` içindeki `@ObservationIgnored` kalıcı torbadan (`"SynPop.EtapThemeBag.v1"`) tekrarsız rastgele çekilir; 10 rengin tamamı görülmeden hiçbiri tekrar gelmez ve yeni döngünün ilk rengi bir önceki döngünün son renginden farklı seçilir. Arka plan orb'u (`SynPopBackground`), üst ilerleme çubuğu, `Etap M/N` hapı, Kelime Asistanı, Eşleştirme arenası/karoları, Sınav kartı/şıkları ve Farklıyı At kartları aktif etabın rengini alır; zafer ekranında `level.theme` kullanılır.
+
+| İndeks | Etap Teması | Asset Adı (`Primary` / `Secondary`) | Primary (Light / Dark) | Secondary (Light / Dark) | SF Symbol |
+|---|---|---|---|---|---|
+| 0 | Woodland Pine | `WoodlandPinePrimary` / `WoodlandPineSecondary` | `#2F6F4E` / `#5FA67B` | `#4A8B63` / `#468660` | `leaf.fill` |
+| 1 | Etap Ocean | `EtapOceanPrimary` / `EtapOceanSecondary` | `#236585` / `#59A4C9` | `#3A82A3` / `#3B7FA1` | `water.waves` |
+| 2 | Etap Plum | `EtapPlumPrimary` / `EtapPlumSecondary` | `#65488A` / `#A082C7` | `#8062A6` / `#74579B` | `sparkles` |
+| 3 | Etap Berry | `EtapBerryPrimary` / `EtapBerrySecondary` | `#8F4164` / `#CC799D` | `#A95A7D` / `#9A4D70` | `camera.macro` |
+| 4 | Woodland Eucalyptus | `WoodlandEucalyptusPrimary` / `WoodlandEucalyptusSecondary` | `#2B6F68` / `#5CA59D` | `#478D85` / `#438780` | `wind` |
+| 5 | Etap Indigo | `EtapIndigoPrimary` / `EtapIndigoSecondary` | `#3B5191` / `#7A90D4` | `#546BAC` / `#5167A8` | `mountain.2.fill` |
+| 6 | Woodland Olive | `WoodlandOlivePrimary` / `WoodlandOliveSecondary` | `#5C753F` / `#8EA96A` | `#7A935A` / `#6F894F` | `sun.max.fill` |
+| 7 | Etap Orchid | `EtapOrchidPrimary` / `EtapOrchidSecondary` | `#8A3B86` / `#CA7AC6` | `#A655A2` / `#964A92` | `sparkle` |
+| 8 | Etap Slate | `EtapSlatePrimary` / `EtapSlateSecondary` | `#4C5C6E` / `#8EA0B5` | `#64768A` / `#607286` | `cloud.fill` |
+| 9 | Etap Walnut | `EtapWalnutPrimary` / `EtapWalnutSecondary` | `#7C5238` / `#BE8E70` | `#986B4F` / `#8D6044` | `tree.fill` |
+
+#### Oyun İçi Alt Faz Renkleri (`GamePhaseTheme.palette` — 6 Faz Rengi)
+Çoklu alt fazlı oyunlarda (`activeGamePhaseProgress.totalCount > 1`) yalnızca `GamePhaseDotsView` faz noktaları ile HUD mod rozetini (`Eşleştir`, `Seç`, `Farklıyı At`) renklendirir (`index % 6` modüler döngü); yanlış tekrarında (`Tekrar`) aktif nokta ve rozet kehribar uyarı rengine (`ForestWarning`) geçer.
+
+| Faz Sırası | Faz Teması | Asset Adı (`Primary` / `Secondary`) | Primary (Light / Dark) | Secondary (Light / Dark) |
+|---|---|---|---|---|
+| 0 (Faz 1, 7, …) | Phase Emerald | `PhaseEmeraldPrimary` / `PhaseEmeraldSecondary` | `#2B7348` / `#54A573` | `#3E895C` / `#3A8357` |
+| 1 (Faz 2, 8, …) | Phase Cobalt | `PhaseCobaltPrimary` / `PhaseCobaltSecondary` | `#2A5E96` / `#5D97D4` | `#4077B2` / `#3F76B0` |
+| 2 (Faz 3, 9, …) | Phase Violet | `PhaseVioletPrimary` / `PhaseVioletSecondary` | `#6B4791` / `#A481CC` | `#8560AC` / `#7956A1` |
+| 3 (Faz 4, 10, …) | Phase Rose | `PhaseRosePrimary` / `PhaseRoseSecondary` | `#994066` / `#CF769B` | `#B3587E` / `#A14B70` |
+| 4 (Faz 5, 11, …) | Phase Lagoon | `PhaseLagoonPrimary` / `PhaseLagoonSecondary` | `#1A6F73` / `#479FA3` | `#2E8589` / `#2D7E82` |
+| 5 (Faz 6, 12, …) | Phase Olive | `PhaseOlivePrimary` / `PhaseOliveSecondary` | `#566C29` / `#859D50` | `#6A8239` / `#627932` |
 
 ### 4.3 Tipografi ve Bileşen Dili
 - Tüm tipografi `.rounded` sistem font tasarımı kullanır (`weight`: `.medium` → `.black`).
@@ -361,8 +393,9 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
   - `ShakeModifier`: Reduce Motion açıksa sarsılma animasyonunu tamamen atlar.
   - `MatchBoardTileSlot`: Dinlenme açısını `.zero` yapar, pozisyon/seçim/belirme animasyonlarını kapatır.
   - `PopBurstView`: Parçacık ve halka kutlama çizimini tamamen devre dışı bırakır.
-  - `LevelPlayView`: Reduce Motion açıksa çoktan seçmeli ve Farklıyı At soru geçişlerinde yatay kayma (`.move(edge:)`, `0.22s`) yerine sade opaklık geçişi (`0.14s`) kullanır, otomatik seslendirme gecikmesini `150ms`'ye kısaltır ve etap/faz/alt-faz/zafer geçişlerini yumuşak opaklık eğrileriyle (`0.16s` / `0.20s`) oynatır.
-  - `GamePhaseDotsView`: Reduce Motion açıksa aktif faz nokta geçişindeki yay animasyonunu kapatır; renk ayrımı olmadan da anlaşılabilmesi için aktif fazı büyük dolu yuvarlak (`8.5pt`), tamamlanan ve sıradaki fazları daha küçük içi boş halka (`7pt`) ile ayırır.
+  - `LevelPlayView`: Reduce Motion açıksa çoktan seçmeli ve Farklıyı At soru geçişlerinde yatay kayma (`.move(edge:)`, `0.22s`) yerine sade opaklık geçişi (`0.14s`) kullanır, otomatik seslendirme gecikmesini `150ms`'ye kısaltır, ilerleme çubuğu, `Etap M/N` hapı ve mod/alt-faz rozeti geçişlerini yumuşak opaklık/renk eğrileriyle (`0.14s` / `0.16s`) oynatır ve etap/faz/alt-faz/zafer geçişlerini yumuşatır.
+  - `SynPopBackground`: Reduce Motion açıksa etap/bölüm tema renk geçişini `0.55s` yerine `0.18s` yumuşak eğriyle oynatır.
+  - `GamePhaseDotsView`: Reduce Motion açıksa aktif faz nokta geçişindeki yay animasyonunu ve yanlış tekrarı renk geçişini kapatır; renk ayrımı olmadan da anlaşılabilmesi için aktif fazı büyük dolu yuvarlak (`8.5pt`), tamamlanan fazları kendi faz renginde hafif dolgulu halka (`7pt`) ve sıradaki fazları soluk içi boş halka (`7pt`) ile ayırır.
   - `OddOneOutCardButton`: Reduce Motion açıksa elenen yabancı kartın kayma/ölçek (`offset x: +10`, `0.95×`) ve eş anlamlı kartların öne çıkma (`1.02×`) hareketlerini kapatarak yalnızca net opaklık/renk/ikon+etiket geçişi (`0.14s`) uygular; `accessibilityDifferentiateWithoutColor` uyumu için her durumda metinli rozet (`Eş anlamlı`, `Farklı`, `Eş anlam`) + ikon gösterir.
   - `LevelResetMenuOverlay`: Reduce Motion açıksa kart büyütme/yay hareketi yerine sade opaklık geçişi (`0.16s` açılış / `0.12s` kapanış) kullanır.
   - `AssistantDrawerContainer`: Reduce Motion açıksa yatay kayma hareketi yerine yumuşak opaklık geçişi (`0.2s` crossfade) kullanır.
@@ -370,7 +403,7 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 - **VoiceOver & Semantik Etiketler:**
   - `SplashView`: Amblem + marka başlığı (`"SynPop, Eş Anlam Ormanı"`) ve dinamik yükleme durum metni birleştirilmiş VoiceOver öğeleri olarak sunulur.
   - `LevelCardView` & `LevelResetMenuOverlay`: Duruma göre zenginleştirilmiş Türkçe `.accessibilityLabel` (kilitli, kayıtlı etap, tamamlandı + yıldız, oyna) ve kilidi açık kartlarda doğrudan VoiceOver rotor `.accessibilityActions` (`"Resetle"`). Sıfırlama menüsü açıkken harita `ScrollView`'ı `.accessibilityHidden(true)` ile gizlenir, karartma katmanı `"Menüyü kapat"` düğmesi olarak sunulur, aksiyon düğmesi `"<Bölüm> ilerlemesini resetle"` etiketini taşır ve `.accessibilityAction(.escape)` ile iki parmak kaçış hareketiyle kapatma desteklenir.
-  - `LevelPlayView` & `GamePhaseDotsView`: Seri kapsülünde `"Seri X"`; `GamePhaseDotsView` birleştirilmiş `"Faz X/Y"` etiketi sunar; `AssistantButton`'da `"Kelime Asistanı"` + `.accessibilityHint("Cihaz içi kelime asistanını sağdan açar")`; VoiceOver etkinken (`accessibilityVoiceOverEnabled`) soru açılışı, şık seçimi ve eşleştirme karosu otomatik seslendirmeleri ekran okuyucuyla çakışmamak için atlanır (`"Kelimeyi seslendir"` düğmesi manuel olarak kullanılabilir kalır).
+  - `LevelPlayView` & `GamePhaseDotsView`: Üst ilerleme çubuğu birleştirilmiş `"Bölüm ilerlemesi"` + `"X / Y etap"` değeri sunar; `GamePhaseDotsView` birleştirilmiş `"Faz X/Y"` etiketi sunar; `AssistantButton`'da `"Kelime Asistanı"` + `.accessibilityHint("Cihaz içi kelime asistanını sağdan açar")`; VoiceOver etkinken (`accessibilityVoiceOverEnabled`) soru açılışı, şık seçimi ve eşleştirme karosu otomatik seslendirmeleri ekran okuyucuyla çakışmamak için atlanır (`"Kelimeyi seslendir"` düğmesi manuel olarak kullanılabilir kalır).
   - `AssistantDrawerContainer`: Çekmece açıkken arkadaki oyun içeriği `.accessibilityHidden(true)` ile gizlenir, soldaki karartma katmanı `"Kelime Asistanını Kapat"` düğmesi olarak sunulur ve `.accessibilityAction(.escape)` ile iki parmak kaçış hareketiyle kapatma desteklenir.
   - `MistakeReviewBannerView`: Çoklu vuruş modunda `"Bu kelime için X / Y doğru"`.
   - `MatchBoardView`: Gizli ölçüm katmanı `.accessibilityHidden(true)` ve `.allowsHitTesting(false)` ile ekran okuyucudan gizlenir.
@@ -423,7 +456,7 @@ flowchart TD
     Drawer -.->|"sağ çekmece"| AssistView["WordAssistantView"]
     Play --> Session["LevelSessionModel (@Observable)"]
     Session --> Planner["EtapPhasePlanner"]
-    Play --> PhaseDots["GamePhaseDotsView"]
+    Play --> PhaseDots["GamePhaseDotsView → GamePhaseTheme"]
     Play --> Speaker
     Play --> Match["MatchBoardView"]
     Match --> Engine["ScatteredPlacementEngine (nonisolated)"]
@@ -533,6 +566,7 @@ stateDiagram-v2
 | `UserDefaults`: `"SynPop.LevelProgress.v3"` | JSON (`[Int: LevelRecord]`) | `isCompleted: Bool`, `bestStars: Int (1...3)`, `bestAccuracy: Int (0...100)` (`0` anahtarı Günlük deste içindir, `1...N` normal bölümlerdir) |
 | `UserDefaults`: `"SynPop.LevelCheckpoints.v1"` | JSON (`[Int: LevelCheckpoint]`) | `levelNumber` (`0` = Günlük, `1...N` = normal), `roundGroupIDs: [[String]]`, `completedEtapCount`, `completedSteps`, `mistakes`, `maxStreak`, `streak` *(önceki kayıtlardaki eski `levelMistakeGroupIDs` anahtarı `JSONDecoder` tarafından güvenle yok sayılır)* |
 | `UserDefaults`: `"SynPop.DailyDeckSignature.v1"` | Düz `String` | `daily_synonyms.csv` içindeki sıralı kanonik grup kimliklerinin imzası; dosya güncellendiğinde yalnızca Günlük (`0`) kaydını/checkpoint'ini sıfırlar |
+| `UserDefaults`: `"SynPop.EtapThemeBag.v1"` | Plist `Dictionary` (`remaining: [Int]`, `last: Int`) | 10'luk `LevelTheme.etapPalette` içinden kalan tekrarsız rastgele etap tema indeksleri ve son çekilen indeks (döngü sınırı tekrarını önlemek için); `@ObservationIgnored` tutulur ve yalnızca etap girişinde yazılır |
 | `UserDefaults`: `"SynPop.AppAppearance"` | Düz `String` (`@AppStorage`) | `"system"` \| `"light"` \| `"dark"` |
 | `Application Support/SynPop/assistant-answer-cache-v1.json` | Atomik JSON (`AssistantCachePayload`, ISO-8601 tarihler, `isExcludedFromBackup = true`) | `schemaVersion: Int (1)`, `entries: [String: CachedAssistantAnswer]` (`answer`, `languageCode`, `promptVersion`, `updatedAt`, `lastAccessedAt`); anahtar biçimi `"\(tr\|en)\|\(kanonikTerim)"`, en fazla `1.000` terim (LRU) |
 
@@ -618,26 +652,27 @@ Eşleştirme tahtası, karoların asla üst üste binmemesini ve her eşleşmede
 
 ## 7. Kod Tabanı Envanteri (Dosya Bazlı Referans)
 
-Toplam **75 Swift dosyası**, **12.505 satır kod** (+ `synonyms.csv`, `daily_synonyms.csv` ve `Assets.xcassets`).
+Toplam **76 Swift dosyası**, **12.843 satır kod** (+ `synonyms.csv`, `daily_synonyms.csv` ve `Assets.xcassets`).
 
 ### 7.1 Giriş Noktası (1 dosya, 20 satır)
 | Dosya | Satır | Sorumluluk |
 |---|---|---|
 | `SynPop/SynPopApp.swift` | 20 | `@main` uygulama girişi; `WordLibrary(deferLoad: true)`, `ProgressStore(deferLoad: true)`, `WordAssistantModel` ve paylaşımlı `WordSpeaker` kök `@State` örneklerini oluşturup `ContentView`'a enjekte eder. |
 
-### 7.2 Modeller ve İş Mantığı — `SynPop/Models/` (39 dosya, 6.629 satır)
+### 7.2 Modeller ve İş Mantığı — `SynPop/Models/` (40 dosya, 6.884 satır)
 | Dosya | Satır | Tür / Rol | Kritik Semboller |
 |---|---|---|---|
 | `WordSpeaker.swift` | 1.921 | `@Observable` TTS yöneticisi | Ana iş parçacığını bloklamayan `nonisolated Engine` + `SynPop.WordSpeaker.Engine` seri kuyruğu + `OSAllocatedUnfairLock` token/`prepareGeneration` kilidi; paralel Splash TTS (`"hello"` @ `0.9×`) + 32 örneklik sessiz HAL ön ısıtması (`warmUp()`), termal/VoiceOver korumalı ve anında kesilebilir tahta ön hazırlığı/ön sentezlemesi (`prepareForPlayback(preheating:)`), `AVSpeechSynthesizer.write(_:toBufferCallback:)` (`usesApplicationAudioSession = true`, `isBufferSynthesizerBusy` koşulsuz kesme, `didFinish` `15 ms` yedek tamamlayıcı) + `-60 dB` sessizlik kırpma (`5 ms`/`15 ms` + `8 ms` fade-out) + `64 klip / 1M örnek` LRU PCM önbelleği + `AVAudioEngine`/`AVAudioPlayerNode` (`.dataPlayedBack`, `connectNode`/`playAudio`) + anında ses kesme (`playerNode?.stop()`) + sentezlemeyle örtüşen paralel motor/yeniden bağlama başlatma ve akış uzatmalı (`0.75/1.15 s + 0.60 s`) otomatik `AVSpeechSynthesizer.speak(_:)` yedeği; arka plan müziğini kısmayan `.playback`/`.default`/`[.mixWithOthers]` oturumu ve `isOtherAudioPlaying` dinamik ses dengesi (`1.0` / `0.75`); `AVAudioEngineConfigurationChange` + `AVAudioSession` kesinti/reset gözlemcileri, `8.0 s` boşta motor/oturum kapatma |
-| `LevelSessionModel.swift` | 1.712 | `@Observable` oyun motoru | 3 oyun × çoklu alt faz + her alt faz için stage-local yanlış tekrarı destekli 6 durumlu FSM (`Match`, `Quiz`, `Farklıyı At`), sabit 25 satırlık etap kurulumu, `EtapPhasePlanner` ile kelime-ayrık alt faz üretimi, tüm alt fazlar bitmeden sonraki oyuna geçmeme kuralı, `activeGamePhaseProgress`, kesin çakışmasız eşleştirme akışı (`popNextConflictFreePair`), dengeli etap içi yabancı kelime seçimi (`pickOddTerm`), çift bazlı alt-faz yanlış tekrarı, ses bitimini bekleyen `deferAdvance` / `advancePendingQuizQuestion()`, checkpoint tetikleme, `sessionID`, `assistantContextKey`, `cancelPendingTasks()`, doğruluk/yıldız/seri |
+| `LevelSessionModel.swift` | 1.751 | `@Observable` oyun motoru | 3 oyun × çoklu alt faz + her alt faz için stage-local yanlış tekrarı destekli 6 durumlu FSM (`Match`, `Quiz`, `Farklıyı At`), sabit 25 satırlık etap kurulumu, `EtapPhasePlanner` ile kelime-ayrık alt faz üretimi, tüm alt fazlar bitmeden sonraki oyuna geçmeme kuralı, `activeGamePhaseProgress`, `quizProgress`, `oddOneOutProgress`, etap bazlı `completedEtapCount` & `progressFraction`, `currentEtapTheme` (yan etkisiz `peek` + tek seferlik `consumeInitialEtapThemeIfNeeded()` + sonraki etaplarda taze çekim), kesin çakışmasız eşleştirme akışı (`popNextConflictFreePair`), dengeli etap içi yabancı kelime seçimi (`pickOddTerm`), çift bazlı alt-faz yanlış tekrarı, ses bitimini bekleyen `deferAdvance` / `advancePendingQuizQuestion()`, checkpoint tetikleme, `sessionID`, `assistantContextKey`, `cancelPendingTasks()`, doğruluk/yıldız/seri |
 | `WordAssistantModel.swift` | 1.236 | `@Observable` AI denetleyicisi | `FoundationModels` `@Generable` / `@Guide` yapılandırılmış akış (`TurkishTermExplanation`, `EnglishTermExplanation`, `formatTurkishExplanation`, `sanitizeField`, `cachePromptVersion = 2`, `temperature = 0.2`, `120/90` token), düz metin yedeği, termal kontrol, 80ms throttle, KV-cache sıfırlama, `syncContext(key:)`, `clearActiveChatState()`, `presentCachedTermIfAvailable`, `presentCachedSendIfAvailable`, `regenerate(messageID:)`, önbellek takip köprüsü, hata kurtarma |
+| `ProgressStore.swift` | 281 | `@Observable` kalıcılık deposu | Ertelenebilir asenkron `UserDefaults` I/O (`deferLoad`, `loadIfNeeded()`, `records`, `checkpoints`), `@ObservationIgnored` kalıcı tekrarsız 10'luk etap tema torbası (`peekNextEtapThemeIndex`, `drawNextEtapThemeIndex`, döngü sınırı tekrarı önleyici `refillEtapThemeBag`), günlük deste imza senkronizasyonu (`syncDailyDeck`), kilit kontrolü, en iyi skor güncelleme, bölüm sıfırlama |
 | `WordLibrary.swift` | 273 | `@Observable` kelime deposu | Ertelenebilir asenkron çift CSV yükleme (`deferLoad`, `loadBundleIfNeeded()`, `synonyms.csv` + `daily_synonyms.csv`), `relatedWords` grafı, `groupsConflict`, CSV sırasına göre sabit 100'lük bölüm ve 25'lik etap bölme (`partitionIntoEtaps`), checkpoint doğrulama, günlük imza (`dailyDeckSignature`) |
 | `AssistantAnswerCache.swift` | 255 | `@MainActor` kalıcı önbellek | RAM + `Application Support` atomik JSON (`1.000` terim LRU), `preload()`, `350ms` debounced sıraya dizilmiş arka plan yazımı, `flush()`, `promptVersion` doğrulaması, `isExcludedFromBackup` |
 | `AssistantQueryNormalizer.swift` | 254 | Sorgu normalizasyon motoru | `resolveLookupTerm(from:visibleTerms:)`, `cacheKey(for:languageCode:)`, ekrandaki bağlam eşleştirme, Türkçe/İngilizce soru kalıbı soyma, kıvrık apostrof normalizasyonu, takip sorusu ayrımı |
-| `ProgressStore.swift` | 175 | `@Observable` kalıcılık deposu | Ertelenebilir asenkron `UserDefaults` JSON I/O (`deferLoad`, `loadIfNeeded()`, `records`, `checkpoints`), günlük deste imza senkronizasyonu (`syncDailyDeck`), kilit kontrolü, en iyi skor güncelleme, bölüm sıfırlama |
 | `EtapPhasePlanner.swift` | 169 | Çoklu alt faz planlayıcısı | `maxPairsPerPhase = 25`, `phaseCount(for:)`, Çember Yöntemi (*Circle Method* / $K_n$ 1-faktörizasyonu) ile `makeWordDisjointRounds(for:)`, çakışma ve boyut dengeli `buildPhaseBuckets(from:conflictsWith:)` |
-| `LevelTheme.swift` | 62 | Tema değer tipi | 6 `Woodland*` renk çifti + `LevelTheme.daily` (`WoodlandDaily*`), gradyan, SF Symbol, `forLevel(_:)` |
+| `LevelTheme.swift` | 122 | Tema değer tipi | 6 `Woodland*` bölüm teması + `LevelTheme.daily` (`WoodlandDaily*`) + 10 etap teması (`etapPalette`: `WoodlandPine`, `EtapOcean`, `EtapPlum`, `EtapBerry`, `WoodlandEucalyptus`, `EtapIndigo`, `WoodlandOlive`, `EtapOrchid`, `EtapSlate`, `EtapWalnut`), gradyan, SF Symbol, `forLevel(_:)`, `forEtap(_:)` |
 | `AssistantAvailability.swift` | 51 | AI durum enum'u | `.ready`, `.deviceNotEligible`, `.appleIntelligenceNotEnabled`, `.modelNotReady` + Türkçe metin/ikon |
+| `GamePhaseTheme.swift` | 50 | Alt faz renk teması | 6 `Phase*` renk çifti (`PhaseEmerald`–`PhaseOlive`), `gradient`, `palette`, `forPhase(_:)` |
 | `AssistantMessage.swift` | 41 | Mesaj modeli (`Sendable`) | `role`, `text`, `isStreaming`, `isError`, `fallbackQuery`, `isCached`, `isEnglishFallback`, `lookupRawTerm`, `cacheKey`, `timestamp` |
 | `SynonymTerm.swift` | 40 | Terim değer tipi (`Codable`) | Parantezli `(hint)` ayrıştırması, `normalizedWord`, `normalizedFull` |
 | `ForestColor.swift` | 34 | Renk token sabiti | 25 Asset Catalog `Color` statik referansı (`oddAccent` & `oddAccentSecondary` dahil) |
@@ -668,11 +703,11 @@ Toplam **75 Swift dosyası**, **12.505 satır kod** (+ `synonyms.csv`, `daily_sy
 | `AssistantRole.swift` | 6 | Mesaj rolü (`Sendable`) | `.user`, `.assistant` |
 | `MatchStageData.swift` | 6 | Tahta veri sarmalayıcısı | Benzersiz `id: UUID`, `pairs: [MatchPair]` |
 
-### 7.3 Ekranlar — `SynPop/Views/` (21 dosya, 4.657 satır)
+### 7.3 Ekranlar — `SynPop/Views/` (21 dosya, 4.720 satır)
 | Dosya | Satır | Sorumluluk |
 |---|---|---|
-| `LevelPlayView.swift` | 797 | Ana oyun ekranı: `AssistantDrawerContainer` sarmalayıcısı, HUD (`GamePhaseDotsView` çoklu faz noktaları + `Eşleştir` / `Seç` / `Farklıyı At` / `Tekrar`), 6 durum + alt faz geçişleri, `ZStack` izoleli ve `reduceMotion` uyumlu sınav/Farklıyı At soru geçişi, doğru şıkta `speakAndWait` ile bekleyen `quizAdvanceTask`, Farklıyı At dokunma anında kilitsiz/titreşimsiz `speaker.speak` akışı, callout balonu, `PopBurstView`, asistan bağlamı ve `AssistantContextKey` senkronizasyonu, paylaşımlı `WordSpeaker` entegrasyonu + tahta/soru/kart açılışında `prepareForPlayback(preheating:)` ön hazırlığı + VoiceOver değişim koruması, kapanışta ve bölüm bitişinde ses oturumu temizliği, günlük/normal bölüm tamamlama kaydı |
-| `OddOneOutCardButton.swift` | 349 | 3'lü Farklıyı At 3D dokunsal kelime kartı: numaralı/ikonlu rozet, `.idle` / `.wrong` / `.eliminatedOdd` / `.revealedSynonym` durumları, renk+metin+ikon rozetleri, `ShakeModifier`, `reduceMotion` ve Türkçe VoiceOver desteği (titreşimsiz) |
+| `LevelPlayView.swift` | 820 | Ana oyun ekranı: `AssistantDrawerContainer` sarmalayıcısı, etap bazlı kademeli ilerleme çubuğu ve tekrarsız rastgele 10 renkli aktif etap teması (`session.currentEtapTheme`, `onAppear` ile tek seferlik tüketim), HUD (`Etap M/N` etap temalı hapı + `GamePhaseDotsView` sabit faza özel renkli alt faz noktaları + çoklu fazlarda `GamePhaseTheme` gradyanlı `Eşleştir` / `Seç` / `Farklıyı At` ve uyarı renkli `Tekrar` rozeti), 6 durum + alt faz geçişleri, `ZStack` izoleli ve `reduceMotion` uyumlu sınav/Farklıyı At soru geçişi, doğru şıkta `speakAndWait` ile bekleyen `quizAdvanceTask`, Farklıyı At dokunma anında kilitsiz/titreşimsiz `speaker.speak` akışı, callout balonu, `PopBurstView`, asistan bağlamı ve `AssistantContextKey` senkronizasyonu, paylaşımlı `WordSpeaker` entegrasyonu + tahta/soru/kart açılışında `prepareForPlayback(preheating:)` ön hazırlığı + VoiceOver değişim koruması, kapanışta ve bölüm bitişinde ses oturumu temizliği, günlük/normal bölüm tamamlama kaydı |
+| `OddOneOutCardButton.swift` | 352 | 3'lü Farklıyı At 3D dokunsal kelime kartı: aktif etap temalı (`theme`) numaralı/ikonlu rozet ve elenen kart vurgusu, `.idle` / `.wrong` / `.eliminatedOdd` / `.revealedSynonym` durumları, renk+metin+ikon rozetleri, `ShakeModifier`, `reduceMotion` ve Türkçe VoiceOver desteği (titreşimsiz) |
 | `LevelMapView.swift` | 346 | Ana harita ekranı: marka başlığı, tema geçişi, normal havuz yıldız/bölüm/kelime sayaçları, 1. sırada Günlük kartı + ardından normal bölümler (`LazyVGrid`), global çerçeve bazlı `LevelResetMenuOverlay` orkestrasyonu ve bölüm sıfırlama |
 | `WordAssistantView.swift` | 316 | Asistan çekmece içeriği: başlık, uyarı bandı, kelime çipleri, önbellek öncelikli çip/metin yönlendirmesi, `LazyVStack` sohbet, yerinde yenileme köprüsü, throttled auto-scroll, composer, `dismissKeyboardTrigger` ve `onClose` köprüsü, `.translationPresentation`, `scenePhase` kaynak salımı |
 | `AssistantDrawerContainer.swift` | 304 | Sağdan açılan asistan çekmecesi kapsayıcısı: sağ kenar ipucu hapı, karartmalı arka plan düğmesi, `0.32s` taşmasız yay animasyonu, `TrailingDrawerPanGesture` 1:1 interaktif açma/kapama, nesil korumalı kapanış temizliği (`onDidClose`), klavye izolasyonu ve Reduce Motion / VoiceOver erişilebilirliği |
@@ -683,9 +718,9 @@ Toplam **75 Swift dosyası**, **12.505 satır kod** (+ `synonyms.csv`, `daily_sy
 | `MatchBoardView.swift` | 225 | Dağınık eşleştirme arenası: hafif gizli ölçüm katmanı, `ScatteredPlacementEngine` entegrasyonu, kilitsiz anında tıklanabilir karo yerleşimi, `boardSize` histerezisi, `pruneStaleMeasurements()` |
 | `LevelVictoryView.swift` | 188 | Bölüm ve Günlük tamamlama kartı: 3 aşamalı yıldız animasyonu, kilit açma veya günlük tamamlama bildirimi, 3 istatistik hapı, sonraki/tekrar/harita aksiyonları |
 | `LevelCardContentView.swift` | 178 | Paylaşımlı harita kartı görsel gövdesi (Günlük + Normal): 4 görsel durum, eşit yükseklikli `"Günlük"` / numara gösterimi, yükseltilmiş menü önizleme gölgesi (`isElevatedPreview`) |
+| `OddOneOutStageView.swift` | 177 | Farklıyı At 3'lü hızlı tekrar görünümü: aktif etap temalı (`theme`) yönerge + ilerleme sayacı kartı ve 3 `OddOneOutCardButton` yığını (çözüm anında `.allowsHitTesting(resolvedOddID == nil)`) |
 | `MatchTileButton.swift` | 175 | 3D dokunsal kelime karosu: taban dudağı, üst parlama, normal/seçili/yanlış durumları, `ShakeModifier` |
-| `OddOneOutStageView.swift` | 169 | Farklıyı At 3'lü hızlı tekrar görünümü: yönerge + ilerleme sayacı kartı ve 3 `OddOneOutCardButton` yığını (çözüm anında `.allowsHitTesting(resolvedOddID == nil)`) |
-| `QuizStageView.swift` | 145 | Çoktan seçmeli soru kartı + seslendirme butonu + A–D `QuizOptionButton` listesi (yalnızca doğru şık sonrası geçişte `.allowsHitTesting(selectedCorrectID == nil)`) |
+| `QuizStageView.swift` | 174 | Çoktan seçmeli soru kartı + faz içi `M/N` soru sayacı kapsülü + seslendirme butonu + A–D `QuizOptionButton` listesi (yalnızca doğru şık sonrası geçişte `.allowsHitTesting(selectedCorrectID == nil)`) |
 | `QuizOptionButton.swift` | 126 | A–D şık butonu: harf rozeti, doğru/yanlış renk ve ikonlar, `ShakeModifier`, pasiflik kilidi |
 | `SplashView.swift` | 125 | Orman temalı açılış ekranı: `SynPopBackground`, nefes alan amblem (`reduceMotion` uyumlu), gerçek önyükleme ilerleme çubuğu ve durum metni, Light/Dark ve VoiceOver destekli |
 | `MistakeReviewBannerView.swift` | 72 | Yanlış tekrarı üst şeridi: kalan kelime sayacı veya `requiredCleanHits > 1` için nokta ilerleme göstergesi |
@@ -700,15 +735,15 @@ Toplam **75 Swift dosyası**, **12.505 satır kod** (+ `synonyms.csv`, `daily_sy
 | `WordFlowLayout.swift` | 70 | SwiftUI `Layout` protokolü ile satır sarımlı kapsül çip yerleşimi (`horizontalSpacing: 8`, `verticalSpacing: 8`) |
 | `ScatteredTileItem.swift` | 8 | `nonisolated` giriş struct'ı (`id`, `groupID`, `size`) |
 
-### 7.5 Ortak UI Bileşenleri — `SynPop/Views/Components/` (11 dosya, 747 satır)
+### 7.5 Ortak UI Bileşenleri — `SynPop/Views/Components/` (11 dosya, 767 satır)
 | Dosya | Satır | Sorumluluk |
 |---|---|---|
 | `TrailingDrawerPanGesture.swift` | 156 | `UIGestureRecognizerRepresentable` (`UIPanGestureRecognizer` + `UIGestureRecognizerDelegate`): kapalıyken yalnızca sağ `32pt` kenardan sola kaydırmayı yakalar (dokunmaları engellemez), açıkken dikey `ScrollView` kaydırmasını ve `UITextField` düzenlemesini koruyarak sağa kaydırmayla çekmeceyi kapatır |
 | `CardLongPressGesture.swift` | 127 | `UIGestureRecognizerRepresentable` (`UILongPressGestureRecognizer` + `UIGestureRecognizerDelegate`): yalnızca kilidi açık kartlarda `380ms` / `10pt` uzun basmayı algılar, `UIScrollView` kaydırma ve normal dokunmayla çakışmaz, global kart çerçevesini yalnızca basma anında hesaplar ve dokunma/açılışta haptik motorunu ısıtır (`warmUpHaptics()`) |
+| `GamePhaseDotsView.swift` | 110 | Faza özel renkli çoklu alt faz noktaları (`● ○ ○` / `○ ● ○` / `○ ○ ●`): her faz `GamePhaseTheme.forPhase(index)` rengini alır; aktif faz kendi renginde dolu vurgulu yuvarlak ve ince faz tonlu kapsül çerçevesi, tamamlanan fazlar kendi faz renklerinde dolgulu halka, sıradaki fazlar soluk içi boş yuvarlak, yanlış tekrarında aktif nokta kehribar (`ForestColor.warning`); Light/Dark, `reduceMotion` ve Türkçe VoiceOver (`"Faz X/Y"`) destekli |
 | `PopBurstView.swift` | 105 | `TimelineView` + `Canvas` genişleyen halka ve 26 (kutlama) / 14 (kısa) parçacık patlaması; `reduceMotion` ve `.critical` termal korumalı |
-| `GamePhaseDotsView.swift` | 94 | Çoklu oyun içi alt faz noktaları (`● ○ ○` / `○ ● ○` / `○ ○ ●`): aktif faz için dolu vurgulu yuvarlak, tamamlanan fazlar için tema rengi içi boş halka, sıradaki fazlar için soluk içi boş yuvarlak; Light/Dark, `reduceMotion` ve Türkçe VoiceOver (`"Faz X/Y"`) destekli |
 | `TermLabelView.swift` | 64 | Kelime + opsiyonel bağlam ipucu (`compact: true` sade alt satır, `compact: false` kapsül rozet) |
-| `SynPopBackground.swift` | 58 | Gündüz/gece gradyanı + 3 blur'süz `RadialGradient` atmosferik orb, tema değişiminde `0.6s` geçiş |
+| `SynPopBackground.swift` | 62 | Gündüz/gece gradyanı + 3 blur'süz `RadialGradient` atmosferik orb, `reduceMotion` uyumlu tema geçişi (`0.55s` / `0.18s`) |
 | `ArcadeButtonStyle.swift` | 36 | Tema gradyanlı, basılınca `0.98×` küçülen ve gölgesi sıkılaşan birincil aksiyon buton stili |
 | `VictoryStatPill.swift` | 36 | Zafer ekranı istatistik kutusu (`DOĞRULUK`, `MAX SERİ`, `HATA`) |
 | `AssistantButton.swift` | 33 | Oyun içi `sparkles` asistan çekmecesini sağdan açan dairesel buton |

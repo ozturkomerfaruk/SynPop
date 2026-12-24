@@ -3,7 +3,7 @@ import SwiftUI
 struct GamePhaseDotsView: View {
     let currentIndex: Int
     let totalCount: Int
-    let accentColor: Color
+    var isMistakeReview = false
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -11,6 +11,12 @@ struct GamePhaseDotsView: View {
     private var clampedCurrentIndex: Int {
         guard totalCount > 0 else { return 0 }
         return min(max(currentIndex, 0), totalCount - 1)
+    }
+
+    private var activePhaseAccent: Color {
+        isMistakeReview
+            ? ForestColor.warning
+            : GamePhaseTheme.forPhase(clampedCurrentIndex).primary
     }
 
     var body: some View {
@@ -24,11 +30,18 @@ struct GamePhaseDotsView: View {
         .background(ForestColor.surface, in: .capsule)
         .overlay {
             Capsule()
-                .strokeBorder(ForestColor.border.opacity(0.8), lineWidth: 1)
+                .strokeBorder(
+                    activePhaseAccent.opacity(colorScheme == .dark ? 0.42 : 0.32),
+                    lineWidth: 1
+                )
         }
         .animation(
             reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.74),
             value: clampedCurrentIndex
+        )
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.22),
+            value: isMistakeReview
         )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Faz \(clampedCurrentIndex + 1)/\(max(1, totalCount))")
@@ -38,20 +51,21 @@ struct GamePhaseDotsView: View {
     private func dotView(for index: Int) -> some View {
         if index == clampedCurrentIndex {
             Circle()
-                .fill(accentColor)
+                .fill(activePhaseAccent)
                 .frame(width: 8.5, height: 8.5)
                 .shadow(
-                    color: accentColor.opacity(colorScheme == .dark ? 0.45 : 0.26),
+                    color: activePhaseAccent.opacity(colorScheme == .dark ? 0.45 : 0.26),
                     radius: 2.5,
                     y: 0
                 )
         } else if index < clampedCurrentIndex {
+            let phaseColor = GamePhaseTheme.forPhase(index).primary
             Circle()
-                .fill(accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12))
+                .fill(phaseColor.opacity(colorScheme == .dark ? 0.20 : 0.14))
                 .overlay {
                     Circle()
                         .strokeBorder(
-                            accentColor.opacity(colorScheme == .dark ? 0.82 : 0.72),
+                            phaseColor.opacity(colorScheme == .dark ? 0.85 : 0.76),
                             lineWidth: 1.5
                         )
                 }
@@ -69,11 +83,12 @@ struct GamePhaseDotsView: View {
 
 #Preview("Gündüz") {
     VStack(spacing: 12) {
-        GamePhaseDotsView(currentIndex: 0, totalCount: 3, accentColor: LevelTheme.daily.primary)
-        GamePhaseDotsView(currentIndex: 1, totalCount: 3, accentColor: ForestColor.quizAccent)
-        GamePhaseDotsView(currentIndex: 2, totalCount: 3, accentColor: ForestColor.oddAccent)
-        GamePhaseDotsView(currentIndex: 1, totalCount: 3, accentColor: ForestColor.warning)
-        GamePhaseDotsView(currentIndex: 2, totalCount: 5, accentColor: ForestColor.primary)
+        GamePhaseDotsView(currentIndex: 0, totalCount: 3)
+        GamePhaseDotsView(currentIndex: 1, totalCount: 3)
+        GamePhaseDotsView(currentIndex: 2, totalCount: 3)
+        GamePhaseDotsView(currentIndex: 1, totalCount: 3, isMistakeReview: true)
+        GamePhaseDotsView(currentIndex: 3, totalCount: 5)
+        GamePhaseDotsView(currentIndex: 5, totalCount: 6)
     }
     .padding()
     .background(ForestColor.bgTop)
@@ -82,11 +97,12 @@ struct GamePhaseDotsView: View {
 
 #Preview("Gece") {
     VStack(spacing: 12) {
-        GamePhaseDotsView(currentIndex: 0, totalCount: 3, accentColor: LevelTheme.daily.primary)
-        GamePhaseDotsView(currentIndex: 1, totalCount: 3, accentColor: ForestColor.quizAccent)
-        GamePhaseDotsView(currentIndex: 2, totalCount: 3, accentColor: ForestColor.oddAccent)
-        GamePhaseDotsView(currentIndex: 1, totalCount: 3, accentColor: ForestColor.warning)
-        GamePhaseDotsView(currentIndex: 2, totalCount: 5, accentColor: ForestColor.primary)
+        GamePhaseDotsView(currentIndex: 0, totalCount: 3)
+        GamePhaseDotsView(currentIndex: 1, totalCount: 3)
+        GamePhaseDotsView(currentIndex: 2, totalCount: 3)
+        GamePhaseDotsView(currentIndex: 1, totalCount: 3, isMistakeReview: true)
+        GamePhaseDotsView(currentIndex: 3, totalCount: 5)
+        GamePhaseDotsView(currentIndex: 5, totalCount: 6)
     }
     .padding()
     .background(ForestColor.bgTop)

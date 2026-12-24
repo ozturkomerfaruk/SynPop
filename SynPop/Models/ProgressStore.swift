@@ -11,7 +11,13 @@ final class ProgressStore {
     private let storageKey = "SynPop.LevelProgress.v3"
     private let checkpointStorageKey = "SynPop.LevelCheckpoints.v1"
     private let dailySignatureStorageKey = "SynPop.DailyDeckSignature.v1"
+    private let etapThemeBagStorageKey = "SynPop.EtapThemeBag.v1"
     private let persistsToUserDefaults: Bool
+
+    @ObservationIgnored
+    private var etapThemeBag: [Int] = []
+    @ObservationIgnored
+    private var lastDrawnEtapThemeIndex: Int?
 
     init(deferLoad: Bool = false) {
         self.persistsToUserDefaults = true
@@ -28,6 +34,7 @@ final class ProgressStore {
         self.persistsToUserDefaults = false
         self.records = previewRecords
         self.checkpoints = previewCheckpoints
+        ensureEtapThemeBagReady(persistIfChanged: false)
         self.hasLoaded = true
     }
 
@@ -36,15 +43,25 @@ final class ProgressStore {
 
         let recordsKey = storageKey
         let checkpointsKey = checkpointStorageKey
+        let bagKey = etapThemeBagStorageKey
         let rawPayload = await Task.detached(priority: .userInitiated) {
-            (
-                recordsData: UserDefaults.standard.data(forKey: recordsKey),
-                checkpointsData: UserDefaults.standard.data(forKey: checkpointsKey)
+            let defaults = UserDefaults.standard
+            let bagDict = defaults.dictionary(forKey: bagKey)
+            return (
+                recordsData: defaults.data(forKey: recordsKey),
+                checkpointsData: defaults.data(forKey: checkpointsKey),
+                themeBagRemaining: bagDict?["remaining"] as? [Int],
+                themeBagLast: bagDict?["last"] as? Int
             )
         }.value
 
         guard !hasLoaded else { return }
-        applyLoadedData(recordsData: rawPayload.recordsData, checkpointsData: rawPayload.checkpointsData)
+        applyLoadedData(
+            recordsData: rawPayload.recordsData,
+            checkpointsData: rawPayload.checkpointsData,
+            themeBagRemaining: rawPayload.themeBagRemaining,
+            themeBagLast: rawPayload.themeBagLast
+        )
         hasLoaded = true
     }
 
@@ -140,6 +157,71 @@ final class ProgressStore {
         saveCheckpoints()
     }
 
+    func peekNextEtapThemeIndex(paletteCount: Int = LevelTheme.etapPalette.count) -> Int {
+        guard paletteCount > 0 else { return 0 }
+        if let candidate = etapThemeBag.last, candidate >= 0, candidate < paletteCount {
+            return candidate
+        }
+        return 0
+    }
+
+    func drawNextEtapThemeIndex(paletteCount: Int = LevelTheme.etapPalette.count) -> Int {
+        guard paletteCount > 0 else { return 0 }
+        ensureEtapThemeBagReady(paletteCount: paletteCount, persistIfChanged: false)
+
+        let drawn = etapThemeBag.removeLast()
+        lastDrawnEtapThemeIndex = drawn
+
+        if etapThemeBag.isEmpty {
+            refillEtapThemeBag(paletteCount: paletteCount, avoiding: drawn)
+        }
+
+        saveEtapThemeBag()
+        return drawn
+    }
+
+    private func ensureEtapThemeBagReady(
+        paletteCount: Int = LevelTheme.etapPalette.count,
+        persistIfChanged: Bool
+    ) {
+        guard paletteCount > 0 else {
+            etapThemeBag = []
+            lastDrawnEtapThemeIndex = nil
+            return
+        }
+
+        let originalBag = etapThemeBag
+        var seen: Set<Int> = []
+        etapThemeBag = originalBag.filter { $0 >= 0 && $0 < paletteCount && seen.insert($0).inserted }
+        var didMutate = etapThemeBag != originalBag
+
+        if let last = lastDrawnEtapThemeIndex, !(0..<paletteCount).contains(last) {
+            lastDrawnEtapThemeIndex = nil
+            didMutate = true
+        }
+
+        if etapThemeBag.isEmpty {
+            refillEtapThemeBag(paletteCount: paletteCount, avoiding: lastDrawnEtapThemeIndex)
+            didMutate = true
+        }
+
+        if persistIfChanged && didMutate {
+            saveEtapThemeBag()
+        }
+    }
+
+    private func refillEtapThemeBag(paletteCount: Int, avoiding previousIndex: Int?) {
+        guard paletteCount > 0 else {
+            etapThemeBag = []
+            return
+        }
+        var fresh = Array(0..<paletteCount).shuffled()
+        if paletteCount > 1, let previousIndex, fresh.last == previousIndex {
+            fresh.swapAt(0, fresh.count - 1)
+        }
+        etapThemeBag = fresh
+    }
+
     private func saveRecords() {
         guard persistsToUserDefaults else { return }
         if let data = try? JSONEncoder().encode(records) {
@@ -154,14 +236,32 @@ final class ProgressStore {
         }
     }
 
+    private func saveEtapThemeBag() {
+        guard persistsToUserDefaults else { return }
+        var payload: [String: Any] = ["remaining": etapThemeBag]
+        if let lastDrawnEtapThemeIndex {
+            payload["last"] = lastDrawnEtapThemeIndex
+        }
+        UserDefaults.standard.set(payload, forKey: etapThemeBagStorageKey)
+    }
+
     private func load() {
+        let defaults = UserDefaults.standard
+        let bagDict = defaults.dictionary(forKey: etapThemeBagStorageKey)
         applyLoadedData(
-            recordsData: UserDefaults.standard.data(forKey: storageKey),
-            checkpointsData: UserDefaults.standard.data(forKey: checkpointStorageKey)
+            recordsData: defaults.data(forKey: storageKey),
+            checkpointsData: defaults.data(forKey: checkpointStorageKey),
+            themeBagRemaining: bagDict?["remaining"] as? [Int],
+            themeBagLast: bagDict?["last"] as? Int
         )
     }
 
-    private func applyLoadedData(recordsData: Data?, checkpointsData: Data?) {
+    private func applyLoadedData(
+        recordsData: Data?,
+        checkpointsData: Data?,
+        themeBagRemaining: [Int]?,
+        themeBagLast: Int?
+    ) {
         if let recordsData,
            let decoded = try? JSONDecoder().decode([Int: LevelRecord].self, from: recordsData) {
             records = decoded
@@ -171,5 +271,11 @@ final class ProgressStore {
            let decoded = try? JSONDecoder().decode([Int: LevelCheckpoint].self, from: checkpointsData) {
             checkpoints = decoded
         }
+
+        if let themeBagRemaining {
+            etapThemeBag = themeBagRemaining
+        }
+        lastDrawnEtapThemeIndex = themeBagLast
+        ensureEtapThemeBagReady(persistIfChanged: false)
     }
 }

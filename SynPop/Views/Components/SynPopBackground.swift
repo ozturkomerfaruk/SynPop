@@ -4,6 +4,7 @@ struct SynPopBackground: View {
     let theme: LevelTheme
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var orbOpacity: Double {
         colorScheme == .dark ? 0.24 : 0.30
@@ -23,14 +24,17 @@ struct SynPopBackground: View {
                 softOrb(color: ForestColor.orbSecondary.opacity(orbOpacity), diameter: 520)
                     .offset(x: 118, y: 248)
 
-                softOrb(color: theme.primary.opacity(colorScheme == .dark ? 0.11 : 0.08), diameter: 380)
+                softOrb(color: theme.primary.opacity(colorScheme == .dark ? 0.18 : 0.13), diameter: 380)
                     .offset(x: 108, y: -172)
             }
             .allowsHitTesting(false)
         }
         .clipped()
         .ignoresSafeArea()
-        .animation(.easeInOut(duration: 0.6), value: theme)
+        .animation(
+            reduceMotion ? .easeInOut(duration: 0.18) : .easeInOut(duration: 0.55),
+            value: theme
+        )
     }
 
     private func softOrb(color: Color, diameter: CGFloat) -> some View {
