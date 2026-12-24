@@ -143,11 +143,11 @@ struct OddOneOutCardButton: View {
     private var surfaceColor: Color {
         switch state {
         case .idle:
-            ForestColor.surfaceElevated
+            theme.surfaceElevated(for: colorScheme)
         case .wrong:
             ForestColor.errorSurface
         case .eliminatedOdd:
-            ForestColor.surfaceMuted
+            theme.surfaceMuted(for: colorScheme)
         case .revealedSynonym:
             ForestColor.successSurface
         }
@@ -157,8 +157,8 @@ struct OddOneOutCardButton: View {
         switch state {
         case .idle:
             colorScheme == .dark
-                ? Color.black.opacity(0.45)
-                : theme.primary.opacity(0.20)
+                ? theme.secondary.opacity(0.42)
+                : theme.primary.opacity(0.24)
         case .wrong:
             ForestColor.error.opacity(0.55)
         case .eliminatedOdd:
@@ -172,8 +172,8 @@ struct OddOneOutCardButton: View {
         switch state {
         case .idle:
             colorScheme == .dark
-                ? ForestColor.border
-                : theme.primary.opacity(0.24)
+                ? theme.primary.opacity(0.36)
+                : theme.primary.opacity(0.28)
         case .wrong:
             ForestColor.error.opacity(0.85)
         case .eliminatedOdd:
@@ -201,7 +201,7 @@ struct OddOneOutCardButton: View {
     private var shadowColor: Color {
         switch state {
         case .idle:
-            Color.black.opacity(colorScheme == .dark ? 0.24 : 0.07)
+            theme.primary.opacity(colorScheme == .dark ? 0.20 : 0.09)
         case .wrong:
             ForestColor.error.opacity(0.20)
         case .eliminatedOdd:
@@ -268,7 +268,7 @@ struct OddOneOutCardButton: View {
     private var hintColor: Color {
         switch state {
         case .idle:
-            ForestColor.sage
+            theme.hintAccent
         case .wrong:
             ForestColor.error.opacity(0.75)
         case .eliminatedOdd:

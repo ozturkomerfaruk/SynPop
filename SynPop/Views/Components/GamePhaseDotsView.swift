@@ -3,6 +3,7 @@ import SwiftUI
 struct GamePhaseDotsView: View {
     let currentIndex: Int
     let totalCount: Int
+    var theme: LevelTheme = LevelTheme.forEtap(0)
     var isMistakeReview = false
 
     @Environment(\.colorScheme) private var colorScheme
@@ -27,7 +28,7 @@ struct GamePhaseDotsView: View {
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
-        .background(ForestColor.surface, in: .capsule)
+        .background(theme.surface(for: colorScheme), in: .capsule)
         .overlay {
             Capsule()
                 .strokeBorder(

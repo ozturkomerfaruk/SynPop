@@ -9,6 +9,7 @@ struct QuizOptionButton: View {
     let isDisabled: Bool
     let action: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var wrongShakeCount = 0
 
     var body: some View {
@@ -69,7 +70,7 @@ struct QuizOptionButton: View {
         if isWrong {
             return ForestColor.errorSurface
         }
-        return ForestColor.surface
+        return theme.surface(for: colorScheme)
     }
 
     private var borderColor: Color {
@@ -79,7 +80,7 @@ struct QuizOptionButton: View {
         if isWrong {
             return ForestColor.error.opacity(0.8)
         }
-        return ForestColor.border
+        return theme.border(for: colorScheme)
     }
 
     private var badgeBackground: Color {
@@ -109,7 +110,7 @@ struct QuizOptionButton: View {
         if isWrong {
             return ForestColor.error.opacity(0.75)
         }
-        return ForestColor.sage
+        return theme.hintAccent
     }
 }
 

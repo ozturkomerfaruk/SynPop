@@ -58,11 +58,8 @@ struct LevelPlayView: View {
                 onSaveCheckpoint: { saved in
                     progress.saveCheckpoint(saved)
                 },
-                onPeekEtapThemeIndex: {
-                    progress.peekNextEtapThemeIndex()
-                },
-                onDrawEtapThemeIndex: {
-                    progress.drawNextEtapThemeIndex()
+                onAdvanceEtapTheme: {
+                    progress.advanceAppTheme()
                 }
             )
         )
@@ -74,7 +71,7 @@ struct LevelPlayView: View {
     }
 
     private var activeTheme: LevelTheme {
-        session.isLevelComplete ? level.theme : session.currentEtapTheme
+        progress.activeTheme
     }
 
     var body: some View {
@@ -83,6 +80,7 @@ struct LevelPlayView: View {
             assistant: assistant,
             theme: activeTheme,
             onPrepareOpen: prepareAssistantContext,
+            onSpeakTerm: speakAssistantTerm,
             onDidClose: resumeAudioFlowIfNeeded
         ) {
             ZStack {
@@ -96,16 +94,16 @@ struct LevelPlayView: View {
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(ForestColor.textPrimary)
                                 .frame(width: 36, height: 36)
-                                .background(ForestColor.surface, in: .circle)
+                                .background(activeTheme.surface(for: colorScheme), in: .circle)
                                 .overlay {
                                     Circle()
-                                        .strokeBorder(ForestColor.border, lineWidth: 1)
+                                        .strokeBorder(activeTheme.border(for: colorScheme), lineWidth: 1)
                                 }
                                 .buttonStyle(.plain)
 
                             ZStack(alignment: .leading) {
                                 Capsule()
-                                    .fill(ForestColor.surfaceMuted)
+                                    .fill(activeTheme.surfaceMuted(for: colorScheme))
                                     .overlay {
                                         Capsule()
                                             .strokeBorder(
@@ -175,6 +173,7 @@ struct LevelPlayView: View {
                                         GamePhaseDotsView(
                                             currentIndex: phaseProgress.currentIndex,
                                             totalCount: phaseProgress.totalCount,
+                                            theme: activeTheme,
                                             isMistakeReview: session.currentMode == .review
                                         )
                                         .transition(.opacity)
@@ -204,6 +203,7 @@ struct LevelPlayView: View {
                         Spacer(minLength: 0)
                         LevelVictoryView(
                             level: level,
+                            theme: activeTheme,
                             stars: session.earnedStars,
                             accuracy: session.accuracy,
                             maxStreak: session.maxStreak,
@@ -312,7 +312,7 @@ struct LevelPlayView: View {
                         .padding(.vertical, 6)
                         .background {
                             Capsule()
-                                .fill(ForestColor.surfaceElevated)
+                                .fill(activeTheme.surfaceElevated(for: colorScheme))
                                 .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: 8, y: 2)
                                 .overlay {
                                     Capsule()
@@ -356,9 +356,6 @@ struct LevelPlayView: View {
         .onChange(of: scenePhase) { _, newPhase in
             handleScenePhaseChange(newPhase)
         }
-        .onAppear {
-            session.consumeInitialEtapThemeIfNeeded()
-        }
         .onDisappear {
             calloutTask?.cancel()
             quizAdvanceTask?.cancel()
@@ -388,42 +385,14 @@ struct LevelPlayView: View {
         reduceMotion ? reduceMotionAutoSpeakDelayMilliseconds : autoSpeakDelayMilliseconds
     }
 
-    private var activeSubPhaseTheme: GamePhaseTheme? {
-        guard session.currentMode != .review,
-              let phaseProgress = session.activeGamePhaseProgress,
-              phaseProgress.totalCount > 1 else {
-            return nil
-        }
-        return GamePhaseTheme.forPhase(phaseProgress.currentIndex)
-    }
-
     private var modeBadgeAnimationID: String {
-        if let phaseProgress = session.activeGamePhaseProgress,
-           phaseProgress.totalCount > 1 {
-            return "\(session.currentMode.rawValue)-\(phaseProgress.currentIndex)"
-        }
-        return "\(session.currentMode.rawValue)-etap-\(session.currentEtapIndex)"
+        "\(session.currentMode.rawValue)-theme-\(progress.activeThemeIndex)"
     }
 
     private var modeBadgeGradient: LinearGradient {
-        if let activeSubPhaseTheme {
-            return activeSubPhaseTheme.gradient
-        }
         switch session.currentMode {
-        case .match:
+        case .match, .quiz, .oddOneOut:
             return activeTheme.gradient
-        case .quiz:
-            return LinearGradient(
-                colors: [ForestColor.quizAccent, ForestColor.quizAccentSecondary],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        case .oddOneOut:
-            return LinearGradient(
-                colors: [ForestColor.oddAccent, ForestColor.oddAccentSecondary],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
         case .review:
             return LinearGradient(
                 colors: [ForestColor.warning, ForestColor.error],
@@ -726,12 +695,18 @@ struct LevelPlayView: View {
         onClose()
     }
 
+    private func speakAssistantTerm(_ term: SynonymTerm) {
+        guard !isVoiceOverEnabled, scenePhase == .active else { return }
+        stopPromptSpeechTask()
+        speaker.speak(term.word)
+    }
+
     private func openAssistant() {
         isAssistantOpen = true
     }
 
     private func prepareAssistantContext() -> AssistantContext {
-        cancelSpeech()
+        cancelSpeech(deactivateAudioSession: false)
         let contextKey = session.assistantContextKey
         assistant.syncContext(key: contextKey)
 

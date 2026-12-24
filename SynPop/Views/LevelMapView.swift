@@ -8,6 +8,7 @@ struct LevelMapView: View {
     let onToggleAppearance: () -> Void
     let onSelectLevel: (GameLevel) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var resetFeedbackTrigger = 0
     @State private var menuOpenFeedbackTrigger = 0
     @State private var activeResetMenu: LevelResetMenuTarget?
@@ -27,7 +28,7 @@ struct LevelMapView: View {
     }
 
     private var activeTheme: LevelTheme {
-        LevelTheme.forLevel(frontierLevelNumber)
+        progress.activeTheme
     }
 
     private var maxPossibleStars: Int {
@@ -81,12 +82,12 @@ struct LevelMapView: View {
                             )
                             .labelStyle(.iconOnly)
                             .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(isDarkMode ? ForestColor.gold : ForestColor.primary)
+                            .foregroundStyle(isDarkMode ? ForestColor.gold : activeTheme.primary)
                             .frame(width: 38, height: 38)
-                            .background(ForestColor.surface, in: .circle)
+                            .background(activeTheme.surface(for: colorScheme), in: .circle)
                             .overlay {
                                 Circle()
-                                    .strokeBorder(ForestColor.border, lineWidth: 1)
+                                    .strokeBorder(activeTheme.border(for: colorScheme), lineWidth: 1)
                             }
                             .buttonStyle(.plain)
 
@@ -101,10 +102,10 @@ struct LevelMapView: View {
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
-                            .background(ForestColor.surface, in: .capsule)
+                            .background(activeTheme.surface(for: colorScheme), in: .capsule)
                             .overlay {
                                 Capsule()
-                                    .strokeBorder(ForestColor.border, lineWidth: 1)
+                                    .strokeBorder(activeTheme.border(for: colorScheme), lineWidth: 1)
                             }
                         }
 
@@ -119,26 +120,26 @@ struct LevelMapView: View {
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
-                            .background(ForestColor.surface, in: .capsule)
+                            .background(activeTheme.surface(for: colorScheme), in: .capsule)
                             .overlay {
                                 Capsule()
-                                    .strokeBorder(ForestColor.border.opacity(0.8), lineWidth: 1)
+                                    .strokeBorder(activeTheme.border(for: colorScheme), lineWidth: 1)
                             }
 
                             HStack(spacing: 6) {
                                 Image(systemName: "leaf.fill")
                                     .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(ForestColor.success)
+                                    .foregroundStyle(activeTheme.primary)
                                 Text("\(library.totalGroupCount) Kelime")
                                     .font(.system(.caption, design: .rounded, weight: .bold))
                                     .foregroundStyle(ForestColor.textSecondary)
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
-                            .background(ForestColor.surface, in: .capsule)
+                            .background(activeTheme.surface(for: colorScheme), in: .capsule)
                             .overlay {
                                 Capsule()
-                                    .strokeBorder(ForestColor.border.opacity(0.8), lineWidth: 1)
+                                    .strokeBorder(activeTheme.border(for: colorScheme), lineWidth: 1)
                             }
 
                             Spacer()
@@ -155,6 +156,7 @@ struct LevelMapView: View {
 
                             LevelCardView(
                                 level: dailyLevel,
+                                appTheme: activeTheme,
                                 isUnlocked: true,
                                 isCompleted: dailyCompleted,
                                 isCurrentFrontier: !dailyCompleted,
@@ -193,6 +195,7 @@ struct LevelMapView: View {
 
                             LevelCardView(
                                 level: level,
+                                appTheme: activeTheme,
                                 isUnlocked: unlocked,
                                 isCompleted: completed,
                                 isCurrentFrontier: isFrontier,
@@ -236,6 +239,7 @@ struct LevelMapView: View {
             if let menuTarget = activeResetMenu {
                 LevelResetMenuOverlay(
                     target: menuTarget,
+                    appTheme: activeTheme,
                     containerSize: containerGlobalFrame.size,
                     onReset: {
                         commitReset(for: menuTarget.level.number)

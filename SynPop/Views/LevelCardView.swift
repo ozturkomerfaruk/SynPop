@@ -3,6 +3,7 @@ import SwiftUI
 
 struct LevelCardView: View {
     let level: GameLevel
+    let appTheme: LevelTheme
     let isUnlocked: Bool
     let isCompleted: Bool
     let isCurrentFrontier: Bool
@@ -17,6 +18,7 @@ struct LevelCardView: View {
 
     init(
         level: GameLevel,
+        appTheme: LevelTheme = LevelTheme.forEtap(0),
         isUnlocked: Bool,
         isCompleted: Bool,
         isCurrentFrontier: Bool,
@@ -30,6 +32,7 @@ struct LevelCardView: View {
         onTap: @escaping () -> Void
     ) {
         self.level = level
+        self.appTheme = appTheme
         self.isUnlocked = isUnlocked
         self.isCompleted = isCompleted
         self.isCurrentFrontier = isCurrentFrontier
@@ -53,6 +56,7 @@ struct LevelCardView: View {
         Button(action: handleTap) {
             LevelCardContentView(
                 level: level,
+                appTheme: appTheme,
                 isUnlocked: isUnlocked,
                 isCompleted: isCompleted,
                 isCurrentFrontier: isCurrentFrontier,

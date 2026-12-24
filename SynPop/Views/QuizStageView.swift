@@ -52,13 +52,13 @@ struct QuizStageView: View {
                         .symbolEffect(.variableColor.iterative, isActive: isSpeaking)
                         .frame(width: 32, height: 32)
                         .background(
-                            isSpeaking ? theme.primary.opacity(0.14) : ForestColor.surface,
+                            isSpeaking ? theme.primary.opacity(0.14) : theme.surface(for: colorScheme),
                             in: .circle
                         )
                         .overlay {
                             Circle()
                                 .strokeBorder(
-                                    isSpeaking ? theme.primary.opacity(0.55) : ForestColor.border,
+                                    isSpeaking ? theme.primary.opacity(0.55) : theme.border(for: colorScheme),
                                     lineWidth: 1
                                 )
                         }
@@ -75,7 +75,7 @@ struct QuizStageView: View {
                     term: question.prompt,
                     alignment: .center,
                     font: .system(size: 27, weight: .bold, design: .rounded),
-                    accentColor: ForestColor.sage
+                    accentColor: theme.hintAccent
                 )
                 .foregroundStyle(ForestColor.textPrimary)
                 .padding(.horizontal, 16)
@@ -84,15 +84,15 @@ struct QuizStageView: View {
             .frame(maxWidth: .infinity)
             .background {
                 RoundedRectangle(cornerRadius: 18)
-                    .fill(ForestColor.surfaceElevated)
+                    .fill(theme.surfaceElevated(for: colorScheme))
                     .shadow(
-                        color: Color.black.opacity(colorScheme == .dark ? 0.18 : 0.05),
+                        color: theme.primary.opacity(colorScheme == .dark ? 0.20 : 0.08),
                         radius: 8,
                         y: 3
                     )
                     .overlay {
                         RoundedRectangle(cornerRadius: 18)
-                            .strokeBorder(theme.primary.opacity(0.35), lineWidth: 1.2)
+                            .strokeBorder(theme.primary.opacity(0.38), lineWidth: 1.2)
                     }
             }
 

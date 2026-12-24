@@ -49,15 +49,15 @@ struct OddOneOutStageView: View {
             .frame(maxWidth: .infinity)
             .background {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(ForestColor.surfaceElevated)
+                    .fill(theme.surfaceElevated(for: colorScheme))
                     .shadow(
-                        color: Color.black.opacity(colorScheme == .dark ? 0.18 : 0.05),
+                        color: theme.primary.opacity(colorScheme == .dark ? 0.20 : 0.08),
                         radius: 8,
                         y: 3
                     )
                     .overlay {
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(headerAccent.opacity(0.32), lineWidth: 1.2)
+                            .strokeBorder(headerAccent.opacity(0.36), lineWidth: 1.2)
                     }
             }
 

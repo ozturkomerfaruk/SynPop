@@ -2,6 +2,7 @@ import SwiftUI
 
 struct LevelCardContentView: View {
     let level: GameLevel
+    var appTheme: LevelTheme = LevelTheme.forEtap(0)
     let isUnlocked: Bool
     let isCompleted: Bool
     let isCurrentFrontier: Bool
@@ -11,6 +12,10 @@ struct LevelCardContentView: View {
     var isElevatedPreview: Bool = false
 
     @Environment(\.colorScheme) private var colorScheme
+
+    private var accentTheme: LevelTheme {
+        level.isDaily ? LevelTheme.daily : appTheme
+    }
 
     var body: some View {
         VStack(spacing: 7) {
@@ -31,7 +36,7 @@ struct LevelCardContentView: View {
                 } else if isCurrentFrontier {
                     Text("OYNA")
                         .font(.system(size: 10.5, weight: .black, design: .rounded))
-                        .foregroundStyle(level.theme.primary)
+                        .foregroundStyle(accentTheme.primary)
                 }
             }
             .frame(height: 16)
@@ -112,7 +117,7 @@ struct LevelCardContentView: View {
         if isCompleted {
             return "checkmark.circle.fill"
         }
-        return level.theme.icon
+        return accentTheme.icon
     }
 
     private var statusIconColor: Color {
@@ -125,17 +130,17 @@ struct LevelCardContentView: View {
         if isCompleted {
             return ForestColor.success
         }
-        return level.theme.primary
+        return accentTheme.primary
     }
 
     private var cardFill: Color {
         if !isUnlocked {
-            return ForestColor.surfaceMuted
+            return appTheme.surfaceMuted(for: colorScheme)
         }
         if isCurrentFrontier || checkpoint != nil || isElevatedPreview {
-            return ForestColor.surfaceElevated
+            return appTheme.surfaceElevated(for: colorScheme)
         }
-        return ForestColor.surface
+        return appTheme.surface(for: colorScheme)
     }
 
     private var cardBorder: Color {
@@ -143,12 +148,12 @@ struct LevelCardContentView: View {
             return ForestColor.warning.opacity(0.75)
         }
         if isCurrentFrontier {
-            return level.theme.primary.opacity(0.8)
+            return accentTheme.primary.opacity(0.8)
         }
         if isCompleted {
             return ForestColor.success.opacity(0.42)
         }
-        return ForestColor.border
+        return appTheme.border(for: colorScheme)
     }
 
     private var shadowColor: Color {
@@ -157,7 +162,7 @@ struct LevelCardContentView: View {
             return Color.black.opacity(colorScheme == .dark ? 0.44 : 0.18)
         }
         if isCurrentFrontier {
-            return level.theme.primary.opacity(colorScheme == .dark ? 0.22 : 0.14)
+            return accentTheme.primary.opacity(colorScheme == .dark ? 0.22 : 0.14)
         }
         return Color.black.opacity(colorScheme == .dark ? 0.16 : 0.05)
     }

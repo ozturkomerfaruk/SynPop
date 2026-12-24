@@ -9,6 +9,7 @@ struct AssistantMessageBubble: View {
     let onTranslate: (String) -> Void
     let onRegenerate: (UUID) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var renderedText: AttributedString
 
     init(
@@ -99,13 +100,13 @@ struct AssistantMessageBubble: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 11)
                 .background(
-                    message.isError ? ForestColor.errorSurface : ForestColor.surfaceElevated,
+                    message.isError ? ForestColor.errorSurface : theme.surfaceElevated(for: colorScheme),
                     in: .rect(cornerRadius: 18)
                 )
                 .overlay {
                     RoundedRectangle(cornerRadius: 18)
                         .strokeBorder(
-                            message.isError ? ForestColor.error.opacity(0.45) : ForestColor.border,
+                            message.isError ? ForestColor.error.opacity(0.45) : theme.border(for: colorScheme),
                             lineWidth: 1
                         )
                 }
@@ -138,10 +139,10 @@ struct AssistantMessageBubble: View {
                 .foregroundStyle(ForestColor.textSecondary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(ForestColor.surface, in: .capsule)
+                .background(theme.surface(for: colorScheme), in: .capsule)
                 .overlay {
                     Capsule()
-                        .strokeBorder(ForestColor.border, lineWidth: 1)
+                        .strokeBorder(theme.border(for: colorScheme), lineWidth: 1)
                 }
                 .buttonStyle(.plain)
                 .disabled(isGenerating)
@@ -159,10 +160,10 @@ struct AssistantMessageBubble: View {
             .foregroundStyle(theme.primary)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(ForestColor.surface, in: .capsule)
+            .background(theme.surface(for: colorScheme), in: .capsule)
             .overlay {
                 Capsule()
-                    .strokeBorder(ForestColor.border, lineWidth: 1)
+                    .strokeBorder(theme.border(for: colorScheme), lineWidth: 1)
             }
             .buttonStyle(.plain)
         }

@@ -40,7 +40,7 @@ struct MatchBoardView: View {
                 } else {
                     Text("Eş anlamlı çiftleri eşleştir")
                         .font(.system(.subheadline, design: .rounded, weight: .bold))
-                        .foregroundStyle(ForestColor.textSecondary)
+                        .foregroundStyle(theme.primary)
                 }
 
                 Spacer()
@@ -59,8 +59,9 @@ struct MatchBoardView: View {
                         RadialGradient(
                             colors: [
                                 (isMistakeReview ? ForestColor.warning : theme.primary)
-                                    .opacity(colorScheme == .dark ? 0.14 : 0.11),
-                                ForestColor.surface.opacity(colorScheme == .dark ? 0.28 : 0.42),
+                                    .opacity(colorScheme == .dark ? 0.16 : 0.12),
+                                theme.surface(for: colorScheme)
+                                    .opacity(colorScheme == .dark ? 0.56 : 0.62),
                             ],
                             center: .center,
                             startRadius: 24,
@@ -85,7 +86,7 @@ struct MatchBoardView: View {
                                 term: tile.term,
                                 alignment: .center,
                                 font: MatchTileButton.labelFont,
-                                accentColor: ForestColor.sage,
+                                accentColor: theme.hintAccent,
                                 compact: true
                             )
                             .padding(.horizontal, MatchTileButton.horizontalPadding)

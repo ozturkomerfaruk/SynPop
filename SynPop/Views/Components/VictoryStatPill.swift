@@ -4,6 +4,9 @@ struct VictoryStatPill: View {
     let title: String
     let value: String
     let accent: Color
+    var theme: LevelTheme = LevelTheme.forEtap(0)
+
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(spacing: 4) {
@@ -19,10 +22,10 @@ struct VictoryStatPill: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 11)
-        .background(ForestColor.surfaceMuted, in: .rect(cornerRadius: 14))
+        .background(theme.surfaceMuted(for: colorScheme), in: .rect(cornerRadius: 14))
         .overlay {
             RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(ForestColor.border, lineWidth: 1)
+                .strokeBorder(theme.border(for: colorScheme), lineWidth: 1)
         }
     }
 }

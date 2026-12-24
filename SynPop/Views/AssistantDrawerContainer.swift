@@ -14,6 +14,7 @@ struct AssistantDrawerContainer<Content: View>: View {
     let assistant: WordAssistantModel
     let theme: LevelTheme
     let onPrepareOpen: () -> AssistantContext
+    var onSpeakTerm: (SynonymTerm) -> Void = { _ in }
     var onDidClose: () -> Void = {}
     @ViewBuilder let content: Content
 
@@ -81,6 +82,7 @@ struct AssistantDrawerContainer<Content: View>: View {
                         assistant: assistant,
                         context: context,
                         dismissKeyboardTrigger: dismissKeyboardTrigger,
+                        onSpeakTerm: onSpeakTerm,
                         onClose: closeDrawer
                     )
                     .transition(.identity)
@@ -98,7 +100,7 @@ struct AssistantDrawerContainer<Content: View>: View {
             .background {
                 if activeContext != nil {
                     Rectangle()
-                        .fill(ForestColor.bgBottom)
+                        .fill(theme.backgroundBottom(for: colorScheme))
                         .ignoresSafeArea()
                         .shadow(
                             color: Color.black.opacity((colorScheme == .dark ? 0.48 : 0.18) * Double(visualProgress)),
@@ -112,7 +114,7 @@ struct AssistantDrawerContainer<Content: View>: View {
             .overlay(alignment: .leading) {
                 if activeContext != nil {
                     Rectangle()
-                        .fill(ForestColor.border.opacity(colorScheme == .dark ? 0.8 : 0.9))
+                        .fill(theme.border(for: colorScheme))
                         .frame(width: 1)
                         .ignoresSafeArea()
                         .allowsHitTesting(false)

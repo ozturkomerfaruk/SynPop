@@ -2,6 +2,7 @@ import SwiftUI
 
 struct LevelVictoryView: View {
     let level: GameLevel
+    var theme: LevelTheme = LevelTheme.forEtap(0)
     let stars: Int
     let accuracy: Int
     let maxStreak: Int
@@ -55,9 +56,9 @@ struct LevelVictoryView: View {
             }
 
             HStack(spacing: 10) {
-                VictoryStatPill(title: "DOĞRULUK", value: "%\(accuracy)", accent: ForestColor.success)
-                VictoryStatPill(title: "MAX SERİ", value: "×\(maxStreak)", accent: ForestColor.warning)
-                VictoryStatPill(title: "HATA", value: "\(mistakes)", accent: ForestColor.error)
+                VictoryStatPill(title: "DOĞRULUK", value: "%\(accuracy)", accent: ForestColor.success, theme: theme)
+                VictoryStatPill(title: "MAX SERİ", value: "×\(maxStreak)", accent: ForestColor.warning, theme: theme)
+                VictoryStatPill(title: "HATA", value: "\(mistakes)", accent: ForestColor.error, theme: theme)
             }
 
             VStack(spacing: 10) {
@@ -71,14 +72,14 @@ struct LevelVictoryView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
                     }
-                    .buttonStyle(ArcadeButtonStyle(theme: level.theme, cornerRadius: 14))
+                    .buttonStyle(ArcadeButtonStyle(theme: theme, cornerRadius: 14))
                 } else {
                     Button(action: onBackToMap) {
                         Text("Bölümlere Dön")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
                     }
-                    .buttonStyle(ArcadeButtonStyle(theme: level.theme, cornerRadius: 14))
+                    .buttonStyle(ArcadeButtonStyle(theme: theme, cornerRadius: 14))
                 }
 
                 HStack(spacing: 10) {
@@ -91,10 +92,10 @@ struct LevelVictoryView: View {
                         .foregroundStyle(ForestColor.textPrimary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(ForestColor.surfaceMuted, in: .rect(cornerRadius: 14))
+                        .background(theme.surfaceMuted(for: colorScheme), in: .rect(cornerRadius: 14))
                         .overlay {
                             RoundedRectangle(cornerRadius: 14)
-                                .strokeBorder(ForestColor.border, lineWidth: 1)
+                                .strokeBorder(theme.border(for: colorScheme), lineWidth: 1)
                         }
                     }
                     .buttonStyle(.plain)
@@ -109,10 +110,10 @@ struct LevelVictoryView: View {
                             .foregroundStyle(ForestColor.textPrimary)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
-                            .background(ForestColor.surfaceMuted, in: .rect(cornerRadius: 14))
+                            .background(theme.surfaceMuted(for: colorScheme), in: .rect(cornerRadius: 14))
                             .overlay {
                                 RoundedRectangle(cornerRadius: 14)
-                                    .strokeBorder(ForestColor.border, lineWidth: 1)
+                                    .strokeBorder(theme.border(for: colorScheme), lineWidth: 1)
                             }
                         }
                         .buttonStyle(.plain)
@@ -123,7 +124,7 @@ struct LevelVictoryView: View {
         .padding(22)
         .background {
             RoundedRectangle(cornerRadius: 24)
-                .fill(ForestColor.surfaceElevated)
+                .fill(theme.surfaceElevated(for: colorScheme))
                 .shadow(
                     color: Color.black.opacity(colorScheme == .dark ? 0.30 : 0.08),
                     radius: 18,
@@ -131,7 +132,7 @@ struct LevelVictoryView: View {
                 )
                 .overlay {
                     RoundedRectangle(cornerRadius: 24)
-                        .strokeBorder(ForestColor.border, lineWidth: 1.2)
+                        .strokeBorder(theme.border(for: colorScheme), lineWidth: 1.2)
                 }
         }
         .task {

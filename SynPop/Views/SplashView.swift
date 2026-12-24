@@ -70,10 +70,10 @@ struct SplashView: View {
                 VStack(spacing: 10) {
                     ZStack(alignment: .leading) {
                         Capsule()
-                            .fill(ForestColor.surfaceMuted)
+                            .fill(theme.surfaceMuted(for: colorScheme))
                             .overlay {
                                 Capsule()
-                                    .strokeBorder(ForestColor.border.opacity(0.65), lineWidth: 0.8)
+                                    .strokeBorder(theme.border(for: colorScheme), lineWidth: 0.8)
                             }
 
                         Capsule()
@@ -115,11 +115,11 @@ struct SplashView: View {
 }
 
 #Preview("Gündüz") {
-    SplashView(progress: 0.65, statusText: "Ses motoru hazırlanıyor...")
+    SplashView(progress: 0.65, statusText: "Neredeyse hazır...", theme: LevelTheme.forEtap(1))
         .preferredColorScheme(.light)
 }
 
 #Preview("Gece") {
-    SplashView(progress: 0.65, statusText: "Ses motoru hazırlanıyor...")
+    SplashView(progress: 0.65, statusText: "Neredeyse hazır...", theme: LevelTheme.forEtap(2))
         .preferredColorScheme(.dark)
 }

@@ -6,6 +6,8 @@ struct AssistantWordGridView: View {
     let isDisabled: Bool
     let onSelectTerm: (SynonymTerm) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         WordFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
             ForEach(terms) { term in
@@ -25,10 +27,10 @@ struct AssistantWordGridView: View {
                     }
                     .padding(.horizontal, 13)
                     .padding(.vertical, 8)
-                    .background(ForestColor.surfaceElevated, in: .capsule)
+                    .background(theme.surfaceElevated(for: colorScheme), in: .capsule)
                     .overlay {
                         Capsule()
-                            .strokeBorder(ForestColor.border, lineWidth: 1)
+                            .strokeBorder(theme.border(for: colorScheme), lineWidth: 1)
                     }
                 }
                 .buttonStyle(.plain)

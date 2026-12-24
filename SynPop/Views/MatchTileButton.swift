@@ -79,7 +79,7 @@ struct MatchTileButton: View {
                 )
             )
         }
-        return AnyShapeStyle(ForestColor.surfaceElevated)
+        return AnyShapeStyle(theme.surfaceElevated(for: colorScheme))
     }
 
     private var lipColor: Color {
@@ -90,8 +90,8 @@ struct MatchTileButton: View {
             return theme.secondary.opacity(0.85)
         }
         return colorScheme == .dark
-            ? Color.black.opacity(0.45)
-            : theme.primary.opacity(0.22)
+            ? theme.secondary.opacity(0.42)
+            : theme.primary.opacity(0.26)
     }
 
     private var borderStyle: Color {
@@ -102,8 +102,8 @@ struct MatchTileButton: View {
             return theme.primary
         }
         return colorScheme == .dark
-            ? ForestColor.border
-            : theme.primary.opacity(0.26)
+            ? theme.primary.opacity(0.38)
+            : theme.primary.opacity(0.30)
     }
 
     private var topHighlightGradient: LinearGradient {
@@ -134,7 +134,7 @@ struct MatchTileButton: View {
         if isSelected {
             return theme.primary.opacity(colorScheme == .dark ? 0.38 : 0.28)
         }
-        return Color.black.opacity(colorScheme == .dark ? 0.26 : 0.08)
+        return theme.primary.opacity(colorScheme == .dark ? 0.22 : 0.10)
     }
 
     private var hintColor: Color {
@@ -144,7 +144,7 @@ struct MatchTileButton: View {
         if isSelected {
             return Color.white.opacity(0.88)
         }
-        return ForestColor.sage
+        return theme.hintAccent
     }
 }
 

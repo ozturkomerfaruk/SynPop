@@ -6,11 +6,13 @@ import Observation
 final class ProgressStore {
     private(set) var records: [Int: LevelRecord] = [:]
     private(set) var checkpoints: [Int: LevelCheckpoint] = [:]
+    private(set) var activeThemeIndex: Int
     private(set) var hasLoaded = false
 
     private let storageKey = "SynPop.LevelProgress.v3"
     private let checkpointStorageKey = "SynPop.LevelCheckpoints.v1"
     private let dailySignatureStorageKey = "SynPop.DailyDeckSignature.v1"
+    private let activeThemeIndexStorageKey = "SynPop.ActiveThemeIndex.v1"
     private let etapThemeBagStorageKey = "SynPop.EtapThemeBag.v1"
     private let persistsToUserDefaults: Bool
 
@@ -19,8 +21,23 @@ final class ProgressStore {
     @ObservationIgnored
     private var lastDrawnEtapThemeIndex: Int?
 
+    var activeTheme: LevelTheme {
+        LevelTheme.forEtap(activeThemeIndex)
+    }
+
     init(deferLoad: Bool = false) {
         self.persistsToUserDefaults = true
+        let paletteCount = LevelTheme.etapPalette.count
+        let savedIndex = UserDefaults.standard.object(forKey: activeThemeIndexStorageKey) as? Int
+        if let savedIndex, (0..<paletteCount).contains(savedIndex) {
+            self.activeThemeIndex = savedIndex
+            self.lastDrawnEtapThemeIndex = savedIndex
+        } else {
+            let initial = paletteCount > 0 ? Int.random(in: 0..<paletteCount) : 0
+            self.activeThemeIndex = initial
+            self.lastDrawnEtapThemeIndex = initial
+        }
+
         if !deferLoad {
             load()
             hasLoaded = true
@@ -29,12 +46,21 @@ final class ProgressStore {
 
     init(
         previewRecords: [Int: LevelRecord],
-        previewCheckpoints: [Int: LevelCheckpoint] = [:]
+        previewCheckpoints: [Int: LevelCheckpoint] = [:],
+        previewThemeIndex: Int = 0
     ) {
         self.persistsToUserDefaults = false
+        let paletteCount = max(1, LevelTheme.etapPalette.count)
+        let normalized = ((previewThemeIndex % paletteCount) + paletteCount) % paletteCount
         self.records = previewRecords
         self.checkpoints = previewCheckpoints
-        ensureEtapThemeBagReady(persistIfChanged: false)
+        self.activeThemeIndex = normalized
+        self.lastDrawnEtapThemeIndex = normalized
+        ensureEtapThemeBagReady(
+            paletteCount: LevelTheme.etapPalette.count,
+            excludingOnInitialFill: normalized,
+            persistIfChanged: false
+        )
         self.hasLoaded = true
     }
 
@@ -43,6 +69,7 @@ final class ProgressStore {
 
         let recordsKey = storageKey
         let checkpointsKey = checkpointStorageKey
+        let themeIndexKey = activeThemeIndexStorageKey
         let bagKey = etapThemeBagStorageKey
         let rawPayload = await Task.detached(priority: .userInitiated) {
             let defaults = UserDefaults.standard
@@ -50,6 +77,7 @@ final class ProgressStore {
             return (
                 recordsData: defaults.data(forKey: recordsKey),
                 checkpointsData: defaults.data(forKey: checkpointsKey),
+                savedThemeIndex: defaults.object(forKey: themeIndexKey) as? Int,
                 themeBagRemaining: bagDict?["remaining"] as? [Int],
                 themeBagLast: bagDict?["last"] as? Int
             )
@@ -59,6 +87,7 @@ final class ProgressStore {
         applyLoadedData(
             recordsData: rawPayload.recordsData,
             checkpointsData: rawPayload.checkpointsData,
+            savedThemeIndex: rawPayload.savedThemeIndex,
             themeBagRemaining: rawPayload.themeBagRemaining,
             themeBagLast: rawPayload.themeBagLast
         )
@@ -157,31 +186,32 @@ final class ProgressStore {
         saveCheckpoints()
     }
 
-    func peekNextEtapThemeIndex(paletteCount: Int = LevelTheme.etapPalette.count) -> Int {
-        guard paletteCount > 0 else { return 0 }
-        if let candidate = etapThemeBag.last, candidate >= 0, candidate < paletteCount {
-            return candidate
-        }
-        return 0
-    }
-
-    func drawNextEtapThemeIndex(paletteCount: Int = LevelTheme.etapPalette.count) -> Int {
-        guard paletteCount > 0 else { return 0 }
-        ensureEtapThemeBagReady(paletteCount: paletteCount, persistIfChanged: false)
+    /// Advances the global app theme to the next non-repeating theme in the shuffled bag.
+    /// Called only when an etap is completed so re-entering or restarting an etap preserves the theme.
+    @discardableResult
+    func advanceAppTheme(paletteCount: Int = LevelTheme.etapPalette.count) -> LevelTheme {
+        guard paletteCount > 0 else { return activeTheme }
+        ensureEtapThemeBagReady(
+            paletteCount: paletteCount,
+            excludingOnInitialFill: activeThemeIndex,
+            persistIfChanged: false
+        )
 
         let drawn = etapThemeBag.removeLast()
+        activeThemeIndex = drawn
         lastDrawnEtapThemeIndex = drawn
 
         if etapThemeBag.isEmpty {
             refillEtapThemeBag(paletteCount: paletteCount, avoiding: drawn)
         }
 
-        saveEtapThemeBag()
-        return drawn
+        saveThemeState()
+        return activeTheme
     }
 
     private func ensureEtapThemeBagReady(
         paletteCount: Int = LevelTheme.etapPalette.count,
+        excludingOnInitialFill excludedIndex: Int? = nil,
         persistIfChanged: Bool
     ) {
         guard paletteCount > 0 else {
@@ -201,12 +231,16 @@ final class ProgressStore {
         }
 
         if etapThemeBag.isEmpty {
-            refillEtapThemeBag(paletteCount: paletteCount, avoiding: lastDrawnEtapThemeIndex)
+            if let excludedIndex, (0..<paletteCount).contains(excludedIndex), paletteCount > 1 {
+                etapThemeBag = (0..<paletteCount).filter { $0 != excludedIndex }.shuffled()
+            } else {
+                refillEtapThemeBag(paletteCount: paletteCount, avoiding: lastDrawnEtapThemeIndex)
+            }
             didMutate = true
         }
 
         if persistIfChanged && didMutate {
-            saveEtapThemeBag()
+            saveThemeState()
         }
     }
 
@@ -236,13 +270,15 @@ final class ProgressStore {
         }
     }
 
-    private func saveEtapThemeBag() {
+    private func saveThemeState() {
         guard persistsToUserDefaults else { return }
+        let defaults = UserDefaults.standard
+        defaults.set(activeThemeIndex, forKey: activeThemeIndexStorageKey)
         var payload: [String: Any] = ["remaining": etapThemeBag]
         if let lastDrawnEtapThemeIndex {
             payload["last"] = lastDrawnEtapThemeIndex
         }
-        UserDefaults.standard.set(payload, forKey: etapThemeBagStorageKey)
+        defaults.set(payload, forKey: etapThemeBagStorageKey)
     }
 
     private func load() {
@@ -251,6 +287,7 @@ final class ProgressStore {
         applyLoadedData(
             recordsData: defaults.data(forKey: storageKey),
             checkpointsData: defaults.data(forKey: checkpointStorageKey),
+            savedThemeIndex: defaults.object(forKey: activeThemeIndexStorageKey) as? Int,
             themeBagRemaining: bagDict?["remaining"] as? [Int],
             themeBagLast: bagDict?["last"] as? Int
         )
@@ -259,6 +296,7 @@ final class ProgressStore {
     private func applyLoadedData(
         recordsData: Data?,
         checkpointsData: Data?,
+        savedThemeIndex: Int?,
         themeBagRemaining: [Int]?,
         themeBagLast: Int?
     ) {
@@ -272,10 +310,29 @@ final class ProgressStore {
             checkpoints = decoded
         }
 
+        let paletteCount = LevelTheme.etapPalette.count
+        var needsInitialThemeSave = false
+        if let savedThemeIndex, (0..<paletteCount).contains(savedThemeIndex) {
+            if activeThemeIndex != savedThemeIndex {
+                activeThemeIndex = savedThemeIndex
+            }
+        } else {
+            needsInitialThemeSave = true
+        }
+
         if let themeBagRemaining {
             etapThemeBag = themeBagRemaining
         }
-        lastDrawnEtapThemeIndex = themeBagLast
-        ensureEtapThemeBagReady(persistIfChanged: false)
+        lastDrawnEtapThemeIndex = themeBagLast ?? activeThemeIndex
+
+        ensureEtapThemeBagReady(
+            paletteCount: paletteCount,
+            excludingOnInitialFill: activeThemeIndex,
+            persistIfChanged: false
+        )
+
+        if needsInitialThemeSave {
+            saveThemeState()
+        }
     }
 }

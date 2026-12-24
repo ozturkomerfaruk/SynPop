@@ -13,6 +13,54 @@ struct LevelTheme: Equatable, Hashable {
         )
     }
 
+    var hintAccent: Color {
+        primary.opacity(0.88)
+    }
+
+    func backgroundTop(for colorScheme: ColorScheme) -> Color {
+        Color("ThemeBaseTop").mix(
+            with: primary,
+            by: colorScheme == .dark ? 0.12 : 0.08,
+            in: .perceptual
+        )
+    }
+
+    func backgroundBottom(for colorScheme: ColorScheme) -> Color {
+        Color("ThemeBaseBottom").mix(
+            with: secondary,
+            by: colorScheme == .dark ? 0.16 : 0.12,
+            in: .perceptual
+        )
+    }
+
+    func surface(for colorScheme: ColorScheme) -> Color {
+        Color("ThemeBaseSurface").mix(
+            with: primary,
+            by: colorScheme == .dark ? 0.11 : 0.05,
+            in: .perceptual
+        )
+    }
+
+    func surfaceElevated(for colorScheme: ColorScheme) -> Color {
+        Color("ThemeBaseElevated").mix(
+            with: primary,
+            by: colorScheme == .dark ? 0.14 : 0.04,
+            in: .perceptual
+        )
+    }
+
+    func surfaceMuted(for colorScheme: ColorScheme) -> Color {
+        Color("ThemeBaseMuted").mix(
+            with: primary,
+            by: colorScheme == .dark ? 0.10 : 0.07,
+            in: .perceptual
+        )
+    }
+
+    func border(for colorScheme: ColorScheme) -> Color {
+        primary.opacity(colorScheme == .dark ? 0.34 : 0.24)
+    }
+
     static let palette: [LevelTheme] = [
         LevelTheme(
             primary: Color("WoodlandPinePrimary"),

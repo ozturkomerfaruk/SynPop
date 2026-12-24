@@ -5,8 +5,10 @@ struct WordAssistantView: View {
     let assistant: WordAssistantModel
     let context: AssistantContext
     var dismissKeyboardTrigger = 0
+    var onSpeakTerm: (SynonymTerm) -> Void = { _ in }
     let onClose: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var isInputFocused: Bool
     @State private var draftText = ""
@@ -32,10 +34,10 @@ struct WordAssistantView: View {
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(ForestColor.textSecondary)
                         .frame(width: 34, height: 34)
-                        .background(ForestColor.surface, in: .circle)
+                        .background(context.theme.surface(for: colorScheme), in: .circle)
                         .overlay {
                             Circle()
-                                .strokeBorder(ForestColor.border, lineWidth: 1)
+                                .strokeBorder(context.theme.border(for: colorScheme), lineWidth: 1)
                         }
                         .buttonStyle(.plain)
                 }
@@ -45,10 +47,10 @@ struct WordAssistantView: View {
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(ForestColor.textPrimary)
                     .frame(width: 34, height: 34)
-                    .background(ForestColor.surface, in: .circle)
+                    .background(context.theme.surface(for: colorScheme), in: .circle)
                     .overlay {
                         Circle()
-                            .strokeBorder(ForestColor.border, lineWidth: 1)
+                            .strokeBorder(context.theme.border(for: colorScheme), lineWidth: 1)
                     }
                     .buttonStyle(.plain)
             }
@@ -59,7 +61,7 @@ struct WordAssistantView: View {
             .onTapGesture(perform: dismissKeyboard)
 
             Divider()
-                .overlay(ForestColor.border.opacity(0.65))
+                .overlay(context.theme.border(for: colorScheme))
 
             if !assistant.availability.isReady {
                 HStack(spacing: 8) {
@@ -99,7 +101,7 @@ struct WordAssistantView: View {
 
                         if !context.visibleTerms.isEmpty && !assistant.messages.isEmpty {
                             Divider()
-                                .overlay(ForestColor.border.opacity(0.55))
+                                .overlay(context.theme.border(for: colorScheme))
                         }
 
                         if !assistant.messages.isEmpty {
@@ -164,7 +166,10 @@ struct WordAssistantView: View {
         }
         .background(
             LinearGradient(
-                colors: [ForestColor.bgTop, ForestColor.bgBottom],
+                colors: [
+                    context.theme.backgroundTop(for: colorScheme),
+                    context.theme.backgroundBottom(for: colorScheme),
+                ],
                 startPoint: .top,
                 endPoint: .bottom
             )
@@ -211,6 +216,7 @@ struct WordAssistantView: View {
         guard !assistant.isGenerating else { return }
         isInputFocused = false
         sendFeedbackTrigger += 1
+        onSpeakTerm(term)
 
         if assistant.presentCachedTermIfAvailable(term) {
             return

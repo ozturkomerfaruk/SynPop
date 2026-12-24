@@ -20,7 +20,7 @@ struct ContentView: View {
     @State private var navigationPath: [ActiveLevelSession] = []
     @State private var isLaunchReady: Bool
     @State private var launchProgress: Double = 0.12
-    @State private var launchStatusText = "Kelimeler yükleniyor..."
+    @State private var launchStatusText = "Hazırlanıyor..."
 
     private let minimumSplashMilliseconds = 550
 
@@ -82,7 +82,8 @@ struct ContentView: View {
             } else {
                 SplashView(
                     progress: launchProgress,
-                    statusText: launchStatusText
+                    statusText: launchStatusText,
+                    theme: progress.activeTheme
                 )
                 .transition(.opacity)
             }
@@ -110,7 +111,7 @@ struct ContentView: View {
         let minimumDuration: Duration = reduceMotion ? .zero : .milliseconds(minimumSplashMilliseconds)
         let shouldWarmSpeaker = !isVoiceOverEnabled
 
-        launchStatusText = "Kelimeler yükleniyor..."
+        launchStatusText = "Hazırlanıyor..."
         launchProgress = 0.12
         CardLongPressGesture.warmUpHaptics()
 
@@ -141,7 +142,7 @@ struct ContentView: View {
                 case .libraryAndProgress:
                     completedWeight += 0.28
                     if completedWeight < 0.99 {
-                        launchStatusText = "Ses motoru hazırlanıyor..."
+                        launchStatusText = "Neredeyse hazır..."
                     }
                 case .assistant:
                     completedWeight += 0.25

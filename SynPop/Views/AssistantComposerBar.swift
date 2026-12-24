@@ -8,6 +8,8 @@ struct AssistantComposerBar: View {
     let onSend: () -> Void
     let onStop: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+
     private var canSend: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isGenerating
     }
@@ -23,10 +25,10 @@ struct AssistantComposerBar: View {
                 .onSubmit(onSend)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .background(ForestColor.surfaceElevated, in: .capsule)
+                .background(theme.surfaceElevated(for: colorScheme), in: .capsule)
                 .overlay {
                     Capsule()
-                        .strokeBorder(ForestColor.border, lineWidth: 1)
+                        .strokeBorder(theme.border(for: colorScheme), lineWidth: 1)
                 }
 
             if isGenerating {
@@ -53,10 +55,10 @@ struct AssistantComposerBar: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(ForestColor.bgBottom)
+        .background(theme.backgroundBottom(for: colorScheme))
         .overlay(alignment: .top) {
             Divider()
-                .overlay(ForestColor.border.opacity(0.65))
+                .overlay(theme.border(for: colorScheme))
         }
     }
 }

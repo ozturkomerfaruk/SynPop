@@ -10,6 +10,7 @@ struct LevelResetMenuOverlay: View {
     private static let liftedCardScale: CGFloat = 1.04
 
     let target: LevelResetMenuTarget
+    var appTheme: LevelTheme = LevelTheme.forEtap(0)
     let containerSize: CGSize
     let onReset: () -> Void
     let onDismiss: () -> Void
@@ -91,6 +92,7 @@ struct LevelResetMenuOverlay: View {
 
             LevelCardContentView(
                 level: target.level,
+                appTheme: appTheme,
                 isUnlocked: true,
                 isCompleted: target.isCompleted,
                 isCurrentFrontier: target.isCurrentFrontier,
@@ -124,12 +126,12 @@ struct LevelResetMenuOverlay: View {
             }
             .buttonStyle(ResetMenuRowButtonStyle())
             .frame(width: menuWidth)
-            .background(ForestColor.surfaceElevated, in: .rect(cornerRadius: 16, style: .continuous))
+            .background(appTheme.surfaceElevated(for: colorScheme), in: .rect(cornerRadius: 16, style: .continuous))
             .clipShape(.rect(cornerRadius: 16, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(
-                        ForestColor.border.opacity(colorScheme == .dark ? 0.9 : 0.85),
+                        appTheme.border(for: colorScheme),
                         lineWidth: 1
                     )
             }

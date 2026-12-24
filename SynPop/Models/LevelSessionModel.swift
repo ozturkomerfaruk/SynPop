@@ -15,8 +15,7 @@ final class LevelSessionModel {
     let level: GameLevel
     private let library: WordLibrary
     private let onSaveCheckpoint: (LevelCheckpoint) -> Void
-    private let onPeekEtapThemeIndex: () -> Int
-    private let onDrawEtapThemeIndex: () -> Int
+    private let onAdvanceEtapTheme: () -> Void
 
     private let targetVisiblePairs = 7
     private let quizReviewMasteryHits = 1
@@ -25,9 +24,7 @@ final class LevelSessionModel {
     private(set) var sessionID = UUID()
     private(set) var etaps: [LevelEtap] = []
     private(set) var currentEtapIndex = 0
-    private(set) var currentEtapTheme: LevelTheme = LevelTheme.forEtap(0)
     private(set) var currentPhase: EtapPhase = .match
-    private var hasConsumedInitialTheme = false
 
     // Streaming Match state (multi-phase per game)
     private var currentEtapMatchPhases: [MatchStageData] = []
@@ -106,26 +103,18 @@ final class LevelSessionModel {
         library: WordLibrary,
         checkpoint: LevelCheckpoint? = nil,
         onSaveCheckpoint: @escaping (LevelCheckpoint) -> Void = { _ in },
-        onPeekEtapThemeIndex: @escaping () -> Int = { 0 },
-        onDrawEtapThemeIndex: @escaping () -> Int = { Int.random(in: 0..<LevelTheme.etapPalette.count) }
+        onAdvanceEtapTheme: @escaping () -> Void = {}
     ) {
         self.level = level
         self.library = library
         self.onSaveCheckpoint = onSaveCheckpoint
-        self.onPeekEtapThemeIndex = onPeekEtapThemeIndex
-        self.onDrawEtapThemeIndex = onDrawEtapThemeIndex
+        self.onAdvanceEtapTheme = onAdvanceEtapTheme
 
-        if let checkpoint, startFromCheckpoint(checkpoint, isInitialSetup: true) {
+        if let checkpoint, startFromCheckpoint(checkpoint) {
             return
         }
 
-        restart(isInitialSetup: true)
-    }
-
-    func consumeInitialEtapThemeIfNeeded() {
-        guard !hasConsumedInitialTheme, !isLevelComplete else { return }
-        hasConsumedInitialTheme = true
-        currentEtapTheme = LevelTheme.forEtap(onDrawEtapThemeIndex())
+        restart()
     }
 
     var currentEtap: LevelEtap? {
@@ -322,7 +311,7 @@ final class LevelSessionModel {
         return 1
     }
 
-    func restart(isInitialSetup: Bool = false) {
+    func restart() {
         cancelPendingTasks()
         sessionID = UUID()
 
@@ -352,7 +341,7 @@ final class LevelSessionModel {
         mistakes = 0
         isLevelComplete = false
 
-        prepareCurrentEtap(isInitialSetup: isInitialSetup)
+        prepareCurrentEtap()
     }
 
     @discardableResult
@@ -439,7 +428,7 @@ final class LevelSessionModel {
 
     // MARK: - Checkpoint Restoration
 
-    private func startFromCheckpoint(_ checkpoint: LevelCheckpoint, isInitialSetup: Bool = false) -> Bool {
+    private func startFromCheckpoint(_ checkpoint: LevelCheckpoint) -> Bool {
         guard let rounds = library.resolveRounds(from: checkpoint) else {
             return false
         }
@@ -476,7 +465,7 @@ final class LevelSessionModel {
         streak = max(0, checkpoint.streak)
         isLevelComplete = false
 
-        prepareCurrentEtap(isInitialSetup: isInitialSetup)
+        prepareCurrentEtap()
         return true
     }
 
@@ -724,7 +713,7 @@ final class LevelSessionModel {
 
     // MARK: - Etap Lifecycle & Stage-Local Mistake Reviews
 
-    private func prepareCurrentEtap(isInitialSetup: Bool = false) {
+    private func prepareCurrentEtap() {
         cancelPendingTasks()
 
         currentEtapMatchPhases = []
@@ -752,13 +741,6 @@ final class LevelSessionModel {
         guard etaps.indices.contains(currentEtapIndex) else {
             finishLevel()
             return
-        }
-
-        if isInitialSetup && !hasConsumedInitialTheme {
-            currentEtapTheme = LevelTheme.forEtap(onPeekEtapThemeIndex())
-        } else {
-            hasConsumedInitialTheme = true
-            currentEtapTheme = LevelTheme.forEtap(onDrawEtapThemeIndex())
         }
 
         let existingEtap = etaps[currentEtapIndex]
@@ -1143,6 +1125,7 @@ final class LevelSessionModel {
 
     private func completeCurrentEtap() {
         cancelPendingTasks()
+        onAdvanceEtapTheme()
 
         let finishedEtapNumber = currentEtapIndex + 1
         if currentEtapIndex + 1 < etaps.count {

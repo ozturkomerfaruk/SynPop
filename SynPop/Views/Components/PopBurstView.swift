@@ -69,7 +69,7 @@ struct PopBurstView: View {
         let colors: [Color] = [
             theme.primary,
             theme.secondary,
-            ForestColor.sage,
+            theme.hintAccent,
             ForestColor.gold,
             ForestColor.success,
         ]
