@@ -294,9 +294,39 @@ final class LevelSessionModel {
         return min(max(currentEtapIndex, 0), etaps.count)
     }
 
+    var totalPhaseCount: Int {
+        etaps.reduce(0) { $0 + $1.totalPhaseCount }
+    }
+
+    var completedPhaseCount: Int {
+        let total = totalPhaseCount
+        guard total > 0 else { return 0 }
+        if isLevelComplete { return total }
+        guard etaps.indices.contains(currentEtapIndex) else { return 0 }
+
+        let priorEtapPhases = etaps[..<currentEtapIndex].reduce(0) { $0 + $1.totalPhaseCount }
+        let activeEtap = etaps[currentEtapIndex]
+        let completedInCurrentEtap: Int
+
+        switch currentPhase {
+        case .match, .matchMistakeReview:
+            completedInCurrentEtap = min(max(currentMatchPhaseIndex, 0), activeEtap.matchPhaseCount)
+        case .quiz, .quizMistakeReview:
+            completedInCurrentEtap = activeEtap.matchPhaseCount
+                + min(max(currentQuizPhaseIndex, 0), activeEtap.quizPhaseCount)
+        case .oddOneOut, .oddOneOutMistakeReview:
+            completedInCurrentEtap = activeEtap.matchPhaseCount
+                + activeEtap.quizPhaseCount
+                + min(max(currentOddOneOutPhaseIndex, 0), activeEtap.oddOneOutPhaseCount)
+        }
+
+        return min(total, priorEtapPhases + completedInCurrentEtap)
+    }
+
     var progressFraction: Double {
-        guard !etaps.isEmpty else { return 0 }
-        return Double(completedEtapCount) / Double(etaps.count)
+        let total = totalPhaseCount
+        guard total > 0 else { return 0 }
+        return Double(completedPhaseCount) / Double(total)
     }
 
     var accuracy: Int {
@@ -459,14 +489,248 @@ final class LevelSessionModel {
 
         totalSteps = max(1, etaps.reduce(0) { $0 + $1.baseStepCount })
         let priorEtapSteps = etaps[..<currentEtapIndex].reduce(0) { $0 + $1.baseStepCount }
-        completedSteps = min(totalSteps, priorEtapSteps)
+        completedSteps = min(totalSteps, max(priorEtapSteps, checkpoint.completedSteps))
         mistakes = max(0, checkpoint.mistakes)
         maxStreak = max(0, checkpoint.maxStreak)
         streak = max(0, checkpoint.streak)
         isLevelComplete = false
 
-        prepareCurrentEtap()
+        restoreActiveStage(from: checkpoint)
         return true
+    }
+
+    private func restoreActiveStage(from checkpoint: LevelCheckpoint) {
+        guard etaps.indices.contains(currentEtapIndex) else {
+            finishLevel()
+            return
+        }
+
+        let etap = etaps[currentEtapIndex]
+
+        switch checkpoint.resumeStage {
+        case .match:
+            guard checkpoint.resumeSubPhaseIndex > 0 else {
+                prepareCurrentEtap()
+                return
+            }
+
+            if let savedPhases = checkpoint.savedStagePhases,
+               let restoredBuckets = resolveSavedPhaseBuckets(savedPhases, in: etap.groups),
+               restoredBuckets.indices.contains(checkpoint.resumeSubPhaseIndex) {
+                let restoredMatchPhases = restoredBuckets.map { entries in
+                    MatchStageData(
+                        pairs: entries.map { entry in
+                            makeMatchPair(
+                                group: entry.group,
+                                firstTerm: entry.firstTerm,
+                                secondTerm: entry.secondTerm
+                            )
+                        }
+                    )
+                }
+                etaps[currentEtapIndex] = LevelEtap(
+                    number: etap.number,
+                    groups: etap.groups,
+                    matchPhases: restoredMatchPhases,
+                    quizQuestionCount: etap.quizQuestionCount,
+                    quizPhaseCount: etap.quizPhaseCount,
+                    oddOneOutQuestionCount: etap.oddOneOutQuestionCount,
+                    oddOneOutPhaseCount: etap.oddOneOutPhaseCount
+                )
+                currentEtapMatchPhases = restoredMatchPhases
+                startMatchSubPhase(at: checkpoint.resumeSubPhaseIndex)
+                return
+            }
+
+            prepareCurrentEtap()
+            if currentEtapMatchPhases.indices.contains(checkpoint.resumeSubPhaseIndex) {
+                startMatchSubPhase(at: checkpoint.resumeSubPhaseIndex)
+            }
+
+        case .quiz:
+            guard checkpoint.resumeSubPhaseIndex > 0 else {
+                enterQuizPhase()
+                return
+            }
+
+            if let savedPhases = checkpoint.savedStagePhases,
+               let restoredBuckets = resolveSavedPhaseBuckets(savedPhases, in: etap.groups),
+               restoredBuckets.indices.contains(checkpoint.resumeSubPhaseIndex) {
+                let restoredQuizPhases = restoredBuckets.map { entries in
+                    let questions = entries.map { entry in
+                        makeQuizQuestion(
+                            group: entry.group,
+                            prompt: entry.firstTerm,
+                            answer: entry.secondTerm
+                        )
+                    }
+                    return orderQuizQuestions(questions)
+                }
+                etaps[currentEtapIndex] = LevelEtap(
+                    number: etap.number,
+                    groups: etap.groups,
+                    matchPhases: etap.matchPhases,
+                    quizQuestionCount: etap.quizQuestionCount,
+                    quizPhaseCount: restoredQuizPhases.count,
+                    oddOneOutQuestionCount: etap.oddOneOutQuestionCount,
+                    oddOneOutPhaseCount: etap.oddOneOutPhaseCount
+                )
+                currentEtapQuizPhases = restoredQuizPhases
+                startQuizSubPhase(at: checkpoint.resumeSubPhaseIndex)
+                return
+            }
+
+            enterQuizPhase()
+            if currentEtapQuizPhases.indices.contains(checkpoint.resumeSubPhaseIndex) {
+                startQuizSubPhase(at: checkpoint.resumeSubPhaseIndex)
+            }
+
+        case .oddOneOut:
+            guard checkpoint.resumeSubPhaseIndex > 0 else {
+                enterOddOneOutPhase()
+                return
+            }
+
+            if let savedPhases = checkpoint.savedStagePhases,
+               let restoredBuckets = resolveSavedPhaseBuckets(savedPhases, in: etap.groups),
+               restoredBuckets.indices.contains(checkpoint.resumeSubPhaseIndex) {
+                let etapPool = makeTermPool(from: etap.groups)
+                var intruderUsageCounts: [String: Int] = [:]
+                let restoredOddPhases = restoredBuckets.map { entries -> [OddOneOutQuestion] in
+                    var questions: [OddOneOutQuestion] = []
+                    questions.reserveCapacity(entries.count)
+                    for entry in entries {
+                        if let question = makeOddOneOutQuestion(
+                            group: entry.group,
+                            first: entry.firstTerm,
+                            second: entry.secondTerm,
+                            etapPool: etapPool,
+                            intruderUsageCounts: &intruderUsageCounts
+                        ) {
+                            questions.append(question)
+                        }
+                    }
+                    return orderOddOneOutQuestions(questions)
+                }
+                if restoredOddPhases.indices.contains(checkpoint.resumeSubPhaseIndex),
+                   !restoredOddPhases[checkpoint.resumeSubPhaseIndex].isEmpty {
+                    etaps[currentEtapIndex] = LevelEtap(
+                        number: etap.number,
+                        groups: etap.groups,
+                        matchPhases: etap.matchPhases,
+                        quizQuestionCount: etap.quizQuestionCount,
+                        quizPhaseCount: etap.quizPhaseCount,
+                        oddOneOutQuestionCount: etap.oddOneOutQuestionCount,
+                        oddOneOutPhaseCount: restoredOddPhases.count
+                    )
+                    currentEtapOddOneOutPhases = restoredOddPhases
+                    startOddOneOutSubPhase(at: checkpoint.resumeSubPhaseIndex)
+                    return
+                }
+            }
+
+            enterOddOneOutPhase()
+            if currentEtapOddOneOutPhases.indices.contains(checkpoint.resumeSubPhaseIndex) {
+                startOddOneOutSubPhase(at: checkpoint.resumeSubPhaseIndex)
+            }
+        }
+    }
+
+    private func resolveSavedPhaseBuckets(
+        _ savedPhases: [[LevelCheckpoint.SavedPair]],
+        in groups: [SynonymGroup]
+    ) -> [[EtapPairEntry]]? {
+        guard !savedPhases.isEmpty else { return nil }
+        let groupsByID = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, $0) })
+        var buckets: [[EtapPairEntry]] = []
+        buckets.reserveCapacity(savedPhases.count)
+
+        for savedBucket in savedPhases {
+            guard !savedBucket.isEmpty else { return nil }
+            var entries: [EtapPairEntry] = []
+            entries.reserveCapacity(savedBucket.count)
+
+            for savedPair in savedBucket {
+                guard let group = groupsByID[savedPair.groupID],
+                      let firstTerm = group.terms.first(where: { $0.raw == savedPair.firstRaw })
+                        ?? group.terms.first(where: { $0.normalizedFull == savedPair.firstRaw.lowercased() }),
+                      let secondTerm = group.terms.first(where: { $0.raw == savedPair.secondRaw })
+                        ?? group.terms.first(where: { $0.normalizedFull == savedPair.secondRaw.lowercased() }),
+                      firstTerm.id != secondTerm.id else {
+                    return nil
+                }
+                entries.append(
+                    EtapPairEntry(
+                        group: group,
+                        firstTerm: firstTerm,
+                        secondTerm: secondTerm
+                    )
+                )
+            }
+
+            buckets.append(entries)
+        }
+
+        return buckets
+    }
+
+    private func savePhaseCheckpoint(
+        etapIndex: Int,
+        stage: LevelCheckpoint.Stage,
+        subPhaseIndex: Int,
+        stageSubPhaseCount: Int,
+        savedStagePhases: [[LevelCheckpoint.SavedPair]]?
+    ) {
+        let checkpoint = LevelCheckpoint(
+            levelNumber: level.number,
+            roundGroupIDs: etaps.map { $0.groups.map(\.id) },
+            completedEtapCount: etapIndex,
+            completedSteps: completedSteps,
+            mistakes: mistakes,
+            maxStreak: maxStreak,
+            streak: streak,
+            resumeStage: stage,
+            resumeSubPhaseIndex: subPhaseIndex,
+            stageSubPhaseCount: max(1, stageSubPhaseCount),
+            savedStagePhases: savedStagePhases
+        )
+        onSaveCheckpoint(checkpoint)
+    }
+
+    private func serializeMatchPhases(_ phases: [MatchStageData]) -> [[LevelCheckpoint.SavedPair]] {
+        phases.map { stage in
+            stage.pairs.map { pair in
+                LevelCheckpoint.SavedPair(
+                    groupID: pair.group.id,
+                    firstRaw: pair.first.term.raw,
+                    secondRaw: pair.second.term.raw
+                )
+            }
+        }
+    }
+
+    private func serializeQuizPhases(_ phases: [[QuizQuestion]]) -> [[LevelCheckpoint.SavedPair]] {
+        phases.map { questions in
+            questions.map { question in
+                LevelCheckpoint.SavedPair(
+                    groupID: question.groupID,
+                    firstRaw: question.prompt.raw,
+                    secondRaw: question.correctAnswer.raw
+                )
+            }
+        }
+    }
+
+    private func serializeOddOneOutPhases(_ phases: [[OddOneOutQuestion]]) -> [[LevelCheckpoint.SavedPair]] {
+        phases.map { questions in
+            questions.map { question in
+                LevelCheckpoint.SavedPair(
+                    groupID: question.groupID,
+                    firstRaw: question.synonymFirst.raw,
+                    secondRaw: question.synonymSecond.raw
+                )
+            }
+        }
     }
 
     // MARK: - Match Handlers
@@ -750,7 +1014,9 @@ final class LevelSessionModel {
             groups: existingEtap.groups,
             matchPhases: freshMatchPhases,
             quizQuestionCount: existingEtap.quizQuestionCount,
-            oddOneOutQuestionCount: existingEtap.oddOneOutQuestionCount
+            quizPhaseCount: existingEtap.quizPhaseCount,
+            oddOneOutQuestionCount: existingEtap.oddOneOutQuestionCount,
+            oddOneOutPhaseCount: existingEtap.oddOneOutPhaseCount
         )
         etaps[currentEtapIndex] = etap
 
@@ -792,9 +1058,47 @@ final class LevelSessionModel {
 
     private func advanceMatchSubPhaseOrEnterQuiz() {
         if currentMatchPhaseIndex + 1 < currentEtapMatchPhases.count {
-            startMatchSubPhase(at: currentMatchPhaseIndex + 1)
+            let finishedPhaseNumber = currentMatchPhaseIndex + 1
+            let nextIndex = currentMatchPhaseIndex + 1
+            savePhaseCheckpoint(
+                etapIndex: currentEtapIndex,
+                stage: .match,
+                subPhaseIndex: nextIndex,
+                stageSubPhaseCount: currentEtapMatchPhases.count,
+                savedStagePhases: serializeMatchPhases(currentEtapMatchPhases)
+            )
+            popCallout = "FAZ \(finishedPhaseNumber) KAYDEDİLDİ!"
+            popCalloutID += 1
+            startMatchSubPhase(at: nextIndex)
         } else {
+            let previousEtapIndex = currentEtapIndex
             enterQuizPhase()
+            guard !isLevelComplete, currentEtapIndex == previousEtapIndex else { return }
+
+            switch currentPhase {
+            case .quiz:
+                savePhaseCheckpoint(
+                    etapIndex: currentEtapIndex,
+                    stage: .quiz,
+                    subPhaseIndex: 0,
+                    stageSubPhaseCount: currentEtapQuizPhases.count,
+                    savedStagePhases: nil
+                )
+                popCallout = "EŞLEŞTİR KAYDEDİLDİ!"
+                popCalloutID += 1
+            case .oddOneOut:
+                savePhaseCheckpoint(
+                    etapIndex: currentEtapIndex,
+                    stage: .oddOneOut,
+                    subPhaseIndex: 0,
+                    stageSubPhaseCount: currentEtapOddOneOutPhases.count,
+                    savedStagePhases: nil
+                )
+                popCallout = "EŞLEŞTİR KAYDEDİLDİ!"
+                popCalloutID += 1
+            case .match, .matchMistakeReview, .quizMistakeReview, .oddOneOutMistakeReview:
+                break
+            }
         }
     }
 
@@ -859,6 +1163,18 @@ final class LevelSessionModel {
             return
         }
 
+        if builtPhases.count != etap.quizPhaseCount {
+            etaps[currentEtapIndex] = LevelEtap(
+                number: etap.number,
+                groups: etap.groups,
+                matchPhases: etap.matchPhases,
+                quizQuestionCount: etap.quizQuestionCount,
+                quizPhaseCount: builtPhases.count,
+                oddOneOutQuestionCount: etap.oddOneOutQuestionCount,
+                oddOneOutPhaseCount: etap.oddOneOutPhaseCount
+            )
+        }
+
         currentEtapQuizPhases = builtPhases
         startQuizSubPhase(at: 0)
     }
@@ -887,9 +1203,35 @@ final class LevelSessionModel {
 
     private func advanceQuizSubPhaseOrEnterOddOneOut() {
         if currentQuizPhaseIndex + 1 < currentEtapQuizPhases.count {
-            startQuizSubPhase(at: currentQuizPhaseIndex + 1)
+            let finishedPhaseNumber = currentQuizPhaseIndex + 1
+            let nextIndex = currentQuizPhaseIndex + 1
+            savePhaseCheckpoint(
+                etapIndex: currentEtapIndex,
+                stage: .quiz,
+                subPhaseIndex: nextIndex,
+                stageSubPhaseCount: currentEtapQuizPhases.count,
+                savedStagePhases: serializeQuizPhases(currentEtapQuizPhases)
+            )
+            popCallout = "FAZ \(finishedPhaseNumber) KAYDEDİLDİ!"
+            popCalloutID += 1
+            startQuizSubPhase(at: nextIndex)
         } else {
+            let previousEtapIndex = currentEtapIndex
             enterOddOneOutPhase()
+            guard !isLevelComplete,
+                  currentEtapIndex == previousEtapIndex,
+                  currentPhase == .oddOneOut else {
+                return
+            }
+            savePhaseCheckpoint(
+                etapIndex: currentEtapIndex,
+                stage: .oddOneOut,
+                subPhaseIndex: 0,
+                stageSubPhaseCount: currentEtapOddOneOutPhases.count,
+                savedStagePhases: nil
+            )
+            popCallout = "SEÇ KAYDEDİLDİ!"
+            popCalloutID += 1
         }
     }
 
@@ -997,6 +1339,18 @@ final class LevelSessionModel {
             return
         }
 
+        if builtPhases.count != etap.oddOneOutPhaseCount {
+            etaps[currentEtapIndex] = LevelEtap(
+                number: etap.number,
+                groups: etap.groups,
+                matchPhases: etap.matchPhases,
+                quizQuestionCount: etap.quizQuestionCount,
+                quizPhaseCount: etap.quizPhaseCount,
+                oddOneOutQuestionCount: etap.oddOneOutQuestionCount,
+                oddOneOutPhaseCount: builtPhases.count
+            )
+        }
+
         currentEtapOddOneOutPhases = builtPhases
         startOddOneOutSubPhase(at: 0)
     }
@@ -1026,7 +1380,18 @@ final class LevelSessionModel {
 
     private func advanceOddOneOutSubPhaseOrCompleteEtap() {
         if currentOddOneOutPhaseIndex + 1 < currentEtapOddOneOutPhases.count {
-            startOddOneOutSubPhase(at: currentOddOneOutPhaseIndex + 1)
+            let finishedPhaseNumber = currentOddOneOutPhaseIndex + 1
+            let nextIndex = currentOddOneOutPhaseIndex + 1
+            savePhaseCheckpoint(
+                etapIndex: currentEtapIndex,
+                stage: .oddOneOut,
+                subPhaseIndex: nextIndex,
+                stageSubPhaseCount: currentEtapOddOneOutPhases.count,
+                savedStagePhases: serializeOddOneOutPhases(currentEtapOddOneOutPhases)
+            )
+            popCallout = "FAZ \(finishedPhaseNumber) KAYDEDİLDİ!"
+            popCalloutID += 1
+            startOddOneOutSubPhase(at: nextIndex)
         } else {
             completeCurrentEtap()
         }
@@ -1129,16 +1494,14 @@ final class LevelSessionModel {
 
         let finishedEtapNumber = currentEtapIndex + 1
         if currentEtapIndex + 1 < etaps.count {
-            let checkpoint = LevelCheckpoint(
-                levelNumber: level.number,
-                roundGroupIDs: etaps.map { $0.groups.map(\.id) },
-                completedEtapCount: finishedEtapNumber,
-                completedSteps: completedSteps,
-                mistakes: mistakes,
-                maxStreak: maxStreak,
-                streak: streak
+            let nextEtapMatchPhaseCount = max(1, etaps[finishedEtapNumber].matchPhaseCount)
+            savePhaseCheckpoint(
+                etapIndex: finishedEtapNumber,
+                stage: .match,
+                subPhaseIndex: 0,
+                stageSubPhaseCount: nextEtapMatchPhaseCount,
+                savedStagePhases: nil
             )
-            onSaveCheckpoint(checkpoint)
 
             popCallout = "ETAP \(finishedEtapNumber) KAYDEDİLDİ!"
             popCalloutID += 1
@@ -1367,15 +1730,19 @@ final class LevelSessionModel {
             guard !chunk.isEmpty else { return nil }
             let matchPhases = makeMatchPhases(from: chunk)
             let quizCount = chunk.reduce(0) { $0 + $1.pairCombinationCount }
+            let quizPhaseCount = quizCount > 0 ? EtapPhasePlanner.phaseCount(for: chunk) : 0
             let oddOneOutCount = chunk.reduce(0) { acc, group in
                 acc + (hasNonConflictingOddCandidate(for: group) ? group.pairCombinationCount : 0)
             }
+            let oddOneOutPhaseCount = oddOneOutCount > 0 ? EtapPhasePlanner.phaseCount(for: chunk) : 0
             return LevelEtap(
                 number: index + 1,
                 groups: chunk,
                 matchPhases: matchPhases,
                 quizQuestionCount: quizCount,
-                oddOneOutQuestionCount: oddOneOutCount
+                quizPhaseCount: quizPhaseCount,
+                oddOneOutQuestionCount: oddOneOutCount,
+                oddOneOutPhaseCount: oddOneOutPhaseCount
             )
         }
     }

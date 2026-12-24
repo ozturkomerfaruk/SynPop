@@ -128,7 +128,7 @@ struct LevelPlayView: View {
                             .clipShape(.capsule)
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel("Bölüm ilerlemesi")
-                            .accessibilityValue("\(session.completedEtapCount) / \(max(1, session.etaps.count)) etap")
+                            .accessibilityValue("\(session.completedPhaseCount) / \(max(1, session.totalPhaseCount)) faz")
 
                             AssistantButton(theme: activeTheme, action: openAssistant)
                         }
@@ -199,110 +199,111 @@ struct LevelPlayView: View {
                     }
                     .padding(.horizontal, 12)
 
-                    if session.isLevelComplete {
-                        Spacer(minLength: 0)
-                        LevelVictoryView(
-                            level: level,
-                            theme: activeTheme,
-                            stars: session.earnedStars,
-                            accuracy: session.accuracy,
-                            maxStreak: session.maxStreak,
-                            mistakes: session.mistakes,
-                            nextLevelTitle: nextLevel?.title,
-                            onNextLevel: nextLevel.map { target in
-                                { onSelectNextLevel(target) }
-                            },
-                            onReplay: onReplay,
-                            onBackToMap: closeLevel
-                        )
-                        .padding(.horizontal, 14)
-                        .transition(.scale(scale: 0.90).combined(with: .opacity))
-                        Spacer(minLength: 0)
-                    } else if let board = session.currentMatchData {
-                        MatchBoardView(
-                            boardID: board.id,
-                            layoutRevision: session.matchLayoutRevision,
-                            tiles: session.activeMatchTiles,
-                            matchedCount: session.matchedPairsInEtap,
-                            totalPairs: session.totalPairsInEtap,
-                            isMistakeReview: session.isMatchMistakeReview,
-                            theme: activeTheme,
-                            selectedTile: session.selectedTile,
-                            wrongTileIDs: session.wrongTileIDs,
-                            onTap: handleMatchTileTap
-                        )
-                        .id(board.id)
-                        .padding(.horizontal, 6)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .transition(.opacity)
-                    } else if let question = session.activeQuizQuestion {
-                        VStack(spacing: 10) {
-                            if let reviewItem = session.currentReviewItem {
-                                MistakeReviewBannerView(
-                                    remainingWords: session.remainingReviewWordCount,
-                                    cleanHits: reviewItem.cleanHits,
-                                    requiredCleanHits: reviewItem.requiredCleanHits
-                                )
-                            }
+                    ZStack {
+                        if session.isLevelComplete {
+                            LevelVictoryView(
+                                level: level,
+                                theme: activeTheme,
+                                stars: session.earnedStars,
+                                accuracy: session.accuracy,
+                                maxStreak: session.maxStreak,
+                                mistakes: session.mistakes,
+                                nextLevelTitle: nextLevel?.title,
+                                onNextLevel: nextLevel.map { target in
+                                    { onSelectNextLevel(target) }
+                                },
+                                onReplay: onReplay,
+                                onBackToMap: closeLevel
+                            )
+                            .padding(.horizontal, 14)
+                            .transition(.scale(scale: 0.90).combined(with: .opacity))
+                        } else if let board = session.currentMatchData {
+                            MatchBoardView(
+                                boardID: board.id,
+                                layoutRevision: session.matchLayoutRevision,
+                                tiles: session.activeMatchTiles,
+                                matchedCount: session.matchedPairsInEtap,
+                                totalPairs: session.totalPairsInEtap,
+                                isMistakeReview: session.isMatchMistakeReview,
+                                theme: activeTheme,
+                                selectedTile: session.selectedTile,
+                                wrongTileIDs: session.wrongTileIDs,
+                                onTap: handleMatchTileTap
+                            )
+                            .id(board.id)
+                            .padding(.horizontal, 6)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .transition(.opacity)
+                        } else if let question = session.activeQuizQuestion {
+                            VStack(spacing: 10) {
+                                if let reviewItem = session.currentReviewItem {
+                                    MistakeReviewBannerView(
+                                        remainingWords: session.remainingReviewWordCount,
+                                        cleanHits: reviewItem.cleanHits,
+                                        requiredCleanHits: reviewItem.requiredCleanHits
+                                    )
+                                }
 
-                            ZStack {
-                                QuizStageView(
-                                    question: question,
-                                    progressPosition: session.quizProgress,
-                                    theme: activeTheme,
-                                    selectedCorrectID: session.selectedCorrectOptionID,
-                                    selectedWrongIDs: session.selectedWrongOptionIDs,
-                                    isSpeaking: isPromptSpeaking,
-                                    onSpeak: {
-                                        speakQuestionManually(question)
-                                    },
-                                    onSelect: handleQuizOptionSelection
-                                )
-                                .id(question.id)
-                                .transition(quizQuestionTransition)
+                                ZStack {
+                                    QuizStageView(
+                                        question: question,
+                                        progressPosition: session.quizProgress,
+                                        theme: activeTheme,
+                                        selectedCorrectID: session.selectedCorrectOptionID,
+                                        selectedWrongIDs: session.selectedWrongOptionIDs,
+                                        isSpeaking: isPromptSpeaking,
+                                        onSpeak: {
+                                            speakQuestionManually(question)
+                                        },
+                                        onSelect: handleQuizOptionSelection
+                                    )
+                                    .id(question.id)
+                                    .transition(quizQuestionTransition)
+                                }
                             }
-                        }
-                        .animation(quizQuestionAnimation, value: question.id)
-                        .padding(.horizontal, 12)
-                        .frame(maxWidth: 500, maxHeight: .infinity)
-                        .transition(.opacity)
-                    } else if let oddQuestion = session.activeOddOneOutQuestion {
-                        VStack(spacing: 10) {
-                            if let reviewItem = session.currentReviewItem {
-                                MistakeReviewBannerView(
-                                    remainingWords: session.remainingReviewWordCount,
-                                    cleanHits: reviewItem.cleanHits,
-                                    requiredCleanHits: reviewItem.requiredCleanHits
-                                )
-                            }
+                            .animation(quizQuestionAnimation, value: question.id)
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: 500, maxHeight: .infinity)
+                            .transition(.opacity)
+                        } else if let oddQuestion = session.activeOddOneOutQuestion {
+                            VStack(spacing: 10) {
+                                if let reviewItem = session.currentReviewItem {
+                                    MistakeReviewBannerView(
+                                        remainingWords: session.remainingReviewWordCount,
+                                        cleanHits: reviewItem.cleanHits,
+                                        requiredCleanHits: reviewItem.requiredCleanHits
+                                    )
+                                }
 
-                            ZStack {
-                                OddOneOutStageView(
-                                    question: oddQuestion,
-                                    progressPosition: session.oddOneOutProgress,
-                                    theme: activeTheme,
-                                    isMistakeReview: session.currentPhase == .oddOneOutMistakeReview,
-                                    resolvedOddID: session.oddOneOutResolvedOddID,
-                                    wrongCardIDs: session.oddOneOutWrongCardIDs,
-                                    onSelect: handleOddOneOutCardTap
-                                )
-                                .id(oddQuestion.id)
-                                .transition(quizQuestionTransition)
+                                ZStack {
+                                    OddOneOutStageView(
+                                        question: oddQuestion,
+                                        progressPosition: session.oddOneOutProgress,
+                                        theme: activeTheme,
+                                        isMistakeReview: session.currentPhase == .oddOneOutMistakeReview,
+                                        resolvedOddID: session.oddOneOutResolvedOddID,
+                                        wrongCardIDs: session.oddOneOutWrongCardIDs,
+                                        onSelect: handleOddOneOutCardTap
+                                    )
+                                    .id(oddQuestion.id)
+                                    .transition(quizQuestionTransition)
+                                }
                             }
+                            .animation(quizQuestionAnimation, value: oddQuestion.id)
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: 500, maxHeight: .infinity)
+                            .transition(.opacity)
                         }
-                        .animation(quizQuestionAnimation, value: oddQuestion.id)
-                        .padding(.horizontal, 12)
-                        .frame(maxWidth: 500, maxHeight: .infinity)
-                        .transition(.opacity)
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .animation(reduceMotion ? .easeInOut(duration: 0.16) : .easeInOut(duration: 0.25), value: session.currentEtapIndex)
+                    .animation(reduceMotion ? .easeInOut(duration: 0.16) : .easeInOut(duration: 0.24), value: session.currentPhase)
+                    .animation(reduceMotion ? .easeInOut(duration: 0.16) : .easeInOut(duration: 0.24), value: session.currentMatchData?.id)
+                    .animation(reduceMotion ? .easeInOut(duration: 0.20) : .spring(response: 0.42, dampingFraction: 0.78), value: session.isLevelComplete)
                 }
                 .padding(.top, 4)
                 .padding(.bottom, 2)
                 .frame(maxWidth: 680, maxHeight: .infinity)
-                .animation(reduceMotion ? .easeInOut(duration: 0.16) : .easeInOut(duration: 0.25), value: session.currentEtapIndex)
-                .animation(reduceMotion ? .easeInOut(duration: 0.16) : .easeInOut(duration: 0.24), value: session.currentPhase)
-                .animation(reduceMotion ? .easeInOut(duration: 0.16) : .easeInOut(duration: 0.24), value: session.currentMatchPhaseIndex)
-                .animation(reduceMotion ? .easeInOut(duration: 0.20) : .spring(response: 0.42, dampingFraction: 0.78), value: session.isLevelComplete)
 
                 if isShowingCallout && !session.isLevelComplete {
                     Text(visibleCallout)

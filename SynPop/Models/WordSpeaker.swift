@@ -492,6 +492,7 @@ final class WordSpeaker {
         private let silenceAmplitudeThreshold: Float = 0.001
         private let leadingPadSeconds: Double = 0.005
         private let trailingPadSeconds: Double = 0.015
+        private let fadeInSeconds: Double = 0.003
         private let fadeOutSeconds: Double = 0.008
         private let warmSynthesisFallbackSeconds: Double = 0.75
         private let coldSynthesisFallbackSeconds: Double = 1.15
@@ -605,8 +606,8 @@ final class WordSpeaker {
                 // Kick off out-of-process TTS synthesis FIRST, then prime AVAudioSession +
                 // AVAudioEngine / CoreAudio HAL in parallel so Splash finishes in max(TTS, HAL)
                 // instead of TTS + HAL and keeps HAL warmed even if cold TTS takes longer.
-                let synth = getOrCreateBufferSynthesizerOnQueue()
                 stopBufferSynthesizerIfBusyOnQueue()
+                let synth = getOrCreateBufferSynthesizerOnQueue()
 
                 let utterance = AVSpeechUtterance(string: sampleWord)
                 utterance.voice = voice
@@ -800,13 +801,17 @@ final class WordSpeaker {
                 let sampleRate = knownSampleRate ?? Self.sampleRate(from: voice) ?? 22_050.0
                 knownSampleRate = sampleRate
 
-                configureAudioSessionOnQueue(mode: .playback)
-
-                if !preferDirectSpeakFallback
-                    && activeWriteToken == 0
+                let isAudioIdle = activeWriteToken == 0
                     && activePlaybackToken == 0
-                    && warmUpToken == 0 {
-                    ensureAudioEngineRunningOnQueue(sampleRate: sampleRate, primeIfCold: true)
+                    && warmUpToken == 0
+
+                // Never reconfigure AVAudioSession or poke AVAudioEngine while a word is actively
+                // speaking (for example during the 180ms Match → Yanlış Tekrarı transition).
+                if isAudioIdle {
+                    configureAudioSessionOnQueue(mode: .playback)
+                    if !preferDirectSpeakFallback {
+                        ensureAudioEngineRunningOnQueue(sampleRate: sampleRate, primeIfCold: true)
+                    }
                 }
 
                 guard allowPreheating, !preferDirectSpeakFallback else {
@@ -823,7 +828,7 @@ final class WordSpeaker {
                 pendingPreheatRate = rate
                 pendingPreheatWords = uncachedWords
 
-                if activeWriteToken == 0 && activePlaybackToken == 0 && activePreheatOpID == 0 {
+                if isAudioIdle && activePreheatOpID == 0 {
                     startNextPreheatOnQueue()
                 }
             }
@@ -863,8 +868,8 @@ final class WordSpeaker {
                     continue
                 }
 
-                let synth = getOrCreateBufferSynthesizerOnQueue()
                 stopBufferSynthesizerIfBusyOnQueue()
+                let synth = getOrCreateBufferSynthesizerOnQueue()
 
                 let utterance = AVSpeechUtterance(string: word)
                 utterance.voice = voice
@@ -939,7 +944,8 @@ final class WordSpeaker {
                 storeCachedClipOnQueue(trimmedBuffer, forKey: cacheKey)
             }
 
-            guard isCurrentPrepareGeneration(generation) else { return }
+            // Resume using the latest `pendingPreheatGeneration` so newly arrived boards
+            // (such as entering Yanlış Tekrarı while an earlier preheat finished) are never stranded.
             resumePreheatIfPossibleOnQueue()
         }
 
@@ -974,9 +980,15 @@ final class WordSpeaker {
             queue.async { [self] in
                 guard isCurrent(token: token) else { return }
 
-                stopActivePlaybackOnQueue(stopAudioEngine: false, clearPreheatQueue: false)
+                let useDirectFallback = forceDirectFallback
+                    || resetDirectSynthesizer
+                    || preferDirectSpeakFallback
+                stopActivePlaybackOnQueue(
+                    stopAudioEngine: useDirectFallback,
+                    clearPreheatQueue: false
+                )
 
-                if forceDirectFallback || resetDirectSynthesizer || preferDirectSpeakFallback {
+                if useDirectFallback {
                     startDirectSpeakOnQueue(
                         text: text,
                         rate: rate,
@@ -1014,8 +1026,8 @@ final class WordSpeaker {
         ) {
             guard isCurrent(token: token) else { return }
 
-            let synth = getOrCreateBufferSynthesizerOnQueue()
             stopBufferSynthesizerIfBusyOnQueue()
+            let synth = getOrCreateBufferSynthesizerOnQueue()
 
             let utterance = AVSpeechUtterance(string: text)
             utterance.voice = voice
@@ -1156,7 +1168,7 @@ final class WordSpeaker {
             rate: Float,
             token: UInt64
         ) {
-            guard isCurrent(token: token) else { return }
+            guard isCurrent(token: token), buffer.frameLength > 0 else { return }
 
             configureAudioSessionOnQueue(mode: .playback)
 
@@ -1169,7 +1181,9 @@ final class WordSpeaker {
                     try audioEngine.start()
                 }
 
-                playerNode.stop()
+                if playerNode.isPlaying {
+                    playerNode.stop()
+                }
                 playerNode.volume = resolvedPlaybackVolumeOnQueue()
                 activePlaybackToken = token
 
@@ -1187,6 +1201,9 @@ final class WordSpeaker {
                     self.queue.async { [self] in
                         guard self.activePlaybackToken == token else { return }
                         self.activePlaybackToken = 0
+                        if let currentPlayer = self.playerNode, currentPlayer.isPlaying {
+                            currentPlayer.stop()
+                        }
                         guard self.isCurrent(token: token) else { return }
                         Task { @MainActor [weak owner = self.owner] in
                             owner?.handleUtteranceEnded(token: token, finishedNaturally: true)
@@ -1217,6 +1234,10 @@ final class WordSpeaker {
             resetSynthesizer: Bool
         ) {
             guard isCurrent(token: token) else { return }
+
+            // Stop AVAudioEngine before reconfiguring AVAudioSession or running direct
+            // AVSpeechSynthesizer playback so the two CoreAudio render paths never contend.
+            stopAudioEngineOnQueue()
 
             if resetSynthesizer {
                 resetDirectSynthesizerOnQueue()
@@ -1309,9 +1330,10 @@ final class WordSpeaker {
                 clearQueue: clearPreheatQueue
             )
 
-            playerNode?.stop()
             if stopAudioEngine {
                 stopAudioEngineOnQueue()
+            } else {
+                playerNode?.stop()
             }
             if hadActiveWrite {
                 stopBufferSynthesizerIfBusyOnQueue()
@@ -1322,9 +1344,16 @@ final class WordSpeaker {
         }
 
         private func stopBufferSynthesizerIfBusyOnQueue() {
-            guard isBufferSynthesizerBusy, let bufferSynthesizer else { return }
+            guard isBufferSynthesizerBusy, let existing = bufferSynthesizer else { return }
             isBufferSynthesizerBusy = false
-            bufferSynthesizer.stopSpeaking(at: .immediate)
+            // Drop the aborted synthesizer instead of synchronously issuing `write()` right after
+            // `stopSpeaking(at: .immediate)` on the same instance, which can stall `speechsynthesisd`.
+            existing.delegate = nil
+            existing.stopSpeaking(at: .immediate)
+            bufferSynthesizer = nil
+            stateLock.withLock { state in
+                state.trackedBufferUtterances.removeAll()
+            }
         }
 
         private func stopAudioEngineOnQueue() {
@@ -1460,13 +1489,21 @@ final class WordSpeaker {
 
             let threshold = silenceAmplitudeThreshold
             var firstAudible = 0
-            while firstAudible < totalFrames && abs(samples[firstAudible]) < threshold {
+            while firstAudible < totalFrames {
+                let value = samples[firstAudible]
+                if value.isFinite && abs(value) >= threshold {
+                    break
+                }
                 firstAudible += 1
             }
             guard firstAudible < totalFrames else { return nil }
 
             var lastAudible = totalFrames - 1
-            while lastAudible > firstAudible && abs(samples[lastAudible]) < threshold {
+            while lastAudible > firstAudible {
+                let value = samples[lastAudible]
+                if value.isFinite && abs(value) >= threshold {
+                    break
+                }
                 lastAudible -= 1
             }
 
@@ -1492,12 +1529,22 @@ final class WordSpeaker {
             }
 
             pcmBuffer.frameLength = AVAudioFrameCount(trimmedCount)
-            samples.withUnsafeBufferPointer { source in
-                guard let base = source.baseAddress else { return }
-                destination.update(from: base.advanced(by: startFrame), count: trimmedCount)
+            for i in 0..<trimmedCount {
+                let sample = samples[startFrame + i]
+                destination[i] = sample.isFinite ? min(1.0, max(-1.0, sample)) : 0.0
             }
 
-            // Apply a short linear fade-out on the trimmed tail to prevent any click/pop.
+            // Apply short linear fade-in/fade-out edges to prevent click/pop or DC discontinuity.
+            if startFrame > 0 {
+                let fadeInFrames = min(trimmedCount / 4, Int((sampleRate * fadeInSeconds).rounded()))
+                if fadeInFrames > 1 {
+                    for i in 0..<fadeInFrames {
+                        let gain = Float(i) / Float(fadeInFrames)
+                        destination[i] *= gain
+                    }
+                }
+            }
+
             let fadeFrames = min(trimmedCount, Int((sampleRate * fadeOutSeconds).rounded()))
             if fadeFrames > 1 {
                 let fadeStart = trimmedCount - fadeFrames
@@ -1574,6 +1621,9 @@ final class WordSpeaker {
                 player.stop()
                 if engine.isRunning {
                     engine.stop()
+                }
+                if connectedEngineFormat != nil {
+                    engine.disconnectNodeOutput(player)
                 }
                 try engine.connectNode(player, to: engine.mainMixerNode, format: format)
                 connectedEngineFormat = format
@@ -1661,9 +1711,26 @@ final class WordSpeaker {
                 }
                 if primeIfCold && !wasRunning && activePlaybackToken == 0,
                    let silentBuffer = Self.makeSilentBuffer(format: format, frameCount: 32) {
-                    playerNode.stop()
+                    if playerNode.isPlaying {
+                        playerNode.stop()
+                    }
                     playerNode.volume = 0.0
-                    playerNode.scheduleBuffer(silentBuffer, at: nil, options: [], completionHandler: nil)
+                    playerNode.scheduleBuffer(
+                        silentBuffer,
+                        at: nil,
+                        options: [],
+                        completionCallbackType: .dataPlayedBack
+                    ) { [weak self] _ in
+                        guard let self else { return }
+                        self.queue.async { [self] in
+                            guard self.activePlaybackToken == 0,
+                                  let currentPlayer = self.playerNode,
+                                  currentPlayer.isPlaying else {
+                                return
+                            }
+                            currentPlayer.stop()
+                        }
+                    }
                     try playerNode.playAudio()
                 }
                 return true
@@ -1724,8 +1791,13 @@ final class WordSpeaker {
                 forName: AVAudioSession.interruptionNotification,
                 object: session,
                 queue: nil
-            ) { [weak self] _ in
+            ) { [weak self] notification in
                 guard let self else { return }
+                if let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                   let type = AVAudioSession.InterruptionType(rawValue: rawType),
+                   type != .began {
+                    return
+                }
                 self.queue.async { [self] in
                     let interruptedToken = self.activePlaybackToken
                     self.audioSessionMode = .inactive

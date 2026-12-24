@@ -103,7 +103,7 @@ struct LevelCardView: View {
             return "\(level.title), kilitli, \(level.groups.count) kelime"
         }
         if let checkpoint {
-            return "\(level.title), kayıtlı, Etap \(checkpoint.nextEtapNumber)/\(checkpoint.totalEtapCount) devam et"
+            return "\(level.title), kayıtlı, \(checkpoint.resumeAccessibilityText)"
         }
         if isCompleted {
             return "\(level.title), tamamlandı, \(stars) yıldız, \(level.groups.count) kelime"
@@ -186,11 +186,14 @@ struct LevelCardView: View {
                 checkpoint: LevelCheckpoint(
                     levelNumber: 2,
                     roundGroupIDs: [["a"], ["b"], ["c"]],
-                    completedEtapCount: 1,
-                    completedSteps: 40,
-                    mistakes: 2,
+                    completedEtapCount: 0,
+                    completedSteps: 14,
+                    mistakes: 1,
                     maxStreak: 9,
-                    streak: 4
+                    streak: 4,
+                    resumeStage: .match,
+                    resumeSubPhaseIndex: 1,
+                    stageSubPhaseCount: 3
                 )
             ) {}
 

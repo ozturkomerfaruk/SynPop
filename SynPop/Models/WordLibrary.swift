@@ -97,13 +97,15 @@ final class WordLibrary {
         }
 
         let expectedRounds = Self.partitionIntoEtaps(targetLevel.groups)
-        guard checkpoint.completedEtapCount > 0,
+        guard checkpoint.hasProgress,
+              checkpoint.completedEtapCount >= 0,
               checkpoint.completedEtapCount < expectedRounds.count,
               checkpoint.roundGroupIDs.count == expectedRounds.count else {
             return nil
         }
 
-        for index in 0..<checkpoint.completedEtapCount {
+        let validatedEndIndex = min(expectedRounds.count, checkpoint.completedEtapCount + 1)
+        for index in 0..<validatedEndIndex {
             let savedIDs = Set(checkpoint.roundGroupIDs[index])
             let expectedIDs = Set(expectedRounds[index].map(\.id))
             guard savedIDs == expectedIDs else {

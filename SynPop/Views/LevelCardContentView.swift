@@ -64,11 +64,12 @@ struct LevelCardContentView: View {
             }
 
             if let checkpoint, isUnlocked {
-                Text("Etap \(checkpoint.nextEtapNumber)/\(checkpoint.totalEtapCount)")
+                Text(checkpoint.resumeBadgeText)
                     .font(.system(size: 12, weight: .bold, design: .rounded))
                     .foregroundStyle(ForestColor.warning)
                     .monospacedDigit()
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             } else if isCompleted {
                 HStack(spacing: 3) {
                     ForEach(1...3, id: \.self) { index in

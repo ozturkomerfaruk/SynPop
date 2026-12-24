@@ -96,10 +96,18 @@ struct MatchBoardView: View {
                                 proxy.size
                             } action: { newSize in
                                 guard newSize.width > 1, newSize.height > 1 else { return }
-                                if measuredSizes[tile.id] != newSize {
-                                    let hadPriorSize = measuredSizes[tile.id] != nil
-                                    measuredSizes[tile.id] = newSize
-                                    if hadPriorSize {
+                                let snappedSize = CGSize(
+                                    width: ceil(newSize.width),
+                                    height: ceil(newSize.height)
+                                )
+                                let previousSize = measuredSizes[tile.id]
+                                let changed = previousSize.map {
+                                    abs($0.width - snappedSize.width) > 0.5
+                                        || abs($0.height - snappedSize.height) > 0.5
+                                } ?? true
+                                if changed {
+                                    measuredSizes[tile.id] = snappedSize
+                                    if previousSize != nil {
                                         placedRevision = -1
                                     }
                                     recomputePlacementsIfReady()
