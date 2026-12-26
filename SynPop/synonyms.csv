@@ -13,7 +13,7 @@ undergo,experience (a change)
 varying,differing
 eruption (volcano),violent discharge
 hospitable,welcoming
-be composed of,consist of
+be composed of,consist of,comprise
 building block,component
 exploit,take advantage of
 locate,find (a place)
@@ -36,7 +36,7 @@ impotent,powerless
 straightforward,uncomplicated
 extravagantly,lavishly
 content (feeling),satisfied
-mandated,required (by law)
+mandate,require (by law)
 conscience,moral sense
 emerge,appear (into view)
 disparity,inequality
@@ -78,7 +78,7 @@ pose (a risk),present (a threat)
 catastrophic,disastrous
 subsequently,afterward
 scare away,frighten off
-after all (in the end),despite expectations
+after all (nonetheless),despite expectations
 praise,commend
 despise,loathe
 ease off,lessen
@@ -112,7 +112,8 @@ take in stride,handle calmly
 volatile,unstable
 conspire,plot (secretly)
 substantial,considerable
-engender,induce,bring about
+engender,give rise to
+induce,bring about
 dubiously,doubtfully
 everlasting,eternal
 be correlated with,be linked to
@@ -125,12 +126,12 @@ pave the way for,facilitate
 put at risk,endanger
 peril,jeopardy,danger
 vulnerability,susceptibility
-bend (will),make someone yield
+bend (to one's will),subdue
 strain (pressure),tension
 clumsy,awkward (in movement)
 avert,prevent
 dismantle,disassemble
-detained,held (in custody)
+detain,hold (in custody)
 confront,face (a problem)
 concur,agree (opinion)
 prevalent,widespread
@@ -192,7 +193,7 @@ formidable (challenge),daunting,intimidating
 taper,narrow (get thinner)
 drowsiness,sleepiness
 gloomy,bleak,dismal
-offspring,descendant,progeny
+offspring,progeny
 work out (a problem),figure out
 livestock,farm animals
 strain (biology),variety (subtype)
@@ -249,11 +250,11 @@ foe,enemy
 ravage,devastate
 reconciliation,settlement (of a dispute)
 truce,ceasefire
-blockade,siege
-confrontation,clash,conflict
+blockade (military),siege
+confrontation (hostile),clash,conflict
 consensus,agreement (shared view)
 hotline,direct line (phone)
-invade,occupy (by force)
+invade,overrun
 neutralize,nullify
 enact (a law),legislate
 uneasy,anxious
@@ -264,7 +265,7 @@ congested,clogged
 stimulate (growth),boost,spur (progress)
 profound,deep (impact)
 bank on,rely on
-be engulfed in,be surrounded by
+be engulfed in,be swallowed up by
 spark (a crisis),trigger (a reaction)
 blaze (fire),inferno
 take place,occur
@@ -273,7 +274,7 @@ conjugal visit,spousal visit
 suffocation,asphyxiation
 beyond recognition,unrecognizable
 death toll,fatality count
-incarcerated,imprisoned
+incarcerate,imprison
 deceased,dead
 restrain,hold back (someone)
 harsh,severe (tough)
@@ -287,11 +288,14 @@ compelling (argument),persuasive
 harness (a resource),utilize
 hand over,turn over (to someone)
 prosper,thrive
-constitute,comprise (form a whole)
+constitute,make up (a whole)
 exclude,omit
-intensify,amplify,fuel (tensions),escalate
+escalate,intensify (a conflict)
+amplify,magnify
+fuel (tensions),stoke
 perpetually,continuously
-horizon,skyline
+horizon (perspective),outlook
+skyline,cityscape
 penetrate,pierce
 diverse,varied
 outbreak (conflict),eruption (of violence)
@@ -319,10 +323,10 @@ peculiar,strange
 protagonist,main character
 kinship,relatedness
 annex,incorporate (territory)
-distinct,distinguishable
+distinct,separate (individual)
 primitive,rudimentary
 probe (an issue),investigate
-inspection,examination (official)
+inspection,official check
 scrutiny,close examination
 unravel,untangle
 defy,resist
@@ -340,7 +344,7 @@ dig up,unearth,uncover
 dig out,extract (something buried)
 triumph,victory
 breakthrough,major advance
-frustration,disappointment
+frustration,exasperation
 debunk,refute,disprove,discredit (a claim)
 certify,attest
 substantiate,corroborate

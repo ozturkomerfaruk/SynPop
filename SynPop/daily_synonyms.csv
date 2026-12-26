@@ -1,8 +1,8 @@
-intensify,amplify,fuel (tensions),escalate
+escalate,intensify (a conflict)
 debunk,refute,disprove,discredit (a claim)
 hotline,direct line (phone)
 consent,agree (permission)
-blockade,siege
+blockade (military),siege
 outbreak (conflict),eruption (of violence)
 decipher,decode
 draw a conclusion,conclude (by reasoning)
@@ -13,7 +13,7 @@ originate from,stem from
 malady,illness
 proclaim,declare (publicly)
 harness (a resource),utilize
-be engulfed in,be surrounded by
+be engulfed in,be swallowed up by
 consensus,agreement (shared view)
 death toll,fatality count
 take place,occur
@@ -25,7 +25,7 @@ reside,dwell
 compelling (argument),persuasive
 come to terms with,accept (a reality)
 openness,transparency
-horizon,skyline
+horizon (perspective),outlook
 pigeonhole,stereotype
 make out (perceive),discern
 foe,enemy
@@ -33,6 +33,7 @@ suffocation,asphyxiation
 beyond recognition,unrecognizable
 harsh,severe (tough)
 annex,incorporate (territory)
+fuel (tensions),stoke
 hurdle,obstacle
 sort out (an issue),resolve
 deciduous,non-evergreen
@@ -50,12 +51,13 @@ peculiar,strange
 unravel,untangle
 diverse,varied
 rivalry,competition
+skyline,cityscape
 hurl,throw (forcefully)
-frustration,disappointment
+frustration,exasperation
 scatter,disperse
 exclude,omit
 restrain,hold back (someone)
-distinct,distinguishable
+distinct,separate (individual)
 vernacular,dialect
 conjugal visit,spousal visit
 dig out,extract (something buried)
@@ -66,6 +68,7 @@ deceased,dead
 potent,powerful
 enact (a law),legislate
 horrendous,horrific
+amplify,magnify
 certify,attest
 reconciliation,settlement (of a dispute)
 poultry,fowl
@@ -77,11 +80,11 @@ excavate,dig (earth)
 dormant,inactive
 hazel (color),light brown
 foliage,leaves (of plants)
-confrontation,clash,conflict
+confrontation (hostile),clash,conflict
 strive,endeavor
-constitute,comprise (form a whole)
+constitute,make up (a whole)
 congested,clogged
-invade,occupy (by force)
+invade,overrun
 triumph,victory
 indigenous,native (by origin)
 penetrate,pierce
@@ -91,11 +94,12 @@ immense,enormous
 substantiate,corroborate
 feral,wild (animal)
 hemp,cannabis
-inspection,examination (official)
+inspection,official check
 stimulate (growth),boost,spur (progress)
 outperform,surpass (in results)
 truce,ceasefire
-incarcerated,imprisoned
+be composed of,consist of,comprise
+incarcerate,imprison
 blaze (fire),inferno
 perpetually,continuously
 scrutiny,close examination
