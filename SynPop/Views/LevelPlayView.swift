@@ -1,6 +1,11 @@
 import SwiftUI
 
 struct LevelPlayView: View {
+    private enum SpeechTaskOwner {
+        case flashcard
+        case quiz
+    }
+
     let level: GameLevel
     let checkpoint: LevelCheckpoint?
     let library: WordLibrary
@@ -20,11 +25,16 @@ struct LevelPlayView: View {
     @State private var speechTask: Task<Void, Never>?
     @State private var quizAdvanceTask: Task<Void, Never>?
     @State private var activeSpeechTaskID: UUID?
+    @State private var speechTaskOwner: SpeechTaskOwner?
     @State private var lastAutoSpokenQuestionID: UUID?
+    @State private var lastAutoSpokenFlashcardID: UUID?
     @State private var isPromptSpeaking = false
+    @State private var isFlashcardSpeaking = false
 
     private let autoSpeakDelayMilliseconds = 240
     private let reduceMotionAutoSpeakDelayMilliseconds = 150
+    private let flashcardAutoSpeakDelayMilliseconds = 110
+    private let reduceMotionFlashcardAutoSpeakDelayMilliseconds = 60
     private let postAnswerSettleMilliseconds = 55
 
     init(
@@ -226,22 +236,22 @@ struct LevelPlayView: View {
                             )
                             .padding(.horizontal, 14)
                             .transition(.scale(scale: 0.90).combined(with: .opacity))
-                        } else if let flashcard = session.currentFlashcard {
+                        } else if !session.visibleFlashcards.isEmpty {
                             FlashcardStageView(
-                                card: flashcard,
-                                nextCard: session.nextFlashcard,
+                                visibleCards: session.visibleFlashcards,
                                 theme: activeTheme,
                                 isFlipped: session.isCurrentFlashcardFlipped,
+                                isSpeaking: isFlashcardSpeaking,
                                 remainingCardCount: session.flashcardRemainingCardCount,
                                 unknownGroupCount: session.flashcardUnknownGroupCount,
                                 knownGroupCount: session.flashcardConfirmedKnownGroupCount,
                                 canUndo: session.canUndoFlashcard,
                                 onFlip: session.flipCurrentFlashcard,
                                 onSwipe: handleFlashcardSwipe,
-                                onUndo: session.undoLastFlashcard,
+                                onUndo: handleFlashcardUndo,
                                 onSpeak: speakFlashcardTerm
                             )
-                            .padding(.horizontal, 14)
+                            .padding(.horizontal, 16)
                             .frame(maxWidth: 500, maxHeight: .infinity)
                             .transition(.opacity)
                         } else if session.currentPhase == .flashcardSummary,
@@ -250,7 +260,6 @@ struct LevelPlayView: View {
                                 etapNumber: etap.number,
                                 unknownGroups: session.flashcardUnknownGroups,
                                 knownGroups: session.flashcardKnownGroups,
-                                willSkipMatch: session.flashcardWillSkipMatch,
                                 nextEtapNumber: session.nextEtapNumber,
                                 theme: activeTheme,
                                 onToggleGroup: session.toggleBasketMembership,
@@ -355,6 +364,9 @@ struct LevelPlayView: View {
             }
         }
         .onChange(of: session.isLevelComplete, handleLevelCompletion)
+        .onChange(of: session.currentFlashcard?.id, initial: true) {
+            handleFlashcardChange()
+        }
         .onChange(of: session.activeQuizQuestion?.id, initial: true) {
             handleQuizQuestionChange()
         }
@@ -363,8 +375,13 @@ struct LevelPlayView: View {
         }
         .onChange(of: session.assistantContextKey, initial: true, handleAssistantContextChange)
         .onChange(of: isAssistantOpen) { _, nowOpen in
-            if nowOpen, let questionID = session.activeQuizQuestion?.id {
-                lastAutoSpokenQuestionID = questionID
+            if nowOpen {
+                if let questionID = session.activeQuizQuestion?.id {
+                    lastAutoSpokenQuestionID = questionID
+                }
+                if let flashcardID = session.currentFlashcard?.id {
+                    lastAutoSpokenFlashcardID = flashcardID
+                }
             }
         }
         .onChange(of: isVoiceOverEnabled) { _, nowEnabled in
@@ -378,6 +395,7 @@ struct LevelPlayView: View {
             handleScenePhaseChange(newPhase)
         }
         .onDisappear {
+            session.persistFlashcardProgressIfNeeded()
             quizAdvanceTask?.cancel()
             quizAdvanceTask = nil
             cancelSpeech()
@@ -403,6 +421,10 @@ struct LevelPlayView: View {
 
     private var effectiveAutoSpeakDelayMilliseconds: Int {
         reduceMotion ? reduceMotionAutoSpeakDelayMilliseconds : autoSpeakDelayMilliseconds
+    }
+
+    private var effectiveFlashcardAutoSpeakDelayMilliseconds: Int {
+        reduceMotion ? reduceMotionFlashcardAutoSpeakDelayMilliseconds : flashcardAutoSpeakDelayMilliseconds
     }
 
     private var stageTransitionKey: String {
@@ -445,8 +467,12 @@ struct LevelPlayView: View {
         speechTask?.cancel()
         speechTask = nil
         activeSpeechTaskID = nil
+        speechTaskOwner = nil
         if isPromptSpeaking {
             isPromptSpeaking = false
+        }
+        if isFlashcardSpeaking {
+            isFlashcardSpeaking = false
         }
     }
 
@@ -464,8 +490,127 @@ struct LevelPlayView: View {
         session.swipeCurrentFlashcard(direction)
     }
 
+    private func handleFlashcardUndo() {
+        cancelSpeech(deactivateAudioSession: false)
+        session.undoLastFlashcard()
+    }
+
+    private func handleFlashcardChange() {
+        guard let card = session.currentFlashcard else {
+            if session.currentPhase == .flashcardSummary {
+                cancelSpeech(deactivateAudioSession: false)
+            } else if speechTaskOwner == .flashcard {
+                stopPromptSpeechTask()
+            }
+            return
+        }
+
+        stopPromptSpeechTask()
+        scheduleAutoSpeak(for: card)
+    }
+
+    private func shouldAutoSpeak(for card: FlashcardCard) -> Bool {
+        !isVoiceOverEnabled
+            && scenePhase == .active
+            && !isAssistantOpen
+            && !session.isCurrentFlashcardFlipped
+            && lastAutoSpokenFlashcardID != card.id
+    }
+
+    private func scheduleAutoSpeak(for card: FlashcardCard) {
+        guard shouldAutoSpeak(for: card) else {
+            if isFlashcardSpeaking {
+                isFlashcardSpeaking = false
+            }
+            return
+        }
+
+        let taskID = UUID()
+        speechTask?.cancel()
+        activeSpeechTaskID = taskID
+        speechTaskOwner = .flashcard
+        if isFlashcardSpeaking {
+            isFlashcardSpeaking = false
+        }
+
+        let cardID = card.id
+        let word = card.frontTerm.word
+        let delayMilliseconds = effectiveFlashcardAutoSpeakDelayMilliseconds
+
+        speechTask = Task {
+            defer {
+                if activeSpeechTaskID == taskID {
+                    activeSpeechTaskID = nil
+                    speechTaskOwner = nil
+                    if isFlashcardSpeaking {
+                        isFlashcardSpeaking = false
+                    }
+                }
+            }
+
+            try? await Task.sleep(for: .milliseconds(delayMilliseconds))
+
+            guard !Task.isCancelled,
+                  activeSpeechTaskID == taskID,
+                  scenePhase == .active,
+                  !isVoiceOverEnabled,
+                  !isAssistantOpen,
+                  session.currentFlashcard?.id == cardID,
+                  !session.isCurrentFlashcardFlipped,
+                  lastAutoSpokenFlashcardID != cardID else {
+                return
+            }
+
+            isFlashcardSpeaking = true
+            let finished = await speaker.speakAndWait(word)
+
+            guard !Task.isCancelled,
+                  activeSpeechTaskID == taskID,
+                  session.currentFlashcard?.id == cardID else {
+                return
+            }
+
+            if finished {
+                lastAutoSpokenFlashcardID = cardID
+            }
+        }
+    }
+
     private func speakFlashcardTerm(_ term: SynonymTerm) {
         guard scenePhase == .active, !isAssistantOpen else { return }
+
+        if let card = session.currentFlashcard,
+           !session.isCurrentFlashcardFlipped,
+           term.id == card.frontTerm.id {
+            let taskID = UUID()
+            speechTask?.cancel()
+            activeSpeechTaskID = taskID
+            speechTaskOwner = .flashcard
+            lastAutoSpokenFlashcardID = card.id
+            isFlashcardSpeaking = true
+
+            let cardID = card.id
+            let word = term.word
+
+            speechTask = Task {
+                defer {
+                    if activeSpeechTaskID == taskID {
+                        activeSpeechTaskID = nil
+                        speechTaskOwner = nil
+                        isFlashcardSpeaking = false
+                    }
+                }
+
+                _ = await speaker.speakAndWait(word)
+                guard !Task.isCancelled,
+                      activeSpeechTaskID == taskID,
+                      session.currentFlashcard?.id == cardID else {
+                    return
+                }
+            }
+            return
+        }
+
         stopPromptSpeechTask()
         speaker.speak(term.word)
     }
@@ -485,7 +630,7 @@ struct LevelPlayView: View {
         guard let question = session.activeQuizQuestion else {
             if session.isLevelComplete {
                 cancelSpeech(deactivateAudioSession: true)
-            } else {
+            } else if speechTaskOwner == .quiz {
                 stopPromptSpeechTask()
             }
             return
@@ -499,6 +644,7 @@ struct LevelPlayView: View {
 
     private func handleScenePhaseChange(_ newPhase: ScenePhase) {
         if newPhase != .active {
+            session.persistFlashcardProgressIfNeeded()
             cancelSpeech()
         } else {
             resumeAudioFlowIfNeeded()
@@ -511,6 +657,9 @@ struct LevelPlayView: View {
             var words = [card.frontTerm.word] + card.backSynonyms.map(\.word)
             if let next = session.nextFlashcard {
                 words.append(next.frontTerm.word)
+            }
+            if let third = session.thirdFlashcard {
+                words.append(third.frontTerm.word)
             }
             return words
         }
@@ -549,8 +698,11 @@ struct LevelPlayView: View {
 
         prepareAudioForActiveBoard(words: audioPreheatWords)
 
-        if let question = session.activeQuizQuestion,
-           session.selectedCorrectOptionID == nil {
+        if let card = session.currentFlashcard,
+           !session.isCurrentFlashcardFlipped {
+            scheduleAutoSpeak(for: card)
+        } else if let question = session.activeQuizQuestion,
+                  session.selectedCorrectOptionID == nil {
             scheduleAutoSpeak(for: question)
         }
     }
@@ -574,6 +726,7 @@ struct LevelPlayView: View {
         let taskID = UUID()
         speechTask?.cancel()
         activeSpeechTaskID = taskID
+        speechTaskOwner = .quiz
         if isPromptSpeaking {
             isPromptSpeaking = false
         }
@@ -586,6 +739,7 @@ struct LevelPlayView: View {
             defer {
                 if activeSpeechTaskID == taskID {
                     activeSpeechTaskID = nil
+                    speechTaskOwner = nil
                     if isPromptSpeaking {
                         isPromptSpeaking = false
                     }
@@ -708,6 +862,7 @@ struct LevelPlayView: View {
         let taskID = UUID()
         speechTask?.cancel()
         activeSpeechTaskID = taskID
+        speechTaskOwner = .quiz
         lastAutoSpokenQuestionID = question.id
         isPromptSpeaking = true
 
@@ -718,6 +873,7 @@ struct LevelPlayView: View {
             defer {
                 if activeSpeechTaskID == taskID {
                     activeSpeechTaskID = nil
+                    speechTaskOwner = nil
                     isPromptSpeaking = false
                 }
             }
@@ -732,6 +888,7 @@ struct LevelPlayView: View {
     }
 
     private func closeLevel() {
+        session.persistFlashcardProgressIfNeeded()
         isAssistantOpen = false
         quizAdvanceTask?.cancel()
         quizAdvanceTask = nil

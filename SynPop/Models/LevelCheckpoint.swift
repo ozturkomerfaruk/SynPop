@@ -11,7 +11,7 @@ struct LevelCheckpoint: Codable, Hashable {
         var title: String {
             switch self {
             case .flashcard: "Kartlar"
-            case .flashcardSummary: "Sepet"
+            case .flashcardSummary: "Özet"
             case .match: "Eşleştir"
             case .quiz: "Seç"
             case .oddOneOut: "Farklıyı At"
@@ -21,7 +21,7 @@ struct LevelCheckpoint: Codable, Hashable {
         var shortTitle: String {
             switch self {
             case .flashcard: "Kart"
-            case .flashcardSummary: "Sepet"
+            case .flashcardSummary: "Özet"
             case .match: "Eşleştir"
             case .quiz: "Seç"
             case .oddOneOut: "Farklı"
@@ -43,6 +43,7 @@ struct LevelCheckpoint: Codable, Hashable {
     let levelNumber: Int
     let roundGroupIDs: [[String]]
     let completedEtapCount: Int
+    let highestReachedEtapIndex: Int
     let completedSteps: Int
     let mistakes: Int
     let maxStreak: Int
@@ -62,6 +63,7 @@ struct LevelCheckpoint: Codable, Hashable {
         levelNumber: Int,
         roundGroupIDs: [[String]],
         completedEtapCount: Int,
+        highestReachedEtapIndex: Int? = nil,
         completedSteps: Int,
         mistakes: Int,
         maxStreak: Int,
@@ -77,9 +79,16 @@ struct LevelCheckpoint: Codable, Hashable {
         levelKnownGroupCount: Int = 0,
         levelPracticedGroupCount: Int = 0
     ) {
+        let clampedCompleted = max(0, completedEtapCount)
+        let maxValidEtapIndex = max(0, roundGroupIDs.count - 1)
+        let resolvedHighest = min(
+            maxValidEtapIndex,
+            max(clampedCompleted, highestReachedEtapIndex ?? clampedCompleted)
+        )
         self.levelNumber = levelNumber
         self.roundGroupIDs = roundGroupIDs
-        self.completedEtapCount = completedEtapCount
+        self.completedEtapCount = clampedCompleted
+        self.highestReachedEtapIndex = resolvedHighest
         self.completedSteps = completedSteps
         self.mistakes = mistakes
         self.maxStreak = maxStreak
@@ -100,6 +109,7 @@ struct LevelCheckpoint: Codable, Hashable {
         case levelNumber
         case roundGroupIDs
         case completedEtapCount
+        case highestReachedEtapIndex
         case completedSteps
         case mistakes
         case maxStreak
@@ -120,7 +130,13 @@ struct LevelCheckpoint: Codable, Hashable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         levelNumber = try container.decode(Int.self, forKey: .levelNumber)
         roundGroupIDs = try container.decode([[String]].self, forKey: .roundGroupIDs)
-        completedEtapCount = try container.decode(Int.self, forKey: .completedEtapCount)
+        completedEtapCount = max(0, try container.decode(Int.self, forKey: .completedEtapCount))
+        let maxValidEtapIndex = max(0, roundGroupIDs.count - 1)
+        let decodedHighest = try container.decodeIfPresent(Int.self, forKey: .highestReachedEtapIndex)
+        highestReachedEtapIndex = min(
+            maxValidEtapIndex,
+            max(completedEtapCount, decodedHighest ?? completedEtapCount)
+        )
         completedSteps = try container.decode(Int.self, forKey: .completedSteps)
         mistakes = try container.decode(Int.self, forKey: .mistakes)
         maxStreak = try container.decode(Int.self, forKey: .maxStreak)
@@ -150,7 +166,7 @@ struct LevelCheckpoint: Codable, Hashable {
     }
 
     var hasProgress: Bool {
-        if completedEtapCount > 0 { return true }
+        if completedEtapCount > 0 || highestReachedEtapIndex > 0 { return true }
         if isDaily {
             return resumeStage != .match || resumeSubPhaseIndex > 0
         }
@@ -163,6 +179,77 @@ struct LevelCheckpoint: Codable, Hashable {
         case .flashcardSummary, .match, .quiz, .oddOneOut:
             return true
         }
+    }
+
+    var canResetCurrentEtapOnly: Bool {
+        !isAtEtapStart && (completedEtapCount > 0 || highestReachedEtapIndex > 0)
+    }
+
+    func resettingCurrentEtap() -> LevelCheckpoint {
+        let startStage: Stage = isDaily ? .match : .flashcard
+        return LevelCheckpoint(
+            levelNumber: levelNumber,
+            roundGroupIDs: roundGroupIDs,
+            completedEtapCount: completedEtapCount,
+            highestReachedEtapIndex: highestReachedEtapIndex,
+            completedSteps: completedSteps,
+            mistakes: mistakes,
+            maxStreak: maxStreak,
+            streak: 0,
+            resumeStage: startStage,
+            resumeSubPhaseIndex: 0,
+            stageSubPhaseCount: 1,
+            savedStagePhases: nil,
+            flashcardRemainingCards: nil,
+            flashcardInitialCardCount: nil,
+            flashcardUnknownGroupIDs: nil,
+            activeEtapPracticeGroupIDs: nil,
+            levelKnownGroupCount: levelKnownGroupCount,
+            levelPracticedGroupCount: levelPracticedGroupCount
+        )
+    }
+
+    static func startingAtEtap(
+        index targetEtapIndex: Int,
+        for level: GameLevel,
+        existingCheckpoint: LevelCheckpoint?,
+        isLevelCompleted: Bool
+    ) -> LevelCheckpoint? {
+        let rounds = WordLibrary.partitionIntoEtaps(level.groups)
+        guard rounds.indices.contains(targetEtapIndex) else { return nil }
+
+        let maxEtapIndex = max(0, rounds.count - 1)
+        let preservedHighest: Int
+        if isLevelCompleted {
+            preservedHighest = maxEtapIndex
+        } else {
+            let priorHighest = existingCheckpoint?.highestReachedEtapIndex ?? 0
+            preservedHighest = min(maxEtapIndex, max(targetEtapIndex, priorHighest))
+        }
+
+        let isSameEtap = existingCheckpoint?.completedEtapCount == targetEtapIndex
+        let startStage: Stage = level.isDaily ? .match : .flashcard
+
+        return LevelCheckpoint(
+            levelNumber: level.number,
+            roundGroupIDs: rounds.map { $0.map(\.id) },
+            completedEtapCount: targetEtapIndex,
+            highestReachedEtapIndex: preservedHighest,
+            completedSteps: isSameEtap ? (existingCheckpoint?.completedSteps ?? 0) : 0,
+            mistakes: isSameEtap ? (existingCheckpoint?.mistakes ?? 0) : 0,
+            maxStreak: isSameEtap ? (existingCheckpoint?.maxStreak ?? 0) : 0,
+            streak: 0,
+            resumeStage: startStage,
+            resumeSubPhaseIndex: 0,
+            stageSubPhaseCount: 1,
+            savedStagePhases: nil,
+            flashcardRemainingCards: nil,
+            flashcardInitialCardCount: nil,
+            flashcardUnknownGroupIDs: nil,
+            activeEtapPracticeGroupIDs: nil,
+            levelKnownGroupCount: isSameEtap ? (existingCheckpoint?.levelKnownGroupCount ?? 0) : 0,
+            levelPracticedGroupCount: isSameEtap ? (existingCheckpoint?.levelPracticedGroupCount ?? 0) : 0
+        )
     }
 
     var isAtEtapStart: Bool {
@@ -209,7 +296,7 @@ struct LevelCheckpoint: Codable, Hashable {
                 }
                 return "Kartlar"
             case .flashcardSummary:
-                return "Sepet"
+                return "Özet"
             case .match, .quiz, .oddOneOut:
                 if stageSubPhaseCount > 1 {
                     return "\(resumeStage.shortTitle) \(nextSubPhaseNumber)/\(stageSubPhaseCount)"
@@ -222,7 +309,7 @@ struct LevelCheckpoint: Codable, Hashable {
         case .flashcard:
             return "Etap \(nextEtapNumber) • Kart"
         case .flashcardSummary:
-            return "Etap \(nextEtapNumber) • Sepet"
+            return "Etap \(nextEtapNumber) • Özet"
         case .match:
             if stageSubPhaseCount > 1 {
                 return "Etap \(nextEtapNumber) • Faz \(nextSubPhaseNumber)"
@@ -248,7 +335,7 @@ struct LevelCheckpoint: Codable, Hashable {
             }
             return "Etap \(nextEtapNumber)/\(totalEtapCount), Kartlar devam et"
         case .flashcardSummary:
-            return "Etap \(nextEtapNumber)/\(totalEtapCount), Bilmediklerim Sepeti devam et"
+            return "Etap \(nextEtapNumber)/\(totalEtapCount), Etap özeti devam et"
         case .match, .quiz, .oddOneOut:
             if stageSubPhaseCount > 1 {
                 return "Etap \(nextEtapNumber)/\(totalEtapCount), \(resumeStage.title), Faz \(nextSubPhaseNumber)/\(stageSubPhaseCount) devam et"

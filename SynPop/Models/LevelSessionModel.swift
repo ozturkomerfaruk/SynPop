@@ -26,6 +26,7 @@ final class LevelSessionModel {
     private(set) var sessionID = UUID()
     private(set) var etaps: [LevelEtap] = []
     private(set) var currentEtapIndex = 0
+    private(set) var highestReachedEtapIndex = 0
     private(set) var currentPhase: EtapPhase = .match
 
     // Flashcard screening state (normal levels only; Daily skips directly to Match)
@@ -146,11 +147,23 @@ final class LevelSessionModel {
         return flashcardRemainingCards.first
     }
 
+    var visibleFlashcards: [FlashcardCard] {
+        guard !isLevelComplete, currentPhase == .flashcard else { return [] }
+        return Array(flashcardRemainingCards.prefix(4))
+    }
+
     var nextFlashcard: FlashcardCard? {
         guard !isLevelComplete, currentPhase == .flashcard, flashcardRemainingCards.count > 1 else {
             return nil
         }
         return flashcardRemainingCards[1]
+    }
+
+    var thirdFlashcard: FlashcardCard? {
+        guard !isLevelComplete, currentPhase == .flashcard, flashcardRemainingCards.count > 2 else {
+            return nil
+        }
+        return flashcardRemainingCards[2]
     }
 
     var canUndoFlashcard: Bool {
@@ -477,6 +490,7 @@ final class LevelSessionModel {
         let rounds = WordLibrary.partitionIntoEtaps(level.groups)
         etaps = buildEtaps(from: rounds)
         currentEtapIndex = 0
+        highestReachedEtapIndex = 0
         currentEtapMatchPhases = []
         currentMatchPhaseIndex = 0
         matchMistakePairs = [:]
@@ -544,8 +558,6 @@ final class LevelSessionModel {
         if flashcardRemainingCards.isEmpty {
             currentPhase = .flashcardSummary
             saveFlashcardSummaryCheckpoint()
-        } else {
-            saveFlashcardDeckCheckpoint()
         }
     }
 
@@ -558,11 +570,26 @@ final class LevelSessionModel {
         flashcardRemainingCards = snapshot.remainingCards
         flashcardUnknownGroupIDs = snapshot.unknownGroupIDs
         isCurrentFlashcardFlipped = false
+    }
 
-        if currentEtapIndex == 0 && flashcardRemainingCards.count >= flashcardInitialCardCount {
-            onClearCheckpoint()
-        } else {
-            saveFlashcardDeckCheckpoint()
+    /// Persists in-progress flashcard screening state on lifecycle boundaries (close,
+    /// background, disappear) rather than on every swipe, avoiding synchronous JSON/UserDefaults
+    /// writes and background map invalidations during 120fps card gestures.
+    func persistFlashcardProgressIfNeeded() {
+        guard !isLevelComplete, usesFlashcardScreening else { return }
+        switch currentPhase {
+        case .flashcard:
+            if currentEtapIndex == 0
+                && highestReachedEtapIndex == 0
+                && flashcardRemainingCards.count >= flashcardInitialCardCount {
+                onClearCheckpoint()
+            } else {
+                saveFlashcardDeckCheckpoint()
+            }
+        case .flashcardSummary:
+            saveFlashcardSummaryCheckpoint()
+        case .match, .matchMistakeReview, .quiz, .quizMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
+            break
         }
     }
 
@@ -578,7 +605,6 @@ final class LevelSessionModel {
         } else {
             flashcardUnknownGroupIDs.append(groupID)
         }
-        saveFlashcardSummaryCheckpoint()
     }
 
     func startPracticeFromFlashcardSummary() {
@@ -588,9 +614,6 @@ final class LevelSessionModel {
         }
 
         let practiceGroups = flashcardUnknownGroups
-        let knownCount = max(0, etap.allGroups.count - practiceGroups.count)
-        levelKnownGroupCount += knownCount
-        levelPracticedGroupCount += practiceGroups.count
         resetFlashcardState()
 
         guard !practiceGroups.isEmpty else {
@@ -762,6 +785,7 @@ final class LevelSessionModel {
         }
 
         currentEtapIndex = checkpoint.completedEtapCount
+        highestReachedEtapIndex = max(checkpoint.completedEtapCount, checkpoint.highestReachedEtapIndex)
         currentEtapMatchPhases = []
         currentMatchPhaseIndex = 0
         matchMistakePairs = [:]
@@ -1045,6 +1069,7 @@ final class LevelSessionModel {
             levelNumber: level.number,
             roundGroupIDs: etaps.map { $0.allGroups.map(\.id) },
             completedEtapCount: currentEtapIndex,
+            highestReachedEtapIndex: max(highestReachedEtapIndex, currentEtapIndex),
             completedSteps: completedSteps,
             mistakes: mistakes,
             maxStreak: maxStreak,
@@ -1068,6 +1093,7 @@ final class LevelSessionModel {
             levelNumber: level.number,
             roundGroupIDs: etaps.map { $0.allGroups.map(\.id) },
             completedEtapCount: currentEtapIndex,
+            highestReachedEtapIndex: max(highestReachedEtapIndex, currentEtapIndex),
             completedSteps: completedSteps,
             mistakes: mistakes,
             maxStreak: maxStreak,
@@ -1145,6 +1171,7 @@ final class LevelSessionModel {
             levelNumber: level.number,
             roundGroupIDs: etaps.map { $0.allGroups.map(\.id) },
             completedEtapCount: etapIndex,
+            highestReachedEtapIndex: max(highestReachedEtapIndex, etapIndex),
             completedSteps: completedSteps,
             mistakes: mistakes,
             maxStreak: maxStreak,
@@ -1986,8 +2013,17 @@ final class LevelSessionModel {
         cancelPendingTasks()
         onAdvanceTheme()
 
+        if usesFlashcardScreening, etaps.indices.contains(currentEtapIndex) {
+            let finishedEtap = etaps[currentEtapIndex]
+            let practicedCount = finishedEtap.groups.count
+            let knownCount = max(0, finishedEtap.allGroups.count - practicedCount)
+            levelKnownGroupCount += knownCount
+            levelPracticedGroupCount += practicedCount
+        }
+
         let finishedEtapNumber = currentEtapIndex + 1
         if currentEtapIndex + 1 < etaps.count {
+            highestReachedEtapIndex = max(highestReachedEtapIndex, finishedEtapNumber)
             if usesFlashcardScreening {
                 savePhaseCheckpoint(
                     etapIndex: finishedEtapNumber,

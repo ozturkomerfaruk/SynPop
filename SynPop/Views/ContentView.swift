@@ -59,7 +59,8 @@ struct ContentView: View {
                         progress: progress,
                         isDarkMode: isDarkMode,
                         onToggleAppearance: toggleAppearance,
-                        onSelectLevel: openLevel
+                        onSelectLevel: openLevel,
+                        onSelectEtap: openLevelAtEtap
                     )
                     .toolbarVisibility(.hidden, for: .navigationBar)
                     .navigationDestination(for: ActiveLevelSession.self) { session in
@@ -207,6 +208,33 @@ struct ContentView: View {
         }
 
         navigationPath = [session]
+    }
+
+    private func openLevelAtEtap(_ level: GameLevel, etapIndex: Int) {
+        guard progress.isUnlocked(levelNumber: level.number) else { return }
+        assistant.clearMessages(resettingContext: true)
+
+        let freshLevel = library.level(numbered: level.number) ?? level
+        let existingCheckpoint = progress.checkpoint(for: level.number)
+        let isCompleted = progress.isCompleted(levelNumber: level.number)
+
+        if let etapCheckpoint = LevelCheckpoint.startingAtEtap(
+            index: etapIndex,
+            for: freshLevel,
+            existingCheckpoint: existingCheckpoint,
+            isLevelCompleted: isCompleted
+        ) {
+            if etapCheckpoint.hasProgress {
+                progress.saveCheckpoint(etapCheckpoint)
+                navigationPath = [ActiveLevelSession(level: freshLevel, checkpoint: etapCheckpoint)]
+            } else {
+                progress.clearCheckpoint(for: level.number)
+                navigationPath = [ActiveLevelSession(level: freshLevel, checkpoint: nil)]
+            }
+            return
+        }
+
+        openLevel(freshLevel)
     }
 
     private func replayLevel(numbered levelNumber: Int) {

@@ -4,7 +4,9 @@ import SwiftUI
 struct FlashcardDeckCardView: View {
     let card: FlashcardCard
     let theme: LevelTheme
+    let isTopCard: Bool
     let isFlipped: Bool
+    let isSpeaking: Bool
     let swipeProgress: CGFloat
     let onFlip: () -> Void
     let onSpeak: (SynonymTerm) -> Void
@@ -13,16 +15,17 @@ struct FlashcardDeckCardView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var knownStampOpacity: Double {
-        guard swipeProgress > 0.12 else { return 0 }
-        return min(1, Double((swipeProgress - 0.12) / 0.55))
+        guard isTopCard, swipeProgress > 0.14 else { return 0 }
+        return min(1, Double((swipeProgress - 0.14) / 0.50))
     }
 
     private var unknownStampOpacity: Double {
-        guard swipeProgress < -0.12 else { return 0 }
-        return min(1, Double((-swipeProgress - 0.12) / 0.55))
+        guard isTopCard, swipeProgress < -0.14 else { return 0 }
+        return min(1, Double((-swipeProgress - 0.14) / 0.50))
     }
 
     private var directionalTintColor: Color? {
+        guard isTopCard else { return nil }
         if swipeProgress > 0.08 {
             return ForestColor.success
         }
@@ -38,21 +41,39 @@ struct FlashcardDeckCardView: View {
 
     private var cardBorderColor: Color {
         if let tint = directionalTintColor {
-            return tint.opacity(0.35 + 0.55 * directionalStrength)
+            return tint.opacity(0.45 + 0.50 * directionalStrength)
         }
-        return theme.primary.opacity(colorScheme == .dark ? 0.44 : 0.30)
+        return theme.primary.opacity(colorScheme == .dark ? 0.44 : 0.28)
     }
 
-    private var cardLipColor: Color {
-        if let tint = directionalTintColor {
-            return tint.opacity(colorScheme == .dark ? 0.45 : 0.32)
+    private var frontWordFont: Font {
+        let count = card.frontTerm.word.count
+        if count <= 10 {
+            return .system(size: 44, weight: .black, design: .rounded)
         }
-        return theme.primary.opacity(colorScheme == .dark ? 0.34 : 0.22)
+        if count <= 16 {
+            return .system(size: 38, weight: .black, design: .rounded)
+        }
+        return .system(size: 32, weight: .black, design: .rounded)
+    }
+
+    private var synonymFont: Font {
+        switch card.backSynonyms.count {
+        case 1:
+            let count = card.backSynonyms[0].word.count
+            return .system(size: count <= 14 ? 34 : 28, weight: .black, design: .rounded)
+        case 2:
+            return .system(size: 24, weight: .bold, design: .rounded)
+        default:
+            return .system(size: 20, weight: .bold, design: .rounded)
+        }
     }
 
     var body: some View {
         ZStack {
-            if reduceMotion {
+            if !isTopCard {
+                frontFace
+            } else if reduceMotion {
                 if isFlipped {
                     backFace
                         .transition(.opacity)
@@ -71,160 +92,129 @@ struct FlashcardDeckCardView: View {
         .animation(
             reduceMotion
                 ? .easeInOut(duration: 0.16)
-                : .spring(response: 0.42, dampingFraction: 0.82),
+                : .spring(response: 0.38, dampingFraction: 0.82),
             value: isFlipped
         )
         .overlay(alignment: .topLeading) {
             if knownStampOpacity > 0.01 {
-                swipeStamp(
-                    title: "BİLİYORUM",
-                    systemImage: "checkmark.circle.fill",
+                swipeBadge(
+                    systemImage: "checkmark",
                     color: ForestColor.success,
-                    rotation: reduceMotion ? 0 : -10
+                    surface: ForestColor.successSurface,
+                    rotation: reduceMotion ? 0 : -12
                 )
-                .padding(.top, 20)
+                .padding(.top, 18)
                 .padding(.leading, 18)
                 .opacity(knownStampOpacity)
+                .scaleEffect(0.85 + 0.15 * knownStampOpacity)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
         }
         .overlay(alignment: .topTrailing) {
             if unknownStampOpacity > 0.01 {
-                swipeStamp(
-                    title: "BİLMİYORUM",
-                    systemImage: "xmark.circle.fill",
+                swipeBadge(
+                    systemImage: "xmark",
                     color: ForestColor.error,
-                    rotation: reduceMotion ? 0 : 10
+                    surface: ForestColor.errorSurface,
+                    rotation: reduceMotion ? 0 : 12
                 )
-                .padding(.top, 20)
+                .padding(.top, 18)
                 .padding(.trailing, 18)
                 .opacity(unknownStampOpacity)
+                .scaleEffect(0.85 + 0.15 * unknownStampOpacity)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
         }
-        .contentShape(.rect(cornerRadius: 26, style: .continuous))
+        .contentShape(.rect(cornerRadius: 28, style: .continuous))
         .onTapGesture {
+            guard isTopCard else { return }
             onFlip()
         }
     }
 
     private var frontFace: some View {
         cardShell {
-            VStack(spacing: 16) {
-                HStack(spacing: 8) {
-                    Text("KELİME")
-                        .font(.system(size: 11, weight: .heavy, design: .rounded))
-                        .tracking(0.8)
-                        .foregroundStyle(theme.primary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            theme.primary.opacity(colorScheme == .dark ? 0.20 : 0.12),
-                            in: .capsule
-                        )
+            ZStack {
+                TermLabelView(
+                    term: card.frontTerm,
+                    alignment: .center,
+                    font: frontWordFont,
+                    accentColor: theme.hintAccent
+                )
+                .foregroundStyle(ForestColor.textPrimary)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 24)
 
-                    Spacer()
-
-                    Button("Kelimeyi seslendir", systemImage: "speaker.wave.2.fill") {
-                        onSpeak(card.frontTerm)
+                if isTopCard {
+                    VStack {
+                        HStack {
+                            Spacer()
+                            Button("Kelimeyi seslendir", systemImage: "speaker.wave.2.fill") {
+                                onSpeak(card.frontTerm)
+                            }
+                            .labelStyle(.iconOnly)
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(isSpeaking ? theme.primary : ForestColor.textSecondary)
+                            .symbolEffect(.variableColor.iterative, isActive: isSpeaking)
+                            .frame(width: 36, height: 36)
+                            .background(
+                                isSpeaking
+                                    ? theme.primary.opacity(colorScheme == .dark ? 0.22 : 0.14)
+                                    : theme.surface(for: colorScheme),
+                                in: .circle
+                            )
+                            .overlay {
+                                Circle()
+                                    .strokeBorder(
+                                        isSpeaking
+                                            ? theme.primary.opacity(0.55)
+                                            : theme.border(for: colorScheme),
+                                        lineWidth: 1
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Spacer()
                     }
-                    .labelStyle(.iconOnly)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(theme.primary)
-                    .frame(width: 38, height: 38)
-                    .background(theme.surface(for: colorScheme), in: .circle)
-                    .overlay {
-                        Circle()
-                            .strokeBorder(theme.border(for: colorScheme), lineWidth: 1)
-                    }
-                    .buttonStyle(.plain)
+                    .padding(16)
                 }
-
-                Spacer(minLength: 12)
-
-                VStack(spacing: 12) {
-                    TermLabelView(
-                        term: card.frontTerm,
-                        alignment: .center,
-                        font: .system(size: 32, weight: .black, design: .rounded),
-                        accentColor: theme.hintAccent
-                    )
-                    .foregroundStyle(ForestColor.textPrimary)
-                    .padding(.horizontal, 8)
-
-                    if card.backSynonyms.count > 1 {
-                        Text("\(card.backSynonyms.count) eş anlamlı")
-                            .font(.system(.caption, design: .rounded, weight: .bold))
-                            .foregroundStyle(ForestColor.textSecondary)
-                            .monospacedDigit()
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(theme.surfaceMuted(for: colorScheme), in: .capsule)
-                    }
-                }
-
-                Spacer(minLength: 12)
-
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.trianglehead.2.clockwise.rotate.90")
-                        .font(.system(size: 12, weight: .bold))
-                    Text("Eş anlamlıları görmek için dokun")
-                        .font(.system(.caption, design: .rounded, weight: .semibold))
-                }
-                .foregroundStyle(ForestColor.textMuted)
             }
-            .padding(22)
         }
     }
 
     private var backFace: some View {
         cardShell {
-            VStack(spacing: 14) {
-                HStack(spacing: 8) {
+            VStack(spacing: 12) {
+                HStack(spacing: 6) {
                     Text(card.frontTerm.word)
                         .font(.system(.caption, design: .rounded, weight: .bold))
-                        .foregroundStyle(ForestColor.textSecondary)
+                        .foregroundStyle(ForestColor.textMuted)
                         .lineLimit(1)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(theme.surfaceMuted(for: colorScheme), in: .capsule)
 
-                    Spacer(minLength: 6)
+                    if let hint = card.frontTerm.hint {
+                        Text("(\(hint))")
+                            .font(.system(.caption2, design: .rounded, weight: .semibold))
+                            .foregroundStyle(theme.hintAccent.opacity(0.85))
+                            .lineLimit(1)
+                    }
 
-                    Text("EŞ ANLAMLILAR")
-                        .font(.system(size: 11, weight: .heavy, design: .rounded))
-                        .tracking(0.8)
-                        .foregroundStyle(theme.primary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            theme.primary.opacity(colorScheme == .dark ? 0.20 : 0.12),
-                            in: .capsule
-                        )
-                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
                 }
 
-                Spacer(minLength: 8)
+                Spacer(minLength: 0)
 
-                ViewThatFits(in: .vertical) {
-                    backSynonymsList
+                if card.backSynonyms.count > 3 {
                     ScrollView {
                         backSynonymsList
                     }
                     .scrollIndicators(.hidden)
+                } else {
+                    backSynonymsList
                 }
 
-                Spacer(minLength: 8)
-
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.trianglehead.2.clockwise.rotate.90")
-                        .font(.system(size: 12, weight: .bold))
-                    Text("Ön yüze dönmek için dokun")
-                        .font(.system(.caption, design: .rounded, weight: .semibold))
-                }
-                .foregroundStyle(ForestColor.textMuted)
+                Spacer(minLength: 0)
             }
             .padding(22)
         }
@@ -239,13 +229,15 @@ struct FlashcardDeckCardView: View {
                     HStack(spacing: 10) {
                         TermLabelView(
                             term: synonym,
-                            alignment: .leading,
+                            alignment: card.backSynonyms.count == 1 ? .center : .leading,
                             font: synonymFont,
                             accentColor: theme.hintAccent
                         )
                         .foregroundStyle(ForestColor.textPrimary)
-
-                        Spacer(minLength: 8)
+                        .frame(
+                            maxWidth: .infinity,
+                            alignment: card.backSynonyms.count == 1 ? .center : .leading
+                        )
 
                         Image(systemName: "speaker.wave.2.fill")
                             .font(.system(size: 13, weight: .bold))
@@ -257,11 +249,13 @@ struct FlashcardDeckCardView: View {
                             )
                     }
                     .padding(.horizontal, 16)
-                    .padding(.vertical, card.backSynonyms.count == 1 ? 16 : 12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(theme.surface(for: colorScheme), in: .rect(cornerRadius: 16, style: .continuous))
+                    .padding(.vertical, card.backSynonyms.count == 1 ? 20 : 12)
+                    .background(
+                        theme.surface(for: colorScheme),
+                        in: .rect(cornerRadius: 18, style: .continuous)
+                    )
                     .overlay {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
                             .strokeBorder(theme.border(for: colorScheme), lineWidth: 1)
                     }
                 }
@@ -271,128 +265,104 @@ struct FlashcardDeckCardView: View {
         }
     }
 
-    private var synonymFont: Font {
-        switch card.backSynonyms.count {
-        case 1:
-            return .system(size: 26, weight: .black, design: .rounded)
-        case 2:
-            return .system(size: 22, weight: .bold, design: .rounded)
-        default:
-            return .system(size: 19, weight: .bold, design: .rounded)
-        }
-    }
-
     @ViewBuilder
     private func cardShell<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         content()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 26, style: .continuous)
-                        .fill(cardLipColor)
-                        .offset(y: 5)
-
-                    RoundedRectangle(cornerRadius: 26, style: .continuous)
-                        .fill(theme.surfaceElevated(for: colorScheme))
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .fill(isTopCard ? theme.surfaceElevated(for: colorScheme) : theme.surface(for: colorScheme))
                         .shadow(
-                            color: Color.black.opacity(colorScheme == .dark ? 0.34 : 0.10),
-                            radius: 16,
-                            y: 8
+                            color: isTopCard
+                                ? Color.black.opacity(colorScheme == .dark ? 0.42 : 0.13)
+                                : .clear,
+                            radius: isTopCard ? 16 : 0,
+                            y: isTopCard ? 9 : 0
                         )
 
                     if let tint = directionalTintColor {
-                        RoundedRectangle(cornerRadius: 26, style: .continuous)
-                            .fill(tint.opacity(0.08 * directionalStrength))
+                        RoundedRectangle(cornerRadius: 28, style: .continuous)
+                            .fill(tint.opacity(0.11 * directionalStrength))
+                    }
+
+                    if isTopCard {
+                        RoundedRectangle(cornerRadius: 28, style: .continuous)
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [
+                                        Color.white.opacity(colorScheme == .dark ? 0.16 : 0.78),
+                                        Color.clear,
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .center
+                                ),
+                                lineWidth: 1
+                            )
                     }
                 }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 26, style: .continuous)
-                        .strokeBorder(cardBorderColor, lineWidth: 1.5)
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .strokeBorder(cardBorderColor, lineWidth: isTopCard ? 1.5 : 1.3)
                 }
             }
-            .padding(.bottom, 5)
     }
 
-    private func swipeStamp(
-        title: String,
+    private func swipeBadge(
         systemImage: String,
         color: Color,
+        surface: Color,
         rotation: Double
     ) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: systemImage)
-                .font(.system(size: 13, weight: .black))
-            Text(title)
-                .font(.system(size: 12.5, weight: .black, design: .rounded))
-                .tracking(0.6)
-        }
-        .foregroundStyle(color)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(
-            colorScheme == .dark ? ForestColor.surfaceElevated.opacity(0.95) : Color.white.opacity(0.95),
-            in: .rect(cornerRadius: 10, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(color, lineWidth: 2)
-        }
-        .rotationEffect(.degrees(rotation))
+        Image(systemName: systemImage)
+            .font(.system(size: 18, weight: .black))
+            .foregroundStyle(color)
+            .frame(width: 42, height: 42)
+            .background(surface, in: .circle)
+            .overlay {
+                Circle()
+                    .strokeBorder(color, lineWidth: 2)
+            }
+            .shadow(color: color.opacity(0.26), radius: 6, y: 2)
+            .rotationEffect(.degrees(rotation))
     }
 }
 
-#Preview("Gündüz — Ön & Arka") {
-    let group = SynonymGroup(terms: [
-        SynonymTerm(raw: "cope with"),
-        SynonymTerm(raw: "deal with"),
-        SynonymTerm(raw: "handle (an issue)"),
-    ])
-    let card = FlashcardCard(group: group, frontTerm: group.terms[0])
+#Preview("Gündüz") {
+    let g1 = SynonymGroup(terms: [SynonymTerm(raw: "use"), SynonymTerm(raw: "employ (a method)")])
     ZStack {
         SynPopBackground(theme: LevelTheme.forLevel(1))
-        VStack(spacing: 16) {
-            FlashcardDeckCardView(
-                card: card,
-                theme: LevelTheme.forLevel(1),
-                isFlipped: false,
-                swipeProgress: 0,
-                onFlip: {},
-                onSpeak: { _ in }
-            )
-            .frame(height: 280)
-
-            FlashcardDeckCardView(
-                card: card,
-                theme: LevelTheme.forLevel(1),
-                isFlipped: true,
-                swipeProgress: 0.7,
-                onFlip: {},
-                onSpeak: { _ in }
-            )
-            .frame(height: 280)
-        }
+        FlashcardDeckCardView(
+            card: FlashcardCard(group: g1, frontTerm: g1.terms[0]),
+            theme: LevelTheme.forLevel(1),
+            isTopCard: true,
+            isFlipped: false,
+            isSpeaking: true,
+            swipeProgress: 0,
+            onFlip: {},
+            onSpeak: { _ in }
+        )
+        .frame(maxWidth: 356, maxHeight: 472)
         .padding()
     }
     .preferredColorScheme(.light)
 }
 
 #Preview("Gece") {
-    let group = SynonymGroup(terms: [
-        SynonymTerm(raw: "indispensable"),
-        SynonymTerm(raw: "essential"),
-    ])
-    let card = FlashcardCard(group: group, frontTerm: group.terms[0])
+    let group = SynonymGroup(terms: [SynonymTerm(raw: "use"), SynonymTerm(raw: "employ (a method)")])
     ZStack {
         SynPopBackground(theme: LevelTheme.forLevel(1))
         FlashcardDeckCardView(
-            card: card,
+            card: FlashcardCard(group: group, frontTerm: group.terms[0]),
             theme: LevelTheme.forLevel(1),
+            isTopCard: true,
             isFlipped: false,
+            isSpeaking: false,
             swipeProgress: -0.65,
             onFlip: {},
             onSpeak: { _ in }
         )
-        .frame(height: 340)
+        .frame(maxWidth: 356, maxHeight: 472)
         .padding()
     }
     .preferredColorScheme(.dark)

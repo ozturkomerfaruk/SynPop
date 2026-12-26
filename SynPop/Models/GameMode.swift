@@ -13,7 +13,7 @@ enum GameMode: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .flashcard: "Kartlar"
-        case .basket: "Sepet"
+        case .basket: "Özet"
         case .match: "Eşleştir"
         case .quiz: "Seç"
         case .oddOneOut: "Farklıyı At"
@@ -24,7 +24,7 @@ enum GameMode: String, CaseIterable, Identifiable {
     var systemImage: String {
         switch self {
         case .flashcard: "rectangle.stack.fill"
-        case .basket: "tray.full.fill"
+        case .basket: "checklist"
         case .match: "square.grid.2x2.fill"
         case .quiz: "bolt.circle.fill"
         case .oddOneOut: "scope"

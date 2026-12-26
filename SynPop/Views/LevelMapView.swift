@@ -7,6 +7,7 @@ struct LevelMapView: View {
     let isDarkMode: Bool
     let onToggleAppearance: () -> Void
     let onSelectLevel: (GameLevel) -> Void
+    var onSelectEtap: (GameLevel, Int) -> Void = { _, _ in }
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var resetFeedbackTrigger = 0
@@ -241,6 +242,12 @@ struct LevelMapView: View {
                     target: menuTarget,
                     appTheme: activeTheme,
                     containerSize: containerGlobalFrame.size,
+                    onSelectEtap: { etapIndex in
+                        commitSelectEtap(etapIndex, for: menuTarget.level)
+                    },
+                    onResetCurrentEtap: {
+                        commitResetCurrentEtap(for: menuTarget.level.number)
+                    },
                     onReset: {
                         commitReset(for: menuTarget.level.number)
                     },
@@ -304,6 +311,19 @@ struct LevelMapView: View {
             cardFrame: localFrame
         )
         menuOpenFeedbackTrigger += 1
+    }
+
+    private func commitSelectEtap(_ etapIndex: Int, for level: GameLevel) {
+        activeResetMenu = nil
+        onSelectEtap(level, etapIndex)
+    }
+
+    private func commitResetCurrentEtap(for levelNumber: Int) {
+        activeResetMenu = nil
+        withAnimation(.snappy(duration: 0.25)) {
+            progress.resetCurrentEtap(for: levelNumber)
+        }
+        resetFeedbackTrigger += 1
     }
 
     private func commitReset(for levelNumber: Int) {

@@ -164,6 +164,17 @@ final class ProgressStore {
         }
     }
 
+    func resetCurrentEtap(for levelNumber: Int) {
+        guard let existing = checkpoints[levelNumber] else { return }
+        let updated = existing.resettingCurrentEtap()
+        if updated.hasProgress {
+            checkpoints[levelNumber] = updated
+        } else {
+            checkpoints.removeValue(forKey: levelNumber)
+        }
+        saveCheckpoints()
+    }
+
     func recordCompletion(levelNumber: Int, stars: Int, accuracy: Int) {
         let clampedStars = min(3, max(1, stars))
         let clampedAccuracy = min(100, max(0, accuracy))

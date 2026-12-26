@@ -9,7 +9,6 @@ struct FlashcardSummaryView: View {
     let etapNumber: Int
     let unknownGroups: [SynonymGroup]
     let knownGroups: [SynonymGroup]
-    let willSkipMatch: Bool
     let nextEtapNumber: Int?
     let theme: LevelTheme
     let onToggleGroup: (String) -> Void
@@ -18,39 +17,9 @@ struct FlashcardSummaryView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var selectedTab: ListTab
+    @Namespace private var tabIndicatorNamespace
+    @State private var selectedTab: ListTab = .unknown
     @State private var toggleHapticTrigger = 0
-
-    init(
-        etapNumber: Int,
-        unknownGroups: [SynonymGroup],
-        knownGroups: [SynonymGroup],
-        willSkipMatch: Bool,
-        nextEtapNumber: Int?,
-        theme: LevelTheme,
-        onToggleGroup: @escaping (String) -> Void,
-        onSpeak: @escaping (SynonymTerm) -> Void,
-        onContinue: @escaping () -> Void
-    ) {
-        self.etapNumber = etapNumber
-        self.unknownGroups = unknownGroups
-        self.knownGroups = knownGroups
-        self.willSkipMatch = willSkipMatch
-        self.nextEtapNumber = nextEtapNumber
-        self.theme = theme
-        self.onToggleGroup = onToggleGroup
-        self.onSpeak = onSpeak
-        self.onContinue = onContinue
-        _selectedTab = State(initialValue: unknownGroups.isEmpty ? .known : .unknown)
-    }
-
-    private var totalGroupCount: Int {
-        unknownGroups.count + knownGroups.count
-    }
-
-    private var displayedGroups: [SynonymGroup] {
-        selectedTab == .unknown ? unknownGroups : knownGroups
-    }
 
     private var ctaTitle: String {
         if unknownGroups.isEmpty {
@@ -59,7 +28,7 @@ struct FlashcardSummaryView: View {
             }
             return "Bölümü Tamamla"
         }
-        return "Bilmediklerimle Çalış (\(unknownGroups.count) Kelime)"
+        return "Çalışmaya Başla (\(unknownGroups.count))"
     }
 
     private var ctaIcon: String {
@@ -70,89 +39,17 @@ struct FlashcardSummaryView: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            VStack(spacing: 10) {
-                HStack(spacing: 10) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 13, style: .continuous)
-                            .fill(
-                                unknownGroups.isEmpty
-                                    ? LinearGradient(
-                                        colors: [ForestColor.success, ForestColor.secondary],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                    : theme.gradient
-                            )
-                            .frame(width: 42, height: 42)
-
-                        Image(systemName: unknownGroups.isEmpty ? "checkmark.seal.fill" : "tray.full.fill")
-                            .font(.system(size: 19, weight: .bold))
-                            .foregroundStyle(.white)
-                    }
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(unknownGroups.isEmpty ? "Hepsini Biliyorsun!" : "Bilmediklerim Sepeti")
-                            .font(.system(.headline, design: .rounded, weight: .black))
-                            .foregroundStyle(ForestColor.textPrimary)
-
-                        Text(
-                            unknownGroups.isEmpty
-                                ? "Etap \(etapNumber) içindeki \(totalGroupCount) grubun tamamını bildin."
-                                : "\(totalGroupCount) gruptan \(knownGroups.count)’ini biliyorsun • \(unknownGroups.count) grup çalışılacak"
-                        )
-                        .font(.system(.caption, design: .rounded, weight: .semibold))
-                        .foregroundStyle(ForestColor.textSecondary)
-                        .monospacedDigit()
-                    }
-
-                    Spacer(minLength: 0)
-                }
-
-                if !unknownGroups.isEmpty {
-                    HStack(spacing: 6) {
-                        Image(systemName: "gamecontroller.fill")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(theme.primary)
-                        Text(
-                            willSkipMatch
-                                ? "Oyun planı: Seç • Farklıyı At"
-                                : "Oyun planı: Eşleştir • Seç • Farklıyı At"
-                        )
-                        .font(.system(.caption2, design: .rounded, weight: .bold))
-                        .foregroundStyle(theme.primary)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(
-                        theme.primary.opacity(colorScheme == .dark ? 0.18 : 0.10),
-                        in: .capsule
-                    )
-                }
-            }
-            .padding(14)
-            .background {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(theme.surfaceElevated(for: colorScheme))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .strokeBorder(theme.border(for: colorScheme), lineWidth: 1.2)
-                    }
-            }
-
-            HStack(spacing: 6) {
+        VStack(spacing: 14) {
+            HStack(spacing: 4) {
                 tabButton(
                     tab: .unknown,
-                    title: "Bilmediklerim",
-                    count: unknownGroups.count,
-                    accent: ForestColor.error
+                    title: "Çalışılacak",
+                    count: unknownGroups.count
                 )
                 tabButton(
                     tab: .known,
-                    title: "Bildiklerim",
-                    count: knownGroups.count,
-                    accent: ForestColor.success
+                    title: "Bildiğim",
+                    count: knownGroups.count
                 )
             }
             .padding(4)
@@ -161,55 +58,22 @@ struct FlashcardSummaryView: View {
                 Capsule()
                     .strokeBorder(theme.border(for: colorScheme), lineWidth: 1)
             }
+            .padding(.top, 6)
 
-            ScrollView {
-                if displayedGroups.isEmpty {
-                    VStack(spacing: 8) {
-                        Image(systemName: selectedTab == .unknown ? "checkmark.circle.fill" : "tray")
-                            .font(.system(size: 28, weight: .bold))
-                            .foregroundStyle(selectedTab == .unknown ? ForestColor.success : ForestColor.textMuted)
+            // Both tabs stay mounted in a ZStack (at most 25 groups combined) so switching tabs
+            // is a pure GPU opacity crossfade with zero ForEach diffing or ScrollView height churn.
+            ZStack {
+                tabScrollContent(groups: unknownGroups, isBasketTab: true)
+                    .opacity(selectedTab == .unknown ? 1 : 0)
+                    .allowsHitTesting(selectedTab == .unknown)
+                    .accessibilityHidden(selectedTab != .unknown)
 
-                        Text(
-                            selectedTab == .unknown
-                                ? "Sepette kelime yok"
-                                : "Henüz bildiğin olarak ayrılan grup yok"
-                        )
-                        .font(.system(.subheadline, design: .rounded, weight: .bold))
-                        .foregroundStyle(ForestColor.textPrimary)
-
-                        Text(
-                            selectedTab == .unknown
-                                ? "Dilersen Bildiklerim sekmesinden çalışmak istediğin kelimeleri sepete ekleyebilirsin."
-                                : "Sepetteki herhangi bir grubun onay ikonuna dokunarak çıkarabilirsin."
-                        )
-                        .font(.system(.caption, design: .rounded, weight: .medium))
-                        .foregroundStyle(ForestColor.textSecondary)
-                        .multilineTextAlignment(.center)
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 32)
-                    .frame(maxWidth: .infinity)
-                } else {
-                    LazyVStack(spacing: 8) {
-                        ForEach(displayedGroups) { group in
-                            FlashcardBasketGroupRow(
-                                group: group,
-                                isInBasket: selectedTab == .unknown,
-                                theme: theme,
-                                onToggle: {
-                                    toggleHapticTrigger += 1
-                                    withAnimation(reduceMotion ? .easeInOut(duration: 0.14) : .snappy(duration: 0.24)) {
-                                        onToggleGroup(group.id)
-                                    }
-                                },
-                                onSpeak: onSpeak
-                            )
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
+                tabScrollContent(groups: knownGroups, isBasketTab: false)
+                    .opacity(selectedTab == .known ? 1 : 0)
+                    .allowsHitTesting(selectedTab == .known)
+                    .accessibilityHidden(selectedTab != .known)
             }
-            .scrollIndicators(.hidden)
+            .animation(.easeOut(duration: reduceMotion ? 0.12 : 0.16), value: selectedTab)
             .frame(maxHeight: .infinity)
 
             Button(action: onContinue) {
@@ -228,62 +92,97 @@ struct FlashcardSummaryView: View {
         .sensoryFeedback(.selection, trigger: toggleHapticTrigger)
     }
 
+    @ViewBuilder
+    private func tabScrollContent(groups: [SynonymGroup], isBasketTab: Bool) -> some View {
+        ScrollView {
+            if groups.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: isBasketTab ? "checkmark.seal.fill" : "checklist")
+                        .font(.system(size: 34, weight: .bold))
+                        .foregroundStyle(isBasketTab ? ForestColor.success : ForestColor.textMuted)
+
+                    Text(isBasketTab ? "Hepsini Biliyorsun!" : "Bildiğin kelime yok")
+                        .font(.system(.headline, design: .rounded, weight: .bold))
+                        .foregroundStyle(ForestColor.textPrimary)
+
+                    if isBasketTab {
+                        Text("Etap \(etapNumber) için çalışılacak kelime kalmadı.")
+                            .font(.system(.subheadline, design: .rounded, weight: .medium))
+                            .foregroundStyle(ForestColor.textSecondary)
+                            .multilineTextAlignment(.center)
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 52)
+                .frame(maxWidth: .infinity)
+            } else {
+                LazyVStack(spacing: 10) {
+                    ForEach(groups) { group in
+                        FlashcardBasketGroupRow(
+                            group: group,
+                            isInBasket: isBasketTab,
+                            theme: theme,
+                            onToggle: {
+                                toggleHapticTrigger += 1
+                                withAnimation(reduceMotion ? .easeInOut(duration: 0.14) : .snappy(duration: 0.22)) {
+                                    onToggleGroup(group.id)
+                                }
+                            },
+                            onSpeak: onSpeak
+                        )
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
     private func tabButton(
         tab: ListTab,
         title: String,
-        count: Int,
-        accent: Color
+        count: Int
     ) -> some View {
         let isSelected = selectedTab == tab
         return Button {
-            withAnimation(reduceMotion ? .easeInOut(duration: 0.14) : .snappy(duration: 0.22)) {
+            guard selectedTab != tab else { return }
+            withAnimation(reduceMotion ? .easeInOut(duration: 0.14) : .spring(duration: 0.24, bounce: 0)) {
                 selectedTab = tab
             }
         } label: {
             HStack(spacing: 6) {
                 Text(title)
-                    .font(.system(.caption, design: .rounded, weight: .bold))
+                    .font(.system(.subheadline, design: .rounded, weight: .bold))
                     .lineLimit(1)
                 Text("\(count)")
-                    .font(.system(size: 11.5, weight: .heavy, design: .rounded))
+                    .font(.system(size: 12, weight: .heavy, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(isSelected ? accent : ForestColor.textSecondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(
-                        isSelected
-                            ? accent.opacity(colorScheme == .dark ? 0.24 : 0.14)
-                            : theme.surface(for: colorScheme).opacity(0.65),
-                        in: .capsule
-                    )
+                    .foregroundStyle(isSelected ? theme.primary : ForestColor.textMuted)
             }
             .foregroundStyle(isSelected ? ForestColor.textPrimary : ForestColor.textSecondary)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
+            .padding(.vertical, 9)
             .background {
                 if isSelected {
                     Capsule()
                         .fill(theme.surfaceElevated(for: colorScheme))
-                        .shadow(
-                            color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.06),
-                            radius: 4,
-                            y: 2
-                        )
+                        .matchedGeometryEffect(id: "summaryTabPill", in: tabIndicatorNamespace)
                 }
             }
+            .contentShape(.capsule)
         }
         .buttonStyle(.plain)
     }
 }
 
-#Preview("Gündüz — Sepette Kelimeler Var") {
+#Preview("Gündüz — Çalışılacaklar Var") {
     let unknown = [
-        SynonymGroup(terms: [SynonymTerm(raw: "cope with"), SynonymTerm(raw: "deal with"), SynonymTerm(raw: "handle (an issue)")]),
-        SynonymGroup(terms: [SynonymTerm(raw: "engender"), SynonymTerm(raw: "induce"), SynonymTerm(raw: "bring about")]),
+        SynonymGroup(terms: [SynonymTerm(raw: "indispensable"), SynonymTerm(raw: "essential")]),
+        SynonymGroup(terms: [SynonymTerm(raw: "cope with"), SynonymTerm(raw: "deal with"), SynonymTerm(raw: "handle (an issue)"), SynonymTerm(raw: "manage (a difficulty)")]),
+        SynonymGroup(terms: [SynonymTerm(raw: "employ (a method)"), SynonymTerm(raw: "use")]),
         SynonymGroup(terms: [SynonymTerm(raw: "elusive"), SynonymTerm(raw: "hard to find")]),
     ]
     let known = [
-        SynonymGroup(terms: [SynonymTerm(raw: "indispensable"), SynonymTerm(raw: "essential")]),
         SynonymGroup(terms: [SynonymTerm(raw: "demanding (task)"), SynonymTerm(raw: "challenging")]),
     ]
     ZStack {
@@ -292,7 +191,6 @@ struct FlashcardSummaryView: View {
             etapNumber: 1,
             unknownGroups: unknown,
             knownGroups: known,
-            willSkipMatch: false,
             nextEtapNumber: 2,
             theme: LevelTheme.forLevel(1),
             onToggleGroup: { _ in },
@@ -315,7 +213,6 @@ struct FlashcardSummaryView: View {
             etapNumber: 2,
             unknownGroups: [],
             knownGroups: known,
-            willSkipMatch: true,
             nextEtapNumber: 3,
             theme: LevelTheme.forLevel(1),
             onToggleGroup: { _ in },
