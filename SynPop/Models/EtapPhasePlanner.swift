@@ -1,84 +1,66 @@
 import Foundation
 
 enum EtapPhasePlanner {
-    static let maxPairsPerPhase = WordLibrary.maxGroupsPerEtap
+    static let maxPairsPerPhase = 15
 
-    /// Returns the number of sub-phases required for an etap so that:
-    /// 1. Every multi-synonym group's pairs decompose into word-disjoint rounds
-    ///    (Circle Method / 1-factorization of `K_n`), preventing any word from repeating
-    ///    within the same sub-phase.
-    /// 2. Sub-phase sizes stay balanced and within `maxPairsPerPhase` (25) on average.
-    static func phaseCount(for groups: [SynonymGroup]) -> Int {
+    /// Returns the number of sub-phases required for symmetric pair games (`Match`, `OddOneOut`)
+    /// so that:
+    /// 1. Every `SynonymGroup` appears at most once per sub-phase (even for 4-, 5-, 6-, or 10-term
+    ///    groups, sub-phase count scales to at least `maxGroupPairs`).
+    /// 2. Sub-phase sizes stay balanced and within `maxPairsPerPhase` (15) on average.
+    static func pairPhaseCount(for groups: [SynonymGroup]) -> Int {
         let totalPairs = groups.reduce(0) { $0 + $1.pairCombinationCount }
         guard totalPairs > 0 else { return 0 }
 
-        let maxChromatic = groups.map(\.chromaticIndex).max() ?? 1
+        let maxGroupPairs = groups.map(\.pairCombinationCount).max() ?? 1
         let capacityPhases = (totalPairs + maxPairsPerPhase - 1) / maxPairsPerPhase
-        return max(1, max(maxChromatic, capacityPhases))
+        return max(1, max(maxGroupPairs, capacityPhases))
     }
 
-    /// Partitions all unordered synonym pairs of `groups` across `phaseCount(for:)` balanced,
-    /// word-disjoint sub-phases. Multi-synonym groups are decomposed via the Circle Method so
-    /// every combination (`a-b`, `b-c`, `a-c`, ...) is played across the game's phases without
-    /// repeating any word inside a phase. Conflicting polysemous groups are also spread across
-    /// distinct phases whenever multiple phases exist.
-    static func buildPhaseBuckets(
+    /// Returns the number of sub-phases required for Quiz (`Seç`) so that:
+    /// 1. Every 2-term group is asked in both directions (`A -> B` and `B -> A`) across spaced waves,
+    ///    and every 3+ term group covers all `n(n-1)/2` pairs with balanced prompt/answer orientation.
+    /// 2. Every `SynonymGroup` appears at most once per sub-phase (`phaseCount >= maxGroupQuestions`).
+    /// 3. Sub-phase sizes stay balanced and within `maxPairsPerPhase` (15) on average.
+    static func quizPhaseCount(for groups: [SynonymGroup]) -> Int {
+        let totalQuestions = groups.reduce(0) { $0 + $1.quizQuestionCount }
+        guard totalQuestions > 0 else { return 0 }
+
+        let maxGroupQuestions = groups.map(\.quizQuestionCount).max() ?? 1
+        let capacityPhases = (totalQuestions + maxPairsPerPhase - 1) / maxPairsPerPhase
+        return max(1, max(maxGroupQuestions, capacityPhases))
+    }
+
+    /// Partitions all unordered synonym pairs of `groups` across `pairPhaseCount(for:)` balanced
+    /// sub-phases such that no `SynonymGroup` appears more than once in the same sub-phase.
+    /// Conflicting polysemous groups are also spread across distinct sub-phases whenever possible.
+    static func buildPairPhaseBuckets(
         from groups: [SynonymGroup],
         conflictsWith: (SynonymGroup, SynonymGroup) -> Bool
     ) -> [[EtapPairEntry]] {
-        let count = phaseCount(for: groups)
+        let count = pairPhaseCount(for: groups)
         guard count > 0 else { return [] }
 
         var buckets: [[EtapPairEntry]] = Array(repeating: [], count: count)
         var bucketGroups: [[SynonymGroup]] = Array(repeating: [], count: count)
 
-        let multiGroups = groups
-            .filter { $0.terms.count > 2 }
+        let orderedGroups = groups
+            .filter { $0.terms.count >= 2 }
             .shuffled()
-            .sorted { lhs, rhs in
-                if lhs.chromaticIndex != rhs.chromaticIndex {
-                    return lhs.chromaticIndex > rhs.chromaticIndex
-                }
-                return lhs.pairCombinationCount > rhs.pairCombinationCount
-            }
+            .sorted { $0.pairCombinationCount > $1.pairCombinationCount }
 
-        let pairGroups = groups
-            .filter { $0.terms.count == 2 }
-            .shuffled()
-
-        for group in multiGroups {
-            let rounds = makeWordDisjointRounds(for: group).shuffled()
+        for group in orderedGroups {
+            let pairs = makeBalancedPairs(for: group).shuffled()
             let chosenBucketIndices = selectDistinctBuckets(
-                needed: rounds.count,
+                needed: pairs.count,
                 for: group,
                 buckets: buckets,
                 bucketGroups: bucketGroups,
                 conflictsWith: conflictsWith
             )
 
-            for (round, bucketIndex) in zip(rounds, chosenBucketIndices) {
-                buckets[bucketIndex].append(contentsOf: round)
-                bucketGroups[bucketIndex].append(group)
-            }
-        }
-
-        for group in pairGroups {
-            let shuffledTerms = group.terms.shuffled()
-            guard shuffledTerms.count >= 2 else { continue }
-            let entry = EtapPairEntry(
-                group: group,
-                firstTerm: shuffledTerms[0],
-                secondTerm: shuffledTerms[1]
-            )
-
-            if let bucketIndex = selectDistinctBuckets(
-                needed: 1,
-                for: group,
-                buckets: buckets,
-                bucketGroups: bucketGroups,
-                conflictsWith: conflictsWith
-            ).first {
-                buckets[bucketIndex].append(entry)
+            for (pair, bucketIndex) in zip(pairs, chosenBucketIndices) {
+                buckets[bucketIndex].append(pair)
                 bucketGroups[bucketIndex].append(group)
             }
         }
@@ -90,55 +72,106 @@ enum EtapPhasePlanner {
             .map { $0.shuffled() }
     }
 
-    /// Circle Method (1-factorization of `K_n`): decomposes all `n(n-1)/2` pairs of a group
-    /// into `chromaticIndex` rounds such that no term appears more than once in the same round.
-    /// Pair directions `(firstTerm, secondTerm)` use balanced tournament parity so every term
-    /// appears evenly as prompt and answer in Quiz.
-    static func makeWordDisjointRounds(for group: SynonymGroup) -> [[EtapPairEntry]] {
+    /// Partitions all Quiz questions of `groups` across `quizPhaseCount(for:)` ordered sub-phases:
+    /// - 3+ term groups distribute all `n(n-1)/2` balanced pairs across distinct sub-phases
+    ///   (at most 1 question per group per sub-phase).
+    /// - 2-term groups generate both directions (`A -> B` and `B -> A`) and place them in spaced
+    ///   sub-phases (`secondIndex - firstIndex >= phaseCount / 2`) so the reverse direction never
+    ///   appears in the same sub-phase and is separated across waves.
+    /// - Preserves sub-phase index order so wave spacing holds during gameplay.
+    static func buildQuizPhaseBuckets(
+        from groups: [SynonymGroup],
+        conflictsWith: (SynonymGroup, SynonymGroup) -> Bool
+    ) -> [[EtapPairEntry]] {
+        let count = quizPhaseCount(for: groups)
+        guard count > 0 else { return [] }
+
+        var buckets: [[EtapPairEntry]] = Array(repeating: [], count: count)
+        var bucketGroups: [[SynonymGroup]] = Array(repeating: [], count: count)
+
+        let multiGroups = groups
+            .filter { $0.terms.count > 2 }
+            .shuffled()
+            .sorted { $0.pairCombinationCount > $1.pairCombinationCount }
+
+        let pairGroups = groups
+            .filter { $0.terms.count == 2 }
+            .shuffled()
+
+        for group in multiGroups {
+            let pairs = makeBalancedPairs(for: group).shuffled()
+            let chosenBucketIndices = selectDistinctBuckets(
+                needed: pairs.count,
+                for: group,
+                buckets: buckets,
+                bucketGroups: bucketGroups,
+                conflictsWith: conflictsWith
+            )
+
+            for (pair, bucketIndex) in zip(pairs, chosenBucketIndices) {
+                buckets[bucketIndex].append(pair)
+                bucketGroups[bucketIndex].append(group)
+            }
+        }
+
+        let minWaveGap = max(1, count / 2)
+        for group in pairGroups {
+            let shuffledTerms = group.terms.shuffled()
+            guard shuffledTerms.count >= 2 else { continue }
+
+            let forward = EtapPairEntry(
+                group: group,
+                firstTerm: shuffledTerms[0],
+                secondTerm: shuffledTerms[1]
+            )
+            let reverse = EtapPairEntry(
+                group: group,
+                firstTerm: shuffledTerms[1],
+                secondTerm: shuffledTerms[0]
+            )
+
+            if let (firstBucket, secondBucket) = selectSpacedBucketPair(
+                minGap: minWaveGap,
+                for: group,
+                buckets: buckets,
+                bucketGroups: bucketGroups,
+                conflictsWith: conflictsWith
+            ) {
+                buckets[firstBucket].append(forward)
+                bucketGroups[firstBucket].append(group)
+                buckets[secondBucket].append(reverse)
+                bucketGroups[secondBucket].append(group)
+            }
+        }
+
+        return buckets
+            .filter { !$0.isEmpty }
+            .map { $0.shuffled() }
+    }
+
+    /// Generates all `n(n-1)/2` unordered synonym pairs of `group` with balanced tournament
+    /// orientation so every term appears evenly as prompt (`firstTerm`) and answer (`secondTerm`).
+    static func makeBalancedPairs(for group: SynonymGroup) -> [EtapPairEntry] {
         let shuffledTerms = group.terms.shuffled()
         let n = shuffledTerms.count
         guard n >= 2 else { return [] }
 
-        let hasBye = !n.isMultiple(of: 2)
-        let vertexCount = hasBye ? n + 1 : n
-        let roundCount = vertexCount - 1
-        var ring = Array(1..<vertexCount)
+        var pairs: [EtapPairEntry] = []
+        pairs.reserveCapacity((n * (n - 1)) / 2)
 
-        var rounds: [[EtapPairEntry]] = []
-        rounds.reserveCapacity(roundCount)
-
-        for _ in 0..<roundCount {
-            var roundEntries: [EtapPairEntry] = []
-            roundEntries.reserveCapacity(n / 2)
-
-            let arrangement = [0] + ring
-            for slot in 0..<(vertexCount / 2) {
-                let rawA = arrangement[slot]
-                let rawB = arrangement[vertexCount - 1 - slot]
-                guard rawA < n, rawB < n else { continue }
-
-                let i = min(rawA, rawB)
-                let j = max(rawA, rawB)
+        for i in 0..<n {
+            for j in (i + 1)..<n {
                 let distance = j - i
                 let askIFirst = (2 * distance < n) || (2 * distance == n && i < n / 2)
                 let first = askIFirst ? shuffledTerms[i] : shuffledTerms[j]
                 let second = askIFirst ? shuffledTerms[j] : shuffledTerms[i]
-
-                roundEntries.append(
+                pairs.append(
                     EtapPairEntry(group: group, firstTerm: first, secondTerm: second)
                 )
             }
-
-            if !roundEntries.isEmpty {
-                rounds.append(roundEntries)
-            }
-
-            if let last = ring.popLast() {
-                ring.insert(last, at: 0)
-            }
         }
 
-        return rounds
+        return pairs
     }
 
     private static func selectDistinctBuckets(
@@ -165,5 +198,54 @@ enum EtapPhasePlanner {
         }
 
         return Array(sorted.prefix(needed).map(\.index))
+    }
+
+    private static func selectSpacedBucketPair(
+        minGap: Int,
+        for group: SynonymGroup,
+        buckets: [[EtapPairEntry]],
+        bucketGroups: [[SynonymGroup]],
+        conflictsWith: (SynonymGroup, SynonymGroup) -> Bool
+    ) -> (first: Int, second: Int)? {
+        let count = buckets.count
+        guard count >= 2 else { return nil }
+
+        let conflictsPerBucket = buckets.indices.map { idx in
+            bucketGroups[idx].reduce(0) { acc, existing in
+                acc + (conflictsWith(group, existing) ? 1 : 0)
+            }
+        }
+        let sizesPerBucket = buckets.map(\.count)
+
+        var bestPairs: [(first: Int, second: Int)] = []
+        var bestScore: (conflicts: Int, maxSize: Int, sumSize: Int, gapExcess: Int)?
+
+        for first in 0..<count {
+            let startSecond = first + minGap
+            guard startSecond < count else { break }
+
+            for second in startSecond..<count {
+                let candidateScore = (
+                    conflicts: conflictsPerBucket[first] + conflictsPerBucket[second],
+                    maxSize: max(sizesPerBucket[first], sizesPerBucket[second]),
+                    sumSize: sizesPerBucket[first] + sizesPerBucket[second],
+                    gapExcess: (second - first) - minGap
+                )
+
+                if let currentBest = bestScore {
+                    if candidateScore < currentBest {
+                        bestScore = candidateScore
+                        bestPairs = [(first, second)]
+                    } else if candidateScore == currentBest {
+                        bestPairs.append((first, second))
+                    }
+                } else {
+                    bestScore = candidateScore
+                    bestPairs = [(first, second)]
+                }
+            }
+        }
+
+        return bestPairs.randomElement()
     }
 }

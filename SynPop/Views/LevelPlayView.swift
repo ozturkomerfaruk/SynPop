@@ -181,7 +181,9 @@ struct LevelPlayView: View {
                                             .font(.system(size: 12, weight: .bold))
                                         Text(session.currentMode.title)
                                             .font(.system(.caption, design: .rounded, weight: .bold))
+                                            .lineLimit(1)
                                     }
+                                    .fixedSize(horizontal: true, vertical: false)
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 11)
                                     .padding(.vertical, 5)

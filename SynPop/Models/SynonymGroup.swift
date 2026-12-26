@@ -9,13 +9,13 @@ struct SynonymGroup: Identifiable, Hashable {
         return (terms.count * (terms.count - 1)) / 2
     }
 
-    /// Edge chromatic index of the complete graph `K_n`: the minimum number of
-    /// word-disjoint rounds required to cover every pair in the group without
-    /// repeating any word within the same round (`1` for 2 terms, `3` for 3–4 terms,
-    /// `5` for 5–6 terms, etc.).
-    var chromaticIndex: Int {
+    /// Number of Quiz questions generated for this group so every term in the group
+    /// appears at least once as the prompt and once as the correct answer:
+    /// - 2-term groups generate both directions (`A -> B` and `B -> A`, 2 questions).
+    /// - 3+ term groups generate all `n(n-1)/2` pairs with balanced tournament orientation.
+    var quizQuestionCount: Int {
         guard terms.count >= 2 else { return 0 }
-        return terms.count.isMultiple(of: 2) ? terms.count - 1 : terms.count
+        return terms.count == 2 ? 2 : pairCombinationCount
     }
 
     init(terms: [SynonymTerm]) {

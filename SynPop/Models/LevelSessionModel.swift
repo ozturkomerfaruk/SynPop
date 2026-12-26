@@ -1561,8 +1561,7 @@ final class LevelSessionModel {
             return nil
         }
 
-        // Prioritize groups or polysemous conflict families with >1 remaining queued pair
-        // (for example, a 4-word group's 2 word-disjoint pairs in the same sub-phase) so they
+        // Prioritize polysemous conflict families with >1 remaining queued pair so they
         // flow sequentially early instead of waiting until the tail of the phase.
         var bestIndex = conflictFreeIndices[0]
         var bestConflictLoad = 0
@@ -1715,12 +1714,13 @@ final class LevelSessionModel {
         rounds.enumerated().compactMap { index, chunk in
             guard !chunk.isEmpty else { return nil }
             let matchPhases = makeMatchPhases(from: chunk)
-            let quizCount = chunk.reduce(0) { $0 + $1.pairCombinationCount }
-            let quizPhaseCount = quizCount > 0 ? EtapPhasePlanner.phaseCount(for: chunk) : 0
-            let oddOneOutCount = chunk.reduce(0) { acc, group in
-                acc + (hasNonConflictingOddCandidate(for: group) ? group.pairCombinationCount : 0)
-            }
-            let oddOneOutPhaseCount = oddOneOutCount > 0 ? EtapPhasePlanner.phaseCount(for: chunk) : 0
+            let quizCount = chunk.reduce(0) { $0 + $1.quizQuestionCount }
+            let quizPhaseCount = quizCount > 0 ? EtapPhasePlanner.quizPhaseCount(for: chunk) : 0
+            let oddOneOutEligibleGroups = chunk.filter { hasNonConflictingOddCandidate(for: $0) }
+            let oddOneOutCount = oddOneOutEligibleGroups.reduce(0) { $0 + $1.pairCombinationCount }
+            let oddOneOutPhaseCount = oddOneOutCount > 0
+                ? EtapPhasePlanner.pairPhaseCount(for: oddOneOutEligibleGroups)
+                : 0
             return LevelEtap(
                 number: index + 1,
                 groups: chunk,
@@ -1734,7 +1734,7 @@ final class LevelSessionModel {
     }
 
     private func makeMatchPhases(from groups: [SynonymGroup]) -> [MatchStageData] {
-        let buckets = EtapPhasePlanner.buildPhaseBuckets(from: groups) { lhs, rhs in
+        let buckets = EtapPhasePlanner.buildPairPhaseBuckets(from: groups) { lhs, rhs in
             library.groupsConflict(lhs, rhs)
         }
         return buckets.compactMap { entries in
@@ -1765,7 +1765,7 @@ final class LevelSessionModel {
     }
 
     private func buildQuizPhases(from groups: [SynonymGroup]) -> [[QuizQuestion]] {
-        let buckets = EtapPhasePlanner.buildPhaseBuckets(from: groups) { lhs, rhs in
+        let buckets = EtapPhasePlanner.buildQuizPhaseBuckets(from: groups) { lhs, rhs in
             library.groupsConflict(lhs, rhs)
         }
         return buckets.compactMap { entries in
@@ -1915,9 +1915,12 @@ final class LevelSessionModel {
     }
 
     private func buildOddOneOutPhases(from groups: [SynonymGroup]) -> [[OddOneOutQuestion]] {
+        let eligibleGroups = groups.filter { hasNonConflictingOddCandidate(for: $0) }
+        guard !eligibleGroups.isEmpty else { return [] }
+
         let etapPool = makeTermPool(from: groups)
         var intruderUsageCounts: [String: Int] = [:]
-        let buckets = EtapPhasePlanner.buildPhaseBuckets(from: groups) { lhs, rhs in
+        let buckets = EtapPhasePlanner.buildPairPhaseBuckets(from: eligibleGroups) { lhs, rhs in
             library.groupsConflict(lhs, rhs)
         }
 

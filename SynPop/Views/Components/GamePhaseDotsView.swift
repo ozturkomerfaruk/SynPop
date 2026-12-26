@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct GamePhaseDotsView: View {
+    static let maxVisibleDotCount = 6
+
     let currentIndex: Int
     let totalCount: Int
     var theme: LevelTheme = LevelTheme.forEtap(0)
@@ -18,14 +20,42 @@ struct GamePhaseDotsView: View {
         isMistakeReview ? ForestColor.warning : theme.primary
     }
 
+    private var usesCompactCounter: Bool {
+        totalCount > Self.maxVisibleDotCount
+    }
+
     var body: some View {
-        HStack(spacing: 5) {
-            ForEach(0..<max(0, totalCount), id: \.self) { index in
-                dotView(for: index)
+        Group {
+            if usesCompactCounter {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(activePhaseAccent)
+                        .frame(width: 7.5, height: 7.5)
+                        .shadow(
+                            color: activePhaseAccent.opacity(colorScheme == .dark ? 0.45 : 0.26),
+                            radius: 2,
+                            y: 0
+                        )
+
+                    Text("\(clampedCurrentIndex + 1)/\(totalCount)")
+                        .font(.system(.caption2, design: .rounded, weight: .heavy))
+                        .foregroundStyle(activePhaseAccent)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4.5)
+            } else {
+                HStack(spacing: totalCount >= Self.maxVisibleDotCount ? 4 : 5) {
+                    ForEach(0..<max(0, totalCount), id: \.self) { index in
+                        dotView(for: index)
+                    }
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
             }
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 6)
+        .fixedSize(horizontal: true, vertical: false)
         .background(theme.surface(for: colorScheme), in: .capsule)
         .overlay {
             Capsule()
@@ -85,12 +115,12 @@ struct GamePhaseDotsView: View {
 
 #Preview("Gündüz") {
     VStack(spacing: 12) {
-        GamePhaseDotsView(currentIndex: 0, totalCount: 3)
-        GamePhaseDotsView(currentIndex: 1, totalCount: 3)
-        GamePhaseDotsView(currentIndex: 2, totalCount: 3)
-        GamePhaseDotsView(currentIndex: 1, totalCount: 3, isMistakeReview: true)
-        GamePhaseDotsView(currentIndex: 3, totalCount: 5)
-        GamePhaseDotsView(currentIndex: 5, totalCount: 6)
+        GamePhaseDotsView(currentIndex: 0, totalCount: 2)
+        GamePhaseDotsView(currentIndex: 1, totalCount: 4)
+        GamePhaseDotsView(currentIndex: 1, totalCount: 4, isMistakeReview: true)
+        GamePhaseDotsView(currentIndex: 3, totalCount: 6)
+        GamePhaseDotsView(currentIndex: 4, totalCount: 10)
+        GamePhaseDotsView(currentIndex: 11, totalCount: 45, isMistakeReview: true)
     }
     .padding()
     .background(ForestColor.bgTop)
@@ -99,12 +129,12 @@ struct GamePhaseDotsView: View {
 
 #Preview("Gece") {
     VStack(spacing: 12) {
-        GamePhaseDotsView(currentIndex: 0, totalCount: 3)
-        GamePhaseDotsView(currentIndex: 1, totalCount: 3)
-        GamePhaseDotsView(currentIndex: 2, totalCount: 3)
-        GamePhaseDotsView(currentIndex: 1, totalCount: 3, isMistakeReview: true)
-        GamePhaseDotsView(currentIndex: 3, totalCount: 5)
-        GamePhaseDotsView(currentIndex: 5, totalCount: 6)
+        GamePhaseDotsView(currentIndex: 0, totalCount: 2)
+        GamePhaseDotsView(currentIndex: 1, totalCount: 4)
+        GamePhaseDotsView(currentIndex: 1, totalCount: 4, isMistakeReview: true)
+        GamePhaseDotsView(currentIndex: 3, totalCount: 6)
+        GamePhaseDotsView(currentIndex: 4, totalCount: 10)
+        GamePhaseDotsView(currentIndex: 11, totalCount: 45, isMistakeReview: true)
     }
     .padding()
     .background(ForestColor.bgTop)
