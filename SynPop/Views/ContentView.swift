@@ -115,21 +115,22 @@ struct ContentView: View {
         launchProgress = 0.12
         CardLongPressGesture.warmUpHaptics()
 
+        let library = self.library
+        let progress = self.progress
+        let assistant = self.assistant
+        let speaker = self.speaker
+
         await withTaskGroup(of: StartupTaskKind.self) { group in
-            group.addTask { @MainActor in
-                async let loadLibrary: Void = library.loadBundleIfNeeded()
-                async let loadProgress: Void = progress.loadIfNeeded()
-                _ = await (loadLibrary, loadProgress)
-                progress.syncDailyDeck(signature: library.dailyDeckSignature)
-                return .libraryAndProgress
+            group.addTask {
+                await Self.runLibraryAndProgressBootstrap(library: library, progress: progress)
             }
 
-            group.addTask { @MainActor in
+            group.addTask {
                 await assistant.prepareSession()
                 return .assistant
             }
 
-            group.addTask { @MainActor in
+            group.addTask {
                 if shouldWarmSpeaker {
                     await speaker.warmUp()
                 }
@@ -169,6 +170,17 @@ struct ContentView: View {
                 isLaunchReady = true
             }
         }
+    }
+
+    private static func runLibraryAndProgressBootstrap(
+        library: WordLibrary,
+        progress: ProgressStore
+    ) async -> StartupTaskKind {
+        async let loadLibrary: Void = library.loadBundleIfNeeded()
+        async let loadProgress: Void = progress.loadIfNeeded()
+        _ = await (loadLibrary, loadProgress)
+        progress.syncDailyDeck(signature: library.dailyDeckSignature)
+        return .libraryAndProgress
     }
 
     private func toggleAppearance() {

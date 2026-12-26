@@ -242,8 +242,8 @@ enum AssistantQueryNormalizer {
 
     private static func normalizePunctuation(_ text: String) -> String {
         text
-            .replacingOccurrences(of: "’", with: "'")
-            .replacingOccurrences(of: "‘", with: "'")
+            .replacing("’", with: "'")
+            .replacing("‘", with: "'")
     }
 
     private static func collapseWhitespace(_ text: String) -> String {

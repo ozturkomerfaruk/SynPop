@@ -998,7 +998,7 @@ final class WordAssistantModel {
         guard let raw else { return "" }
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if stripAsterisks {
-            text = text.replacingOccurrences(of: "*", with: "")
+            text = text.replacing("*", with: "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         }
         if stripOuterParentheses, text.hasPrefix("("), text.hasSuffix(")"), text.count >= 2 {
@@ -1022,7 +1022,7 @@ final class WordAssistantModel {
         }
 
         if stripAsterisks {
-            text = text.replacingOccurrences(of: "*", with: "")
+            text = text.replacing("*", with: "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return text

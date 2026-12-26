@@ -1,6 +1,6 @@
 import Foundation
 
-struct SynonymGroup: Identifiable, Hashable {
+nonisolated struct SynonymGroup: Identifiable, Hashable, Sendable {
     let id: String
     let terms: [SynonymTerm]
 

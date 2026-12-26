@@ -99,7 +99,7 @@ final class ProgressStore {
     }
 
     func completedCount(for levels: [GameLevel]) -> Int {
-        levels.filter { isCompleted(levelNumber: $0.number) }.count
+        levels.count { isCompleted(levelNumber: $0.number) }
     }
 
     func isUnlocked(levelNumber: Int) -> Bool {

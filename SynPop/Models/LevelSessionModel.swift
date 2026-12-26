@@ -274,9 +274,9 @@ final class LevelSessionModel {
     var remainingReviewWordCount: Int {
         switch currentPhase {
         case .oddOneOutMistakeReview:
-            oddOneOutReviewItems.filter { !$0.isMastered }.count
+            oddOneOutReviewItems.count { !$0.isMastered }
         default:
-            mistakeReviewItems.filter { !$0.isMastered }.count
+            mistakeReviewItems.count { !$0.isMastered }
         }
     }
 

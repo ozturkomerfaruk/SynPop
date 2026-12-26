@@ -206,16 +206,9 @@ final class AssistantAnswerCache {
     }
 
     nonisolated static func defaultFileURL() -> URL? {
-        guard let appSupport = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first else {
-            return nil
-        }
-
-        return appSupport
-            .appendingPathComponent(directoryName, isDirectory: true)
-            .appendingPathComponent(fileName, isDirectory: false)
+        URL.applicationSupportDirectory
+            .appending(path: directoryName, directoryHint: .isDirectory)
+            .appending(path: fileName, directoryHint: .notDirectory)
     }
 
     nonisolated private static func readEntries(from url: URL) -> [String: CachedAssistantAnswer] {

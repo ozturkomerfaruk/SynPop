@@ -18,7 +18,7 @@ struct LevelTheme: Equatable, Hashable {
     }
 
     func backgroundTop(for colorScheme: ColorScheme) -> Color {
-        Color("ThemeBaseTop").mix(
+        Color(.themeBaseTop).mix(
             with: primary,
             by: colorScheme == .dark ? 0.12 : 0.08,
             in: .perceptual
@@ -26,7 +26,7 @@ struct LevelTheme: Equatable, Hashable {
     }
 
     func backgroundBottom(for colorScheme: ColorScheme) -> Color {
-        Color("ThemeBaseBottom").mix(
+        Color(.themeBaseBottom).mix(
             with: secondary,
             by: colorScheme == .dark ? 0.16 : 0.12,
             in: .perceptual
@@ -34,7 +34,7 @@ struct LevelTheme: Equatable, Hashable {
     }
 
     func surface(for colorScheme: ColorScheme) -> Color {
-        Color("ThemeBaseSurface").mix(
+        Color(.themeBaseSurface).mix(
             with: primary,
             by: colorScheme == .dark ? 0.11 : 0.05,
             in: .perceptual
@@ -42,7 +42,7 @@ struct LevelTheme: Equatable, Hashable {
     }
 
     func surfaceElevated(for colorScheme: ColorScheme) -> Color {
-        Color("ThemeBaseElevated").mix(
+        Color(.themeBaseElevated).mix(
             with: primary,
             by: colorScheme == .dark ? 0.14 : 0.04,
             in: .perceptual
@@ -50,7 +50,7 @@ struct LevelTheme: Equatable, Hashable {
     }
 
     func surfaceMuted(for colorScheme: ColorScheme) -> Color {
-        Color("ThemeBaseMuted").mix(
+        Color(.themeBaseMuted).mix(
             with: primary,
             by: colorScheme == .dark ? 0.10 : 0.07,
             in: .perceptual
@@ -63,93 +63,93 @@ struct LevelTheme: Equatable, Hashable {
 
     static let palette: [LevelTheme] = [
         LevelTheme(
-            primary: Color("WoodlandPinePrimary"),
-            secondary: Color("WoodlandPineSecondary"),
+            primary: Color(.woodlandPinePrimary),
+            secondary: Color(.woodlandPineSecondary),
             icon: "leaf.fill"
         ),
         LevelTheme(
-            primary: Color("WoodlandFernPrimary"),
-            secondary: Color("WoodlandFernSecondary"),
+            primary: Color(.woodlandFernPrimary),
+            secondary: Color(.woodlandFernSecondary),
             icon: "tree.fill"
         ),
         LevelTheme(
-            primary: Color("WoodlandEucalyptusPrimary"),
-            secondary: Color("WoodlandEucalyptusSecondary"),
+            primary: Color(.woodlandEucalyptusPrimary),
+            secondary: Color(.woodlandEucalyptusSecondary),
             icon: "wind"
         ),
         LevelTheme(
-            primary: Color("WoodlandMossPrimary"),
-            secondary: Color("WoodlandMossSecondary"),
+            primary: Color(.woodlandMossPrimary),
+            secondary: Color(.woodlandMossSecondary),
             icon: "camera.macro"
         ),
         LevelTheme(
-            primary: Color("WoodlandCedarPrimary"),
-            secondary: Color("WoodlandCedarSecondary"),
+            primary: Color(.woodlandCedarPrimary),
+            secondary: Color(.woodlandCedarSecondary),
             icon: "mountain.2.fill"
         ),
         LevelTheme(
-            primary: Color("WoodlandOlivePrimary"),
-            secondary: Color("WoodlandOliveSecondary"),
+            primary: Color(.woodlandOlivePrimary),
+            secondary: Color(.woodlandOliveSecondary),
             icon: "sun.max.fill"
         ),
     ]
 
     static let etapPalette: [LevelTheme] = [
         LevelTheme(
-            primary: Color("WoodlandPinePrimary"),
-            secondary: Color("WoodlandPineSecondary"),
+            primary: Color(.woodlandPinePrimary),
+            secondary: Color(.woodlandPineSecondary),
             icon: "leaf.fill"
         ),
         LevelTheme(
-            primary: Color("EtapOceanPrimary"),
-            secondary: Color("EtapOceanSecondary"),
+            primary: Color(.etapOceanPrimary),
+            secondary: Color(.etapOceanSecondary),
             icon: "water.waves"
         ),
         LevelTheme(
-            primary: Color("EtapPlumPrimary"),
-            secondary: Color("EtapPlumSecondary"),
+            primary: Color(.etapPlumPrimary),
+            secondary: Color(.etapPlumSecondary),
             icon: "sparkles"
         ),
         LevelTheme(
-            primary: Color("EtapBerryPrimary"),
-            secondary: Color("EtapBerrySecondary"),
+            primary: Color(.etapBerryPrimary),
+            secondary: Color(.etapBerrySecondary),
             icon: "camera.macro"
         ),
         LevelTheme(
-            primary: Color("WoodlandEucalyptusPrimary"),
-            secondary: Color("WoodlandEucalyptusSecondary"),
+            primary: Color(.woodlandEucalyptusPrimary),
+            secondary: Color(.woodlandEucalyptusSecondary),
             icon: "wind"
         ),
         LevelTheme(
-            primary: Color("EtapIndigoPrimary"),
-            secondary: Color("EtapIndigoSecondary"),
+            primary: Color(.etapIndigoPrimary),
+            secondary: Color(.etapIndigoSecondary),
             icon: "mountain.2.fill"
         ),
         LevelTheme(
-            primary: Color("WoodlandOlivePrimary"),
-            secondary: Color("WoodlandOliveSecondary"),
+            primary: Color(.woodlandOlivePrimary),
+            secondary: Color(.woodlandOliveSecondary),
             icon: "sun.max.fill"
         ),
         LevelTheme(
-            primary: Color("EtapOrchidPrimary"),
-            secondary: Color("EtapOrchidSecondary"),
+            primary: Color(.etapOrchidPrimary),
+            secondary: Color(.etapOrchidSecondary),
             icon: "sparkle"
         ),
         LevelTheme(
-            primary: Color("EtapSlatePrimary"),
-            secondary: Color("EtapSlateSecondary"),
+            primary: Color(.etapSlatePrimary),
+            secondary: Color(.etapSlateSecondary),
             icon: "cloud.fill"
         ),
         LevelTheme(
-            primary: Color("EtapWalnutPrimary"),
-            secondary: Color("EtapWalnutSecondary"),
+            primary: Color(.etapWalnutPrimary),
+            secondary: Color(.etapWalnutSecondary),
             icon: "tree.fill"
         ),
     ]
 
     static let daily = LevelTheme(
-        primary: Color("WoodlandDailyPrimary"),
-        secondary: Color("WoodlandDailySecondary"),
+        primary: Color(.woodlandDailyPrimary),
+        secondary: Color(.woodlandDailySecondary),
         icon: "sun.horizon.fill"
     )
 

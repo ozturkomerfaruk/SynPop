@@ -39,17 +39,15 @@ final class WordLibrary {
         let mainName = Self.mainCSVName
         let dailyName = Self.dailyCSVName
 
-        let contents = await Task.detached(priority: .userInitiated) {
+        let parsed = await Task.detached(priority: .userInitiated) {
             (
-                main: Self.readBundleCSVContent(named: mainName),
-                daily: Self.readBundleCSVContent(named: dailyName)
+                main: Self.loadBundleCSV(named: mainName),
+                daily: Self.loadBundleCSV(named: dailyName)
             )
         }.value
 
         guard !hasLoaded else { return }
-        let parsedMain = contents.main.map(Self.parseCSV) ?? []
-        let parsedDaily = contents.daily.map(Self.parseCSV) ?? []
-        configure(with: parsedMain, dailyRawGroups: parsedDaily)
+        configure(with: parsed.main, dailyRawGroups: parsed.daily)
         hasLoaded = true
     }
 
@@ -226,14 +224,14 @@ final class WordLibrary {
         return try? String(contentsOf: url, encoding: .utf8)
     }
 
-    private static func loadBundleCSV(named resourceName: String) -> [SynonymGroup] {
+    nonisolated private static func loadBundleCSV(named resourceName: String) -> [SynonymGroup] {
         guard let content = readBundleCSVContent(named: resourceName) else {
             return []
         }
         return parseCSV(content)
     }
 
-    static func parseCSV(_ content: String) -> [SynonymGroup] {
+    nonisolated static func parseCSV(_ content: String) -> [SynonymGroup] {
         var result: [SynonymGroup] = []
         let rows = content.components(separatedBy: .newlines)
 
@@ -268,7 +266,7 @@ final class WordLibrary {
         return result
     }
 
-    private static func isHeaderRow(_ columns: [String]) -> Bool {
+    nonisolated private static func isHeaderRow(_ columns: [String]) -> Bool {
         let headers: Set<String> = ["word", "worda", "word_a", "a", "synonym", "wordb", "word_b", "b", "kelime", "es anlamli"]
         return columns.allSatisfy { headers.contains($0.lowercased()) }
     }

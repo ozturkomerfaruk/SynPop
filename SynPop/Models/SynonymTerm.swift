@@ -1,6 +1,6 @@
 import Foundation
 
-struct SynonymTerm: Identifiable, Hashable, Codable {
+nonisolated struct SynonymTerm: Identifiable, Hashable, Codable, Sendable {
     let raw: String
     let word: String
     let hint: String?

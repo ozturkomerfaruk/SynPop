@@ -204,8 +204,8 @@ final class WordSpeaker {
 
     private static func normalizeForSpeech(_ text: String) -> String {
         text
-            .replacingOccurrences(of: "\u{2019}", with: "'")
-            .replacingOccurrences(of: "\u{2018}", with: "'")
+            .replacing("\u{2019}", with: "'")
+            .replacing("\u{2018}", with: "'")
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -477,8 +477,12 @@ final class WordSpeaker {
             var trackedBufferUtterances: [ObjectIdentifier: (kind: BufferUtteranceKind, ref: UtteranceRef)] = [:]
         }
 
-        private struct CachedClip {
-            let buffer: AVAudioPCMBuffer
+        private enum BufferInitializationError: Error {
+            case missingChannelData
+        }
+
+        private struct CachedClip: Sendable {
+            let buffer: AVReadOnlyAudioPCMBuffer
             var lastAccessTick: UInt64
         }
 
@@ -738,10 +742,10 @@ final class WordSpeaker {
 
                 playerNode.scheduleBuffer(
                     silentBuffer,
-                    at: nil,
+                    atTime: nil,
                     options: [],
                     completionCallbackType: .dataPlayedBack
-                ) { [weak self] _ in
+                ) { [weak self] in
                     guard let self else { return }
                     self.queue.async { [self] in
                         guard self.warmUpToken == token,
@@ -1266,7 +1270,7 @@ final class WordSpeaker {
         }
 
         private func playTrimmedBufferOnQueue(
-            _ buffer: AVAudioPCMBuffer,
+            _ buffer: AVReadOnlyAudioPCMBuffer,
             text: String,
             rate: Float,
             token: UInt64
@@ -1296,10 +1300,10 @@ final class WordSpeaker {
 
                 playerNode.scheduleBuffer(
                     buffer,
-                    at: nil,
+                    atTime: nil,
                     options: [],
                     completionCallbackType: .dataPlayedBack
-                ) { [weak self] _ in
+                ) { [weak self] in
                     guard let self else { return }
                     self.queue.async { [self] in
                         guard self.activePlaybackToken == token else { return }
@@ -1603,7 +1607,7 @@ final class WordSpeaker {
             return (mono, sampleRate)
         }
 
-        private func buildTrimmedBuffer(samples: [Float], sampleRate: Double) -> AVAudioPCMBuffer? {
+        private func buildTrimmedBuffer(samples: [Float], sampleRate: Double) -> AVReadOnlyAudioPCMBuffer? {
             let totalFrames = samples.count
             guard totalFrames > 0, sampleRate > 0 else { return nil }
 
@@ -1635,50 +1639,43 @@ final class WordSpeaker {
                 let startFrame = max(0, firstAudible - leadPad)
                 let endFrame = min(totalFrames - 1, lastAudible + trailPad)
                 let trimmedCount = endFrame - startFrame + 1
-                guard trimmedCount > 0 else { return nil }
-
-                guard let format = AVAudioFormat(
-                    commonFormat: .pcmFormatFloat32,
-                    sampleRate: sampleRate,
-                    channels: 1,
-                    interleaved: false
-                ),
-                let pcmBuffer = AVAudioPCMBuffer(
-                    pcmFormat: format,
-                    frameCapacity: AVAudioFrameCount(trimmedCount)
-                ),
-                let destination = pcmBuffer.floatChannelData?[0] else {
+                guard trimmedCount > 0, let format = Self.makeMonoFloatFormat(sampleRate: sampleRate) else {
                     return nil
                 }
 
-                pcmBuffer.frameLength = AVAudioFrameCount(trimmedCount)
-                let sliceBase = base.advanced(by: startFrame)
-                for i in 0..<trimmedCount {
-                    let sample = sliceBase[i]
-                    destination[i] = sample.isFinite ? min(1.0, max(-1.0, sample)) : 0.0
-                }
+                return try? AVReadOnlyAudioPCMBuffer(format: format, frameCapacity: trimmedCount) { bufferList in
+                    guard let rawData = bufferList.pointee.mBuffers.mData else {
+                        throw BufferInitializationError.missingChannelData
+                    }
+                    let destination = rawData.bindMemory(to: Float.self, capacity: trimmedCount)
+                    let sliceBase = base.advanced(by: startFrame)
+                    for i in 0..<trimmedCount {
+                        let sample = sliceBase[i]
+                        destination[i] = sample.isFinite ? min(1.0, max(-1.0, sample)) : 0.0
+                    }
 
-                // Apply short linear fade-in/fade-out edges to prevent click/pop or DC discontinuity.
-                if startFrame > 0 {
-                    let fadeInFrames = min(trimmedCount / 4, Int((sampleRate * fadeInSeconds).rounded()))
-                    if fadeInFrames > 1 {
-                        let invFadeIn = 1.0 / Float(fadeInFrames)
-                        for i in 0..<fadeInFrames {
-                            destination[i] *= Float(i) * invFadeIn
+                    // Apply short linear fade-in/fade-out edges to prevent click/pop or DC discontinuity.
+                    if startFrame > 0 {
+                        let fadeInFrames = min(trimmedCount / 4, Int((sampleRate * fadeInSeconds).rounded()))
+                        if fadeInFrames > 1 {
+                            let invFadeIn = 1.0 / Float(fadeInFrames)
+                            for i in 0..<fadeInFrames {
+                                destination[i] *= Float(i) * invFadeIn
+                            }
                         }
                     }
-                }
 
-                let fadeFrames = min(trimmedCount, Int((sampleRate * fadeOutSeconds).rounded()))
-                if fadeFrames > 1 {
-                    let fadeStart = trimmedCount - fadeFrames
-                    let invFadeOut = 1.0 / Float(fadeFrames)
-                    for i in 0..<fadeFrames {
-                        destination[fadeStart + i] *= Float(fadeFrames - i) * invFadeOut
+                    let fadeFrames = min(trimmedCount, Int((sampleRate * fadeOutSeconds).rounded()))
+                    if fadeFrames > 1 {
+                        let fadeStart = trimmedCount - fadeFrames
+                        let invFadeOut = 1.0 / Float(fadeFrames)
+                        for i in 0..<fadeFrames {
+                            destination[fadeStart + i] *= Float(fadeFrames - i) * invFadeOut
+                        }
                     }
-                }
 
-                return pcmBuffer
+                    bufferList.pointee.mBuffers.mDataByteSize = UInt32(trimmedCount * MemoryLayout<Float>.size)
+                }
             }
         }
 
@@ -1688,7 +1685,7 @@ final class WordSpeaker {
             return "\(voiceID)|\(rateBucket)|\(text)"
         }
 
-        private func lookupCachedClipOnQueue(forKey key: String) -> AVAudioPCMBuffer? {
+        private func lookupCachedClipOnQueue(forKey key: String) -> AVReadOnlyAudioPCMBuffer? {
             guard var entry = clipCache[key] else { return nil }
             cacheAccessClock &+= 1
             entry.lastAccessTick = cacheAccessClock
@@ -1696,21 +1693,21 @@ final class WordSpeaker {
             return entry.buffer
         }
 
-        private func storeCachedClipOnQueue(_ buffer: AVAudioPCMBuffer, forKey key: String) {
+        private func storeCachedClipOnQueue(_ buffer: AVReadOnlyAudioPCMBuffer, forKey key: String) {
             if let existing = clipCache.removeValue(forKey: key) {
-                totalCachedFrames -= Int(existing.buffer.frameLength)
+                totalCachedFrames -= existing.buffer.frameLength
             }
 
             cacheAccessClock &+= 1
             clipCache[key] = CachedClip(buffer: buffer, lastAccessTick: cacheAccessClock)
-            totalCachedFrames += Int(buffer.frameLength)
+            totalCachedFrames += buffer.frameLength
 
             while clipCache.count > maxCachedClips || totalCachedFrames > maxCachedFrames {
                 guard let oldestKey = clipCache.min(by: { $0.value.lastAccessTick < $1.value.lastAccessTick })?.key,
                       let removed = clipCache.removeValue(forKey: oldestKey) else {
                     break
                 }
-                totalCachedFrames = max(0, totalCachedFrames - Int(removed.buffer.frameLength))
+                totalCachedFrames = max(0, totalCachedFrames - removed.buffer.frameLength)
             }
         }
 
@@ -1798,17 +1795,16 @@ final class WordSpeaker {
 
         private static func makeSilentBuffer(
             format: AVAudioFormat,
-            frameCount: AVAudioFrameCount
-        ) -> AVAudioPCMBuffer? {
-            guard frameCount > 0,
-                  let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount) else {
-                return nil
+            frameCount: Int
+        ) -> AVReadOnlyAudioPCMBuffer? {
+            guard frameCount > 0 else { return nil }
+            return try? AVReadOnlyAudioPCMBuffer(format: format, frameCapacity: frameCount) { bufferList in
+                guard let rawData = bufferList.pointee.mBuffers.mData else {
+                    throw BufferInitializationError.missingChannelData
+                }
+                rawData.initializeMemory(as: Float.self, repeating: 0, count: frameCount)
+                bufferList.pointee.mBuffers.mDataByteSize = UInt32(frameCount * MemoryLayout<Float>.size)
             }
-            buffer.frameLength = frameCount
-            if let channelData = buffer.floatChannelData?[0] {
-                channelData.initialize(repeating: 0, count: Int(frameCount))
-            }
-            return buffer
         }
 
         private static func sampleRate(from voice: AVSpeechSynthesisVoice?) -> Double? {
@@ -1842,10 +1838,10 @@ final class WordSpeaker {
                     playerNode.volume = 0.0
                     playerNode.scheduleBuffer(
                         silentBuffer,
-                        at: nil,
+                        atTime: nil,
                         options: [],
                         completionCallbackType: .dataPlayedBack
-                    ) { [weak self] _ in
+                    ) { [weak self] in
                         guard let self else { return }
                         self.queue.async { [self] in
                             guard self.activePlaybackToken == 0,
@@ -1913,15 +1909,15 @@ final class WordSpeaker {
             let center = NotificationCenter.default
             let session = AVAudioSession.sharedInstance()
 
-            let interruptionObserver = center.addObserver(
-                forName: AVAudioSession.interruptionNotification,
+            let deactivationObserver = center.addObserver(
+                forName: AVAudioSession.didBecomeInactiveNotification,
                 object: session,
                 queue: nil
             ) { [weak self] notification in
                 guard let self else { return }
-                if let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                   let type = AVAudioSession.InterruptionType(rawValue: rawType),
-                   type != .began {
+                if let context = notification.userInfo?[AVAudioSession.deactivationContextKey]
+                    as? AVAudioSession.DeactivationContext,
+                   context.source != .system {
                     return
                 }
                 self.queue.async { [self] in
@@ -1967,7 +1963,7 @@ final class WordSpeaker {
                 }
             }
 
-            sessionObservers = [interruptionObserver, mediaResetObserver]
+            sessionObservers = [deactivationObserver, mediaResetObserver]
         }
 
         private func resolvedPlaybackVolumeOnQueue() -> Float {
