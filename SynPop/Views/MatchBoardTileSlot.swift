@@ -10,8 +10,6 @@ struct MatchBoardTileSlot: View {
     let reduceMotion: Bool
     let onTap: () -> Void
 
-    @State private var hasAppeared = false
-
     private var restingAngle: Angle {
         guard !reduceMotion else { return .zero }
         let bytes = tile.id.uuid
@@ -33,16 +31,6 @@ struct MatchBoardTileSlot: View {
         .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: isSelected)
         .position(x: rect.midX, y: rect.midY)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: rect)
-        .opacity(hasAppeared ? 1 : 0)
         .zIndex(isSelected ? 10 : (isWrong ? 8 : 1))
-        .onAppear {
-            if reduceMotion {
-                hasAppeared = true
-            } else {
-                withAnimation(.easeOut(duration: 0.18)) {
-                    hasAppeared = true
-                }
-            }
-        }
     }
 }

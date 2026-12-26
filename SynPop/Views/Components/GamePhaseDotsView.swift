@@ -15,9 +15,7 @@ struct GamePhaseDotsView: View {
     }
 
     private var activePhaseAccent: Color {
-        isMistakeReview
-            ? ForestColor.warning
-            : GamePhaseTheme.forPhase(clampedCurrentIndex).primary
+        isMistakeReview ? ForestColor.warning : theme.primary
     }
 
     var body: some View {
@@ -44,6 +42,10 @@ struct GamePhaseDotsView: View {
             reduceMotion ? nil : .easeInOut(duration: 0.22),
             value: isMistakeReview
         )
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.28),
+            value: theme
+        )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Faz \(clampedCurrentIndex + 1)/\(max(1, totalCount))")
     }
@@ -60,13 +62,12 @@ struct GamePhaseDotsView: View {
                     y: 0
                 )
         } else if index < clampedCurrentIndex {
-            let phaseColor = GamePhaseTheme.forPhase(index).primary
             Circle()
-                .fill(phaseColor.opacity(colorScheme == .dark ? 0.20 : 0.14))
+                .fill(theme.primary.opacity(colorScheme == .dark ? 0.22 : 0.16))
                 .overlay {
                     Circle()
                         .strokeBorder(
-                            phaseColor.opacity(colorScheme == .dark ? 0.85 : 0.76),
+                            theme.primary.opacity(colorScheme == .dark ? 0.85 : 0.76),
                             lineWidth: 1.5
                         )
                 }

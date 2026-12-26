@@ -187,12 +187,14 @@ final class ProgressStore {
     }
 
     /// Advances the global app theme to the next non-repeating theme in the shuffled bag.
-    /// Called only when an etap is completed so re-entering or restarting an etap preserves the theme.
+    /// Called on every completed phase, game, or etap transition so re-entering or restarting
+    /// preserves the persisted theme while progression refreshes the whole app palette.
     @discardableResult
-    func advanceAppTheme(paletteCount: Int = LevelTheme.etapPalette.count) -> LevelTheme {
-        guard paletteCount > 0 else { return activeTheme }
+    func advanceAppTheme(paletteCount: Int? = nil) -> LevelTheme {
+        let resolvedPaletteCount = paletteCount ?? LevelTheme.etapPalette.count
+        guard resolvedPaletteCount > 0 else { return activeTheme }
         ensureEtapThemeBagReady(
-            paletteCount: paletteCount,
+            paletteCount: resolvedPaletteCount,
             excludingOnInitialFill: activeThemeIndex,
             persistIfChanged: false
         )
@@ -202,7 +204,7 @@ final class ProgressStore {
         lastDrawnEtapThemeIndex = drawn
 
         if etapThemeBag.isEmpty {
-            refillEtapThemeBag(paletteCount: paletteCount, avoiding: drawn)
+            refillEtapThemeBag(paletteCount: resolvedPaletteCount, avoiding: drawn)
         }
 
         saveThemeState()
@@ -210,11 +212,12 @@ final class ProgressStore {
     }
 
     private func ensureEtapThemeBagReady(
-        paletteCount: Int = LevelTheme.etapPalette.count,
+        paletteCount: Int? = nil,
         excludingOnInitialFill excludedIndex: Int? = nil,
         persistIfChanged: Bool
     ) {
-        guard paletteCount > 0 else {
+        let resolvedPaletteCount = paletteCount ?? LevelTheme.etapPalette.count
+        guard resolvedPaletteCount > 0 else {
             etapThemeBag = []
             lastDrawnEtapThemeIndex = nil
             return
@@ -222,19 +225,19 @@ final class ProgressStore {
 
         let originalBag = etapThemeBag
         var seen: Set<Int> = []
-        etapThemeBag = originalBag.filter { $0 >= 0 && $0 < paletteCount && seen.insert($0).inserted }
+        etapThemeBag = originalBag.filter { $0 >= 0 && $0 < resolvedPaletteCount && seen.insert($0).inserted }
         var didMutate = etapThemeBag != originalBag
 
-        if let last = lastDrawnEtapThemeIndex, !(0..<paletteCount).contains(last) {
+        if let last = lastDrawnEtapThemeIndex, !(0..<resolvedPaletteCount).contains(last) {
             lastDrawnEtapThemeIndex = nil
             didMutate = true
         }
 
         if etapThemeBag.isEmpty {
-            if let excludedIndex, (0..<paletteCount).contains(excludedIndex), paletteCount > 1 {
-                etapThemeBag = (0..<paletteCount).filter { $0 != excludedIndex }.shuffled()
+            if let excludedIndex, (0..<resolvedPaletteCount).contains(excludedIndex), resolvedPaletteCount > 1 {
+                etapThemeBag = (0..<resolvedPaletteCount).filter { $0 != excludedIndex }.shuffled()
             } else {
-                refillEtapThemeBag(paletteCount: paletteCount, avoiding: lastDrawnEtapThemeIndex)
+                refillEtapThemeBag(paletteCount: resolvedPaletteCount, avoiding: lastDrawnEtapThemeIndex)
             }
             didMutate = true
         }

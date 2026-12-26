@@ -1,5 +1,13 @@
 import SwiftUI
 
+private struct TileSizesPreferenceKey: PreferenceKey {
+    nonisolated static let defaultValue: [UUID: CGSize] = [:]
+
+    nonisolated static func reduce(value: inout [UUID: CGSize], nextValue: () -> [UUID: CGSize]) {
+        value.merge(nextValue()) { _, latest in latest }
+    }
+}
+
 struct MatchBoardView: View {
     let boardID: UUID
     let layoutRevision: Int
@@ -51,6 +59,14 @@ struct MatchBoardView: View {
                     .monospacedDigit()
             }
             .padding(.horizontal, 10)
+            .animation(
+                reduceMotion ? .easeInOut(duration: 0.14) : .easeInOut(duration: 0.22),
+                value: isMistakeReview
+            )
+            .animation(
+                reduceMotion ? .easeInOut(duration: 0.14) : .easeInOut(duration: 0.28),
+                value: theme
+            )
 
             ZStack {
                 // Soft game arena backdrop with warm center focus
@@ -76,10 +92,18 @@ struct MatchBoardView: View {
                                 lineWidth: 1.2
                             )
                     }
+                    .animation(
+                        reduceMotion ? .easeInOut(duration: 0.14) : .easeInOut(duration: 0.22),
+                        value: isMistakeReview
+                    )
+                    .animation(
+                        reduceMotion ? .easeInOut(duration: 0.14) : .easeInOut(duration: 0.28),
+                        value: theme
+                    )
 
                 if boardSize.width > 40, boardSize.height > 40 {
-                    // Lightweight hidden measurement pass: measures the exact tight text+padding size
-                    // without duplicating buttons, gradients, shadows, or keyframe animators.
+                    // Lightweight hidden measurement pass: batches all tile sizes into a single
+                    // PreferenceKey update per layout pass instead of per-tile state mutations.
                     ZStack {
                         ForEach(tiles) { tile in
                             TermLabelView(
@@ -92,25 +116,15 @@ struct MatchBoardView: View {
                             .padding(.horizontal, MatchTileButton.horizontalPadding)
                             .padding(.vertical, MatchTileButton.verticalPadding)
                             .padding(.bottom, MatchTileButton.bottomLipPadding)
-                            .onGeometryChange(for: CGSize.self) { proxy in
-                                proxy.size
-                            } action: { newSize in
-                                guard newSize.width > 1, newSize.height > 1 else { return }
-                                let snappedSize = CGSize(
-                                    width: ceil(newSize.width),
-                                    height: ceil(newSize.height)
-                                )
-                                let previousSize = measuredSizes[tile.id]
-                                let changed = previousSize.map {
-                                    abs($0.width - snappedSize.width) > 0.5
-                                        || abs($0.height - snappedSize.height) > 0.5
-                                } ?? true
-                                if changed {
-                                    measuredSizes[tile.id] = snappedSize
-                                    if previousSize != nil {
-                                        placedRevision = -1
-                                    }
-                                    recomputePlacementsIfReady()
+                            .background {
+                                GeometryReader { proxy in
+                                    let size = proxy.size
+                                    Color.clear.preference(
+                                        key: TileSizesPreferenceKey.self,
+                                        value: (size.width > 1 && size.height > 1)
+                                            ? [tile.id: CGSize(width: ceil(size.width), height: ceil(size.height))]
+                                            : [:]
+                                    )
                                 }
                             }
                             .frame(maxWidth: maxTileWidth)
@@ -119,8 +133,9 @@ struct MatchBoardView: View {
                     .opacity(0)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
+                    .onPreferenceChange(TileSizesPreferenceKey.self, perform: applyMeasuredSizes)
 
-                    // Visible placed tiles: existing tiles glide calmly; new tiles appear directly in place.
+                    // Visible placed tiles: existing tiles glide calmly; new tiles fade directly in place.
                     ForEach(tiles) { tile in
                         if let rect = placements[tile.id] {
                             MatchBoardTileSlot(
@@ -134,6 +149,7 @@ struct MatchBoardView: View {
                             ) {
                                 onTap(tile)
                             }
+                            .transition(.opacity)
                         }
                     }
                 }
@@ -153,6 +169,11 @@ struct MatchBoardView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: boardID) {
+            pruneStaleMeasurements()
+            placedRevision = -1
+            recomputePlacementsIfReady()
+        }
         .onChange(of: layoutRevision) {
             recomputePlacementsIfReady()
         }
@@ -160,6 +181,33 @@ struct MatchBoardView: View {
             pruneStaleMeasurements()
             recomputePlacementsIfReady()
         }
+    }
+
+    private func applyMeasuredSizes(_ reportedSizes: [UUID: CGSize]) {
+        var didChange = false
+        var resizedExistingTile = false
+
+        for (tileID, snappedSize) in reportedSizes {
+            guard snappedSize.width > 1, snappedSize.height > 1 else { continue }
+            let previousSize = measuredSizes[tileID]
+            let changed = previousSize.map {
+                abs($0.width - snappedSize.width) > 0.5
+                    || abs($0.height - snappedSize.height) > 0.5
+            } ?? true
+            if changed {
+                measuredSizes[tileID] = snappedSize
+                didChange = true
+                if previousSize != nil {
+                    resizedExistingTile = true
+                }
+            }
+        }
+
+        guard didChange else { return }
+        if resizedExistingTile {
+            placedRevision = -1
+        }
+        recomputePlacementsIfReady()
     }
 
     private func pruneStaleMeasurements() {
@@ -172,14 +220,16 @@ struct MatchBoardView: View {
         guard boardSize.width > 40, boardSize.height > 40 else { return }
 
         if tiles.isEmpty {
-            placements = [:]
+            if !placements.isEmpty {
+                placements = [:]
+            }
             placedRevision = layoutRevision
             return
         }
 
-        let needsNewLayout = placedRevision != layoutRevision
-            || tiles.contains { placements[$0.id] == nil }
-        guard needsNewLayout else { return }
+        let hasUnplacedTiles = tiles.contains { placements[$0.id] == nil }
+        let needsNewLayout = placedRevision != layoutRevision || hasUnplacedTiles
+        guard needsNewLayout, measuredSizes.count >= tiles.count else { return }
 
         var items: [ScatteredTileItem] = []
         items.reserveCapacity(tiles.count)
@@ -194,13 +244,21 @@ struct MatchBoardView: View {
         let activeIDs = Set(tiles.map(\.id))
         let previousForExisting = placements.filter { activeIDs.contains($0.key) }
 
-        placements = ScatteredPlacementEngine.placeFresh(
+        let nextPlacements = ScatteredPlacementEngine.placeFresh(
             items: items,
             previousPlacements: previousForExisting,
             in: boardSize,
             rngState: &rngState
         )
         placedRevision = layoutRevision
+
+        if hasUnplacedTiles && !reduceMotion {
+            withAnimation(.easeOut(duration: 0.18)) {
+                placements = nextPlacements
+            }
+        } else {
+            placements = nextPlacements
+        }
     }
 }
 

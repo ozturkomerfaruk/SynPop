@@ -17,9 +17,6 @@ struct LevelPlayView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverEnabled
     @State private var session: LevelSessionModel
     @State private var isAssistantOpen = false
-    @State private var visibleCallout = ""
-    @State private var isShowingCallout = false
-    @State private var calloutTask: Task<Void, Never>?
     @State private var speechTask: Task<Void, Never>?
     @State private var quizAdvanceTask: Task<Void, Never>?
     @State private var activeSpeechTaskID: UUID?
@@ -58,7 +55,7 @@ struct LevelPlayView: View {
                 onSaveCheckpoint: { saved in
                     progress.saveCheckpoint(saved)
                 },
-                onAdvanceEtapTheme: {
+                onAdvanceTheme: {
                     progress.advanceAppTheme()
                 }
             )
@@ -230,7 +227,6 @@ struct LevelPlayView: View {
                                 wrongTileIDs: session.wrongTileIDs,
                                 onTap: handleMatchTileTap
                             )
-                            .id(board.id)
                             .padding(.horizontal, 6)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .transition(.opacity)
@@ -297,34 +293,12 @@ struct LevelPlayView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .animation(reduceMotion ? .easeInOut(duration: 0.16) : .easeInOut(duration: 0.25), value: session.currentEtapIndex)
-                    .animation(reduceMotion ? .easeInOut(duration: 0.16) : .easeInOut(duration: 0.24), value: session.currentPhase)
-                    .animation(reduceMotion ? .easeInOut(duration: 0.16) : .easeInOut(duration: 0.24), value: session.currentMatchData?.id)
+                    .animation(reduceMotion ? .easeInOut(duration: 0.16) : .easeInOut(duration: 0.24), value: stageTransitionKey)
                     .animation(reduceMotion ? .easeInOut(duration: 0.20) : .spring(response: 0.42, dampingFraction: 0.78), value: session.isLevelComplete)
                 }
                 .padding(.top, 4)
                 .padding(.bottom, 2)
                 .frame(maxWidth: 680, maxHeight: .infinity)
-
-                if isShowingCallout && !session.isLevelComplete {
-                    Text(visibleCallout)
-                        .font(.system(size: 14, weight: .black, design: .rounded))
-                        .foregroundStyle(activeTheme.primary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background {
-                            Capsule()
-                                .fill(activeTheme.surfaceElevated(for: colorScheme))
-                                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: 8, y: 2)
-                                .overlay {
-                                    Capsule()
-                                        .strokeBorder(activeTheme.primary.opacity(0.6), lineWidth: 1.2)
-                                }
-                        }
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .padding(.top, 50)
-                        .transition(.scale(scale: 0.85).combined(with: .opacity))
-                        .allowsHitTesting(false)
-                }
 
                 PopBurstView(
                     trigger: session.popBurstTrigger,
@@ -333,7 +307,6 @@ struct LevelPlayView: View {
                 )
             }
         }
-        .onChange(of: session.popCalloutID, triggerCallout)
         .onChange(of: session.isLevelComplete, handleLevelCompletion)
         .onChange(of: session.activeQuizQuestion?.id, initial: true) {
             handleQuizQuestionChange()
@@ -358,7 +331,6 @@ struct LevelPlayView: View {
             handleScenePhaseChange(newPhase)
         }
         .onDisappear {
-            calloutTask?.cancel()
             quizAdvanceTask?.cancel()
             quizAdvanceTask = nil
             cancelSpeech()
@@ -386,6 +358,21 @@ struct LevelPlayView: View {
         reduceMotion ? reduceMotionAutoSpeakDelayMilliseconds : autoSpeakDelayMilliseconds
     }
 
+    private var stageTransitionKey: String {
+        switch session.currentPhase {
+        case .match, .matchMistakeReview:
+            return "match"
+        case .quiz:
+            return "quiz"
+        case .quizMistakeReview:
+            return "quizReview"
+        case .oddOneOut:
+            return "oddOneOut"
+        case .oddOneOutMistakeReview:
+            return "oddOneOutReview"
+        }
+    }
+
     private var modeBadgeAnimationID: String {
         "\(session.currentMode.rawValue)-theme-\(progress.activeThemeIndex)"
     }
@@ -400,24 +387,6 @@ struct LevelPlayView: View {
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
-        }
-    }
-
-    private func triggerCallout() {
-        guard !session.popCallout.isEmpty else { return }
-        calloutTask?.cancel()
-        visibleCallout = session.popCallout
-
-        withAnimation(.easeOut(duration: 0.2)) {
-            isShowingCallout = true
-        }
-
-        calloutTask = Task {
-            try? await Task.sleep(for: .milliseconds(900))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.2)) {
-                isShowingCallout = false
-            }
         }
     }
 
@@ -688,7 +657,6 @@ struct LevelPlayView: View {
 
     private func closeLevel() {
         isAssistantOpen = false
-        calloutTask?.cancel()
         quizAdvanceTask?.cancel()
         quizAdvanceTask = nil
         cancelSpeech()

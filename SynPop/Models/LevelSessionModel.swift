@@ -15,7 +15,7 @@ final class LevelSessionModel {
     let level: GameLevel
     private let library: WordLibrary
     private let onSaveCheckpoint: (LevelCheckpoint) -> Void
-    private let onAdvanceEtapTheme: () -> Void
+    private let onAdvanceTheme: () -> Void
 
     private let targetVisiblePairs = 7
     private let quizReviewMasteryHits = 1
@@ -92,8 +92,6 @@ final class LevelSessionModel {
     private(set) var isLevelComplete = false
 
     private(set) var popBurstTrigger = 0
-    private(set) var popCallout = ""
-    private(set) var popCalloutID = 0
 
     private var transitionTask: Task<Void, Never>?
     private var wrongResetTask: Task<Void, Never>?
@@ -103,12 +101,12 @@ final class LevelSessionModel {
         library: WordLibrary,
         checkpoint: LevelCheckpoint? = nil,
         onSaveCheckpoint: @escaping (LevelCheckpoint) -> Void = { _ in },
-        onAdvanceEtapTheme: @escaping () -> Void = {}
+        onAdvanceTheme: @escaping () -> Void = {}
     ) {
         self.level = level
         self.library = library
         self.onSaveCheckpoint = onSaveCheckpoint
-        self.onAdvanceEtapTheme = onAdvanceEtapTheme
+        self.onAdvanceTheme = onAdvanceTheme
 
         if let checkpoint, startFromCheckpoint(checkpoint) {
             return
@@ -1058,8 +1056,8 @@ final class LevelSessionModel {
 
     private func advanceMatchSubPhaseOrEnterQuiz() {
         if currentMatchPhaseIndex + 1 < currentEtapMatchPhases.count {
-            let finishedPhaseNumber = currentMatchPhaseIndex + 1
             let nextIndex = currentMatchPhaseIndex + 1
+            onAdvanceTheme()
             savePhaseCheckpoint(
                 etapIndex: currentEtapIndex,
                 stage: .match,
@@ -1067,8 +1065,6 @@ final class LevelSessionModel {
                 stageSubPhaseCount: currentEtapMatchPhases.count,
                 savedStagePhases: serializeMatchPhases(currentEtapMatchPhases)
             )
-            popCallout = "FAZ \(finishedPhaseNumber) KAYDEDİLDİ!"
-            popCalloutID += 1
             startMatchSubPhase(at: nextIndex)
         } else {
             let previousEtapIndex = currentEtapIndex
@@ -1077,6 +1073,7 @@ final class LevelSessionModel {
 
             switch currentPhase {
             case .quiz:
+                onAdvanceTheme()
                 savePhaseCheckpoint(
                     etapIndex: currentEtapIndex,
                     stage: .quiz,
@@ -1084,9 +1081,8 @@ final class LevelSessionModel {
                     stageSubPhaseCount: currentEtapQuizPhases.count,
                     savedStagePhases: nil
                 )
-                popCallout = "EŞLEŞTİR KAYDEDİLDİ!"
-                popCalloutID += 1
             case .oddOneOut:
+                onAdvanceTheme()
                 savePhaseCheckpoint(
                     etapIndex: currentEtapIndex,
                     stage: .oddOneOut,
@@ -1094,8 +1090,6 @@ final class LevelSessionModel {
                     stageSubPhaseCount: currentEtapOddOneOutPhases.count,
                     savedStagePhases: nil
                 )
-                popCallout = "EŞLEŞTİR KAYDEDİLDİ!"
-                popCalloutID += 1
             case .match, .matchMistakeReview, .quizMistakeReview, .oddOneOutMistakeReview:
                 break
             }
@@ -1203,8 +1197,8 @@ final class LevelSessionModel {
 
     private func advanceQuizSubPhaseOrEnterOddOneOut() {
         if currentQuizPhaseIndex + 1 < currentEtapQuizPhases.count {
-            let finishedPhaseNumber = currentQuizPhaseIndex + 1
             let nextIndex = currentQuizPhaseIndex + 1
+            onAdvanceTheme()
             savePhaseCheckpoint(
                 etapIndex: currentEtapIndex,
                 stage: .quiz,
@@ -1212,8 +1206,6 @@ final class LevelSessionModel {
                 stageSubPhaseCount: currentEtapQuizPhases.count,
                 savedStagePhases: serializeQuizPhases(currentEtapQuizPhases)
             )
-            popCallout = "FAZ \(finishedPhaseNumber) KAYDEDİLDİ!"
-            popCalloutID += 1
             startQuizSubPhase(at: nextIndex)
         } else {
             let previousEtapIndex = currentEtapIndex
@@ -1223,6 +1215,7 @@ final class LevelSessionModel {
                   currentPhase == .oddOneOut else {
                 return
             }
+            onAdvanceTheme()
             savePhaseCheckpoint(
                 etapIndex: currentEtapIndex,
                 stage: .oddOneOut,
@@ -1230,8 +1223,6 @@ final class LevelSessionModel {
                 stageSubPhaseCount: currentEtapOddOneOutPhases.count,
                 savedStagePhases: nil
             )
-            popCallout = "SEÇ KAYDEDİLDİ!"
-            popCalloutID += 1
         }
     }
 
@@ -1380,8 +1371,8 @@ final class LevelSessionModel {
 
     private func advanceOddOneOutSubPhaseOrCompleteEtap() {
         if currentOddOneOutPhaseIndex + 1 < currentEtapOddOneOutPhases.count {
-            let finishedPhaseNumber = currentOddOneOutPhaseIndex + 1
             let nextIndex = currentOddOneOutPhaseIndex + 1
+            onAdvanceTheme()
             savePhaseCheckpoint(
                 etapIndex: currentEtapIndex,
                 stage: .oddOneOut,
@@ -1389,8 +1380,6 @@ final class LevelSessionModel {
                 stageSubPhaseCount: currentEtapOddOneOutPhases.count,
                 savedStagePhases: serializeOddOneOutPhases(currentEtapOddOneOutPhases)
             )
-            popCallout = "FAZ \(finishedPhaseNumber) KAYDEDİLDİ!"
-            popCalloutID += 1
             startOddOneOutSubPhase(at: nextIndex)
         } else {
             completeCurrentEtap()
@@ -1490,7 +1479,7 @@ final class LevelSessionModel {
 
     private func completeCurrentEtap() {
         cancelPendingTasks()
-        onAdvanceEtapTheme()
+        onAdvanceTheme()
 
         let finishedEtapNumber = currentEtapIndex + 1
         if currentEtapIndex + 1 < etaps.count {
@@ -1502,9 +1491,6 @@ final class LevelSessionModel {
                 stageSubPhaseCount: nextEtapMatchPhaseCount,
                 savedStagePhases: nil
             )
-
-            popCallout = "ETAP \(finishedEtapNumber) KAYDEDİLDİ!"
-            popCalloutID += 1
 
             currentEtapIndex += 1
             prepareCurrentEtap()
