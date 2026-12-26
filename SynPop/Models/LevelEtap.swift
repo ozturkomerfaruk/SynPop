@@ -3,6 +3,11 @@ import Foundation
 struct LevelEtap: Identifiable, Equatable {
     let id: UUID
     let number: Int
+    /// Immutable full slice of groups belonging to this etap (used for flashcard screening,
+    /// distractor/intruder pools, and checkpoint validation).
+    let allGroups: [SynonymGroup]
+    /// Active practice groups played in Match/Quiz/Odd-One-Out (equals `allGroups` in Daily,
+    /// or the flashcard "Bilmiyorum" basket subset in normal levels).
     let groups: [SynonymGroup]
     let matchPhases: [MatchStageData]
     let quizQuestionCount: Int
@@ -12,6 +17,7 @@ struct LevelEtap: Identifiable, Equatable {
 
     init(
         number: Int,
+        allGroups: [SynonymGroup]? = nil,
         groups: [SynonymGroup],
         matchPhases: [MatchStageData],
         quizQuestionCount: Int,
@@ -21,6 +27,7 @@ struct LevelEtap: Identifiable, Equatable {
     ) {
         self.id = UUID()
         self.number = number
+        self.allGroups = allGroups ?? groups
         self.groups = groups
         self.matchPhases = matchPhases
         self.quizQuestionCount = quizQuestionCount

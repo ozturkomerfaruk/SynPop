@@ -4,6 +4,7 @@ import UIKit
 
 struct TrailingDrawerPanGesture: UIGestureRecognizerRepresentable {
     let isDrawerOpen: Bool
+    var isEdgeOpenEnabled: Bool = true
     let containerWidth: CGFloat
     let edgeActivationWidth: CGFloat
     let onBegan: (_ startedOpen: Bool) -> Void
@@ -71,6 +72,7 @@ struct TrailingDrawerPanGesture: UIGestureRecognizerRepresentable {
 
     private func updateCoordinator(_ coordinator: Coordinator) {
         coordinator.isDrawerOpen = isDrawerOpen
+        coordinator.isEdgeOpenEnabled = isEdgeOpenEnabled
         coordinator.containerWidth = containerWidth
         coordinator.edgeActivationWidth = edgeActivationWidth
     }
@@ -78,6 +80,7 @@ struct TrailingDrawerPanGesture: UIGestureRecognizerRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         let converter: CoordinateSpaceConverter
         var isDrawerOpen = false
+        var isEdgeOpenEnabled = true
         var containerWidth: CGFloat = 0
         var edgeActivationWidth: CGFloat = 32
         var touchDownLocalX: CGFloat?
@@ -94,6 +97,11 @@ struct TrailingDrawerPanGesture: UIGestureRecognizerRepresentable {
             if isDrawerOpen {
                 touchDownLocalX = nil
                 return !Self.isInsideTextInput(touch.view)
+            }
+
+            guard isEdgeOpenEnabled else {
+                touchDownLocalX = nil
+                return false
             }
 
             let globalPoint = touch.location(in: nil)

@@ -1,6 +1,8 @@
 import Foundation
 
 enum EtapPhase: Equatable {
+    case flashcard
+    case flashcardSummary
     case match
     case matchMistakeReview
     case quiz
@@ -10,6 +12,8 @@ enum EtapPhase: Equatable {
 
     var mode: GameMode {
         switch self {
+        case .flashcard: .flashcard
+        case .flashcardSummary: .basket
         case .match: .match
         case .matchMistakeReview: .review
         case .quiz: .quiz
@@ -17,6 +21,10 @@ enum EtapPhase: Equatable {
         case .oddOneOut: .oddOneOut
         case .oddOneOutMistakeReview: .review
         }
+    }
+
+    var isFlashcardStage: Bool {
+        self == .flashcard || self == .flashcardSummary
     }
 
     var isMatchStage: Bool {

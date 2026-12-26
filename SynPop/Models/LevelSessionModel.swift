@@ -15,9 +15,11 @@ final class LevelSessionModel {
     let level: GameLevel
     private let library: WordLibrary
     private let onSaveCheckpoint: (LevelCheckpoint) -> Void
+    private let onClearCheckpoint: () -> Void
     private let onAdvanceTheme: () -> Void
 
     private let targetVisiblePairs = 7
+    private let minimumMatchGroupCount = 3
     private let quizReviewMasteryHits = 1
     private let oddOneOutReviewMasteryHits = 1
 
@@ -25,6 +27,15 @@ final class LevelSessionModel {
     private(set) var etaps: [LevelEtap] = []
     private(set) var currentEtapIndex = 0
     private(set) var currentPhase: EtapPhase = .match
+
+    // Flashcard screening state (normal levels only; Daily skips directly to Match)
+    private(set) var flashcardRemainingCards: [FlashcardCard] = []
+    private(set) var flashcardInitialCardCount = 0
+    private(set) var flashcardUnknownGroupIDs: [String] = []
+    private(set) var isCurrentFlashcardFlipped = false
+    private var flashcardUndoStack: [FlashcardHistorySnapshot] = []
+    private(set) var levelKnownGroupCount = 0
+    private(set) var levelPracticedGroupCount = 0
 
     // Streaming Match state (multi-phase per game)
     private var currentEtapMatchPhases: [MatchStageData] = []
@@ -101,11 +112,13 @@ final class LevelSessionModel {
         library: WordLibrary,
         checkpoint: LevelCheckpoint? = nil,
         onSaveCheckpoint: @escaping (LevelCheckpoint) -> Void = { _ in },
+        onClearCheckpoint: @escaping () -> Void = {},
         onAdvanceTheme: @escaping () -> Void = {}
     ) {
         self.level = level
         self.library = library
         self.onSaveCheckpoint = onSaveCheckpoint
+        self.onClearCheckpoint = onClearCheckpoint
         self.onAdvanceTheme = onAdvanceTheme
 
         if let checkpoint, startFromCheckpoint(checkpoint) {
@@ -115,6 +128,10 @@ final class LevelSessionModel {
         restart()
     }
 
+    var usesFlashcardScreening: Bool {
+        !level.isDaily
+    }
+
     var currentEtap: LevelEtap? {
         guard !isLevelComplete, etaps.indices.contains(currentEtapIndex) else { return nil }
         return etaps[currentEtapIndex]
@@ -122,6 +139,67 @@ final class LevelSessionModel {
 
     var currentMode: GameMode {
         currentPhase.mode
+    }
+
+    var currentFlashcard: FlashcardCard? {
+        guard !isLevelComplete, currentPhase == .flashcard else { return nil }
+        return flashcardRemainingCards.first
+    }
+
+    var nextFlashcard: FlashcardCard? {
+        guard !isLevelComplete, currentPhase == .flashcard, flashcardRemainingCards.count > 1 else {
+            return nil
+        }
+        return flashcardRemainingCards[1]
+    }
+
+    var canUndoFlashcard: Bool {
+        !isLevelComplete && currentPhase == .flashcard && !flashcardUndoStack.isEmpty
+    }
+
+    var flashcardUnknownGroups: [SynonymGroup] {
+        guard let etap = currentEtap else { return [] }
+        let unknownSet = Set(flashcardUnknownGroupIDs)
+        return etap.allGroups.filter { unknownSet.contains($0.id) }
+    }
+
+    var flashcardKnownGroups: [SynonymGroup] {
+        guard let etap = currentEtap else { return [] }
+        let unknownSet = Set(flashcardUnknownGroupIDs)
+        return etap.allGroups.filter { !unknownSet.contains($0.id) }
+    }
+
+    var flashcardConfirmedKnownGroupCount: Int {
+        guard let etap = currentEtap else { return 0 }
+        let unknownSet = Set(flashcardUnknownGroupIDs)
+        let pendingGroupIDs = Set(flashcardRemainingCards.map(\.group.id))
+        return etap.allGroups.count { group in
+            !unknownSet.contains(group.id) && !pendingGroupIDs.contains(group.id)
+        }
+    }
+
+    var flashcardUnknownGroupCount: Int {
+        flashcardUnknownGroupIDs.count
+    }
+
+    var flashcardRemainingCardCount: Int {
+        flashcardRemainingCards.count
+    }
+
+    var flashcardWillSkipMatch: Bool {
+        flashcardUnknownGroupIDs.count < minimumMatchGroupCount
+    }
+
+    var hasNextEtap: Bool {
+        currentEtapIndex + 1 < etaps.count
+    }
+
+    var nextEtapNumber: Int? {
+        hasNextEtap ? currentEtapIndex + 2 : nil
+    }
+
+    var totalLevelGroupCount: Int {
+        etaps.reduce(0) { $0 + $1.allGroups.count }
     }
 
     var isMatchMistakeReview: Bool {
@@ -137,7 +215,7 @@ final class LevelSessionModel {
             return currentEtapMatchPhases[currentMatchPhaseIndex]
         case .matchMistakeReview:
             return matchReviewStageData
-        case .quiz, .quizMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
+        case .flashcard, .flashcardSummary, .quiz, .quizMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
             return nil
         }
     }
@@ -145,6 +223,8 @@ final class LevelSessionModel {
     var activeGamePhaseProgress: (currentIndex: Int, totalCount: Int)? {
         guard !isLevelComplete else { return nil }
         switch currentPhase {
+        case .flashcard, .flashcardSummary:
+            return nil
         case .match, .matchMistakeReview:
             guard !currentEtapMatchPhases.isEmpty else { return nil }
             return (currentMatchPhaseIndex, currentEtapMatchPhases.count)
@@ -159,7 +239,7 @@ final class LevelSessionModel {
 
     var activeQuizQuestion: QuizQuestion? {
         switch currentPhase {
-        case .match, .matchMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
+        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
             return nil
         case .quiz:
             guard !isLevelComplete,
@@ -186,7 +266,7 @@ final class LevelSessionModel {
 
     var activeOddOneOutQuestion: OddOneOutQuestion? {
         switch currentPhase {
-        case .match, .matchMistakeReview, .quiz, .quizMistakeReview:
+        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .quiz, .quizMistakeReview:
             return nil
         case .oddOneOut:
             guard !isLevelComplete,
@@ -225,6 +305,26 @@ final class LevelSessionModel {
         }
 
         switch currentPhase {
+        case .flashcard:
+            return AssistantContextKey(
+                sessionID: sessionID,
+                etapIndex: currentEtapIndex,
+                phase: currentPhase,
+                gameSubPhaseIndex: 0,
+                isLevelComplete: false,
+                stageID: currentFlashcard?.id,
+                visibleTileIDs: []
+            )
+        case .flashcardSummary:
+            return AssistantContextKey(
+                sessionID: sessionID,
+                etapIndex: currentEtapIndex,
+                phase: currentPhase,
+                gameSubPhaseIndex: 0,
+                isLevelComplete: false,
+                stageID: currentEtap?.id,
+                visibleTileIDs: []
+            )
         case .match, .matchMistakeReview:
             return AssistantContextKey(
                 sessionID: sessionID,
@@ -266,7 +366,7 @@ final class LevelSessionModel {
         case .oddOneOutMistakeReview:
             guard let id = currentOddOneOutReviewItemID else { return nil }
             return oddOneOutReviewItems.first { $0.id == id }
-        case .match, .matchMistakeReview, .quiz, .oddOneOut:
+        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .quiz, .oddOneOut:
             return nil
         }
     }
@@ -304,24 +404,55 @@ final class LevelSessionModel {
 
         let priorEtapPhases = etaps[..<currentEtapIndex].reduce(0) { $0 + $1.totalPhaseCount }
         let activeEtap = etaps[currentEtapIndex]
-        let completedInCurrentEtap: Int
-
-        switch currentPhase {
-        case .match, .matchMistakeReview:
-            completedInCurrentEtap = min(max(currentMatchPhaseIndex, 0), activeEtap.matchPhaseCount)
-        case .quiz, .quizMistakeReview:
-            completedInCurrentEtap = activeEtap.matchPhaseCount
-                + min(max(currentQuizPhaseIndex, 0), activeEtap.quizPhaseCount)
-        case .oddOneOut, .oddOneOutMistakeReview:
-            completedInCurrentEtap = activeEtap.matchPhaseCount
-                + activeEtap.quizPhaseCount
-                + min(max(currentOddOneOutPhaseIndex, 0), activeEtap.oddOneOutPhaseCount)
-        }
+        let completedInCurrentEtap = completedPracticePhases(in: activeEtap)
 
         return min(total, priorEtapPhases + completedInCurrentEtap)
     }
 
+    private func completedPracticePhases(in activeEtap: LevelEtap) -> Int {
+        switch currentPhase {
+        case .flashcard, .flashcardSummary:
+            return 0
+        case .match, .matchMistakeReview:
+            return min(max(currentMatchPhaseIndex, 0), activeEtap.matchPhaseCount)
+        case .quiz, .quizMistakeReview:
+            return activeEtap.matchPhaseCount
+                + min(max(currentQuizPhaseIndex, 0), activeEtap.quizPhaseCount)
+        case .oddOneOut, .oddOneOutMistakeReview:
+            return activeEtap.matchPhaseCount
+                + activeEtap.quizPhaseCount
+                + min(max(currentOddOneOutPhaseIndex, 0), activeEtap.oddOneOutPhaseCount)
+        }
+    }
+
     var progressFraction: Double {
+        if isLevelComplete { return 1.0 }
+
+        if usesFlashcardScreening {
+            guard !etaps.isEmpty, etaps.indices.contains(currentEtapIndex) else { return 0 }
+            let etapCount = Double(etaps.count)
+            let baseProgress = Double(currentEtapIndex) / etapCount
+            let etapSlice = 1.0 / etapCount
+            let flashcardWeight = 0.40
+
+            switch currentPhase {
+            case .flashcard:
+                let doneCards = max(0, flashcardInitialCardCount - flashcardRemainingCards.count)
+                let cardRatio = flashcardInitialCardCount > 0
+                    ? Double(doneCards) / Double(flashcardInitialCardCount)
+                    : 1.0
+                return min(1.0, baseProgress + etapSlice * (flashcardWeight * cardRatio))
+            case .flashcardSummary:
+                return min(1.0, baseProgress + etapSlice * flashcardWeight)
+            case .match, .matchMistakeReview, .quiz, .quizMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
+                let activeEtap = etaps[currentEtapIndex]
+                let practicePhases = max(1, activeEtap.totalPhaseCount)
+                let donePracticePhases = completedPracticePhases(in: activeEtap)
+                let gameRatio = Double(donePracticePhases) / Double(practicePhases)
+                return min(1.0, baseProgress + etapSlice * (flashcardWeight + (1.0 - flashcardWeight) * gameRatio))
+            }
+        }
+
         let total = totalPhaseCount
         guard total > 0 else { return 0 }
         return Double(completedPhaseCount) / Double(total)
@@ -367,9 +498,171 @@ final class LevelSessionModel {
         streak = 0
         maxStreak = 0
         mistakes = 0
+        levelKnownGroupCount = 0
+        levelPracticedGroupCount = 0
+        resetFlashcardState()
         isLevelComplete = false
 
         prepareCurrentEtap()
+    }
+
+    // MARK: - Flashcard Screening Handlers (Normal Levels)
+
+    func flipCurrentFlashcard() {
+        guard currentPhase == .flashcard, currentFlashcard != nil else { return }
+        isCurrentFlashcardFlipped.toggle()
+    }
+
+    func swipeCurrentFlashcard(_ direction: FlashcardSwipeDirection) {
+        guard currentPhase == .flashcard,
+              let card = flashcardRemainingCards.first else {
+            return
+        }
+
+        flashcardUndoStack.append(
+            FlashcardHistorySnapshot(
+                remainingCards: flashcardRemainingCards,
+                unknownGroupIDs: flashcardUnknownGroupIDs
+            )
+        )
+        isCurrentFlashcardFlipped = false
+        flashcardRemainingCards.removeFirst()
+
+        switch direction {
+        case .known:
+            // Strict per-word screening: only this single card is dismissed.
+            // Sibling words from the same group stay in the deck so every word is verified.
+            break
+        case .unknown:
+            if !flashcardUnknownGroupIDs.contains(card.group.id) {
+                flashcardUnknownGroupIDs.append(card.group.id)
+            }
+            // The whole group is now in the basket; prune any remaining sibling cards from the queue.
+            flashcardRemainingCards.removeAll { $0.group.id == card.group.id }
+        }
+
+        if flashcardRemainingCards.isEmpty {
+            currentPhase = .flashcardSummary
+            saveFlashcardSummaryCheckpoint()
+        } else {
+            saveFlashcardDeckCheckpoint()
+        }
+    }
+
+    func undoLastFlashcard() {
+        guard currentPhase == .flashcard,
+              let snapshot = flashcardUndoStack.popLast() else {
+            return
+        }
+
+        flashcardRemainingCards = snapshot.remainingCards
+        flashcardUnknownGroupIDs = snapshot.unknownGroupIDs
+        isCurrentFlashcardFlipped = false
+
+        if currentEtapIndex == 0 && flashcardRemainingCards.count >= flashcardInitialCardCount {
+            onClearCheckpoint()
+        } else {
+            saveFlashcardDeckCheckpoint()
+        }
+    }
+
+    func toggleBasketMembership(for groupID: String) {
+        guard currentPhase == .flashcardSummary,
+              let etap = currentEtap,
+              etap.allGroups.contains(where: { $0.id == groupID }) else {
+            return
+        }
+
+        if let existingIndex = flashcardUnknownGroupIDs.firstIndex(of: groupID) {
+            flashcardUnknownGroupIDs.remove(at: existingIndex)
+        } else {
+            flashcardUnknownGroupIDs.append(groupID)
+        }
+        saveFlashcardSummaryCheckpoint()
+    }
+
+    func startPracticeFromFlashcardSummary() {
+        guard currentPhase == .flashcardSummary,
+              let etap = currentEtap else {
+            return
+        }
+
+        let practiceGroups = flashcardUnknownGroups
+        let knownCount = max(0, etap.allGroups.count - practiceGroups.count)
+        levelKnownGroupCount += knownCount
+        levelPracticedGroupCount += practiceGroups.count
+        resetFlashcardState()
+
+        guard !practiceGroups.isEmpty else {
+            etaps[currentEtapIndex] = LevelEtap(
+                number: etap.number,
+                allGroups: etap.allGroups,
+                groups: [],
+                matchPhases: [],
+                quizQuestionCount: 0,
+                quizPhaseCount: 0,
+                oddOneOutQuestionCount: 0,
+                oddOneOutPhaseCount: 0
+            )
+            completeCurrentEtap()
+            return
+        }
+
+        let updatedEtap = makePracticeEtap(
+            number: etap.number,
+            allGroups: etap.allGroups,
+            practiceGroups: practiceGroups
+        )
+        etaps[currentEtapIndex] = updatedEtap
+        totalSteps = max(1, completedSteps + etaps[currentEtapIndex...].reduce(0) { $0 + $1.baseStepCount })
+
+        onAdvanceTheme()
+
+        if !updatedEtap.matchPhases.isEmpty {
+            currentEtapMatchPhases = updatedEtap.matchPhases
+            savePhaseCheckpoint(
+                etapIndex: currentEtapIndex,
+                stage: .match,
+                subPhaseIndex: 0,
+                stageSubPhaseCount: updatedEtap.matchPhases.count,
+                savedStagePhases: nil
+            )
+            startMatchSubPhase(at: 0)
+        } else if updatedEtap.quizQuestionCount > 0 {
+            let previousEtapIndex = currentEtapIndex
+            enterQuizPhase()
+            guard !isLevelComplete, currentEtapIndex == previousEtapIndex else { return }
+            if currentPhase == .quiz {
+                savePhaseCheckpoint(
+                    etapIndex: currentEtapIndex,
+                    stage: .quiz,
+                    subPhaseIndex: 0,
+                    stageSubPhaseCount: currentEtapQuizPhases.count,
+                    savedStagePhases: nil
+                )
+            } else if currentPhase == .oddOneOut {
+                savePhaseCheckpoint(
+                    etapIndex: currentEtapIndex,
+                    stage: .oddOneOut,
+                    subPhaseIndex: 0,
+                    stageSubPhaseCount: currentEtapOddOneOutPhases.count,
+                    savedStagePhases: nil
+                )
+            }
+        } else if updatedEtap.oddOneOutQuestionCount > 0 {
+            let previousEtapIndex = currentEtapIndex
+            enterOddOneOutPhase()
+            guard !isLevelComplete, currentEtapIndex == previousEtapIndex, currentPhase == .oddOneOut else { return }
+            savePhaseCheckpoint(
+                etapIndex: currentEtapIndex,
+                stage: .oddOneOut,
+                subPhaseIndex: 0,
+                stageSubPhaseCount: currentEtapOddOneOutPhases.count,
+                savedStagePhases: nil
+            )
+        } else {
+            completeCurrentEtap()
+        }
     }
 
     @discardableResult
@@ -422,7 +715,7 @@ final class LevelSessionModel {
             return handleStandardQuizSelection(option, deferAdvance: deferAdvance)
         case .quizMistakeReview:
             return handleMistakeReviewSelection(option, deferAdvance: deferAdvance)
-        case .match, .matchMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
+        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
             return .ignored
         }
     }
@@ -437,7 +730,7 @@ final class LevelSessionModel {
             advanceStandardQuizNow()
         case .quizMistakeReview:
             advanceReviewQuizNow()
-        case .match, .matchMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
+        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
             break
         }
     }
@@ -449,7 +742,7 @@ final class LevelSessionModel {
             return handleStandardOddOneOutSelection(term)
         case .oddOneOutMistakeReview:
             return handleOddOneOutReviewSelection(term)
-        case .match, .matchMistakeReview, .quiz, .quizMistakeReview:
+        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .quiz, .quizMistakeReview:
             return .ignored
         }
     }
@@ -486,11 +779,18 @@ final class LevelSessionModel {
         resetOddOneOutState()
 
         totalSteps = max(1, etaps.reduce(0) { $0 + $1.baseStepCount })
-        let priorEtapSteps = etaps[..<currentEtapIndex].reduce(0) { $0 + $1.baseStepCount }
-        completedSteps = min(totalSteps, max(priorEtapSteps, checkpoint.completedSteps))
+        if usesFlashcardScreening {
+            completedSteps = max(0, checkpoint.completedSteps)
+        } else {
+            let priorEtapSteps = etaps[..<currentEtapIndex].reduce(0) { $0 + $1.baseStepCount }
+            completedSteps = min(totalSteps, max(priorEtapSteps, checkpoint.completedSteps))
+        }
         mistakes = max(0, checkpoint.mistakes)
         maxStreak = max(0, checkpoint.maxStreak)
         streak = max(0, checkpoint.streak)
+        levelKnownGroupCount = checkpoint.levelKnownGroupCount
+        levelPracticedGroupCount = checkpoint.levelPracticedGroupCount
+        resetFlashcardState()
         isLevelComplete = false
 
         restoreActiveStage(from: checkpoint)
@@ -503,12 +803,84 @@ final class LevelSessionModel {
             return
         }
 
+        let baseEtap = etaps[currentEtapIndex]
+
+        if usesFlashcardScreening {
+            switch checkpoint.resumeStage {
+            case .flashcard:
+                if let savedCards = checkpoint.flashcardRemainingCards,
+                   let restoredCards = resolveSavedFlashcards(savedCards, in: baseEtap.allGroups),
+                   !restoredCards.isEmpty {
+                    let validGroupIDs = Set(baseEtap.allGroups.map(\.id))
+                    var seenUnknown: Set<String> = []
+                    let restoredUnknownIDs = (checkpoint.flashcardUnknownGroupIDs ?? []).filter {
+                        validGroupIDs.contains($0) && seenUnknown.insert($0).inserted
+                    }
+                    flashcardRemainingCards = restoredCards
+                    flashcardInitialCardCount = max(
+                        restoredCards.count,
+                        checkpoint.flashcardInitialCardCount ?? restoredCards.count
+                    )
+                    flashcardUnknownGroupIDs = restoredUnknownIDs
+                    flashcardUndoStack = []
+                    isCurrentFlashcardFlipped = false
+                    currentPhase = .flashcard
+                } else {
+                    enterFlashcardPhase(for: baseEtap)
+                }
+                return
+
+            case .flashcardSummary:
+                let validGroupIDs = Set(baseEtap.allGroups.map(\.id))
+                var seenUnknown: Set<String> = []
+                let restoredUnknownIDs = (checkpoint.flashcardUnknownGroupIDs ?? []).filter {
+                    validGroupIDs.contains($0) && seenUnknown.insert($0).inserted
+                }
+                flashcardRemainingCards = []
+                flashcardInitialCardCount = max(
+                    1,
+                    checkpoint.flashcardInitialCardCount ?? baseEtap.allGroups.reduce(0) { $0 + $1.terms.count }
+                )
+                flashcardUnknownGroupIDs = restoredUnknownIDs
+                flashcardUndoStack = []
+                isCurrentFlashcardFlipped = false
+                currentPhase = .flashcardSummary
+                return
+
+            case .match, .quiz, .oddOneOut:
+                if checkpoint.resumeStage == .match
+                    && checkpoint.resumeSubPhaseIndex == 0
+                    && checkpoint.activeEtapPracticeGroupIDs == nil {
+                    // Legacy pre-flashcard etap-start checkpoint on a normal level.
+                    enterFlashcardPhase(for: baseEtap)
+                    return
+                }
+
+                if let practiceIDs = checkpoint.activeEtapPracticeGroupIDs {
+                    let practiceIDSet = Set(practiceIDs)
+                    let practiceGroups = baseEtap.allGroups.filter { practiceIDSet.contains($0.id) }
+                    guard !practiceGroups.isEmpty else {
+                        enterFlashcardPhase(for: baseEtap)
+                        return
+                    }
+                    etaps[currentEtapIndex] = makePracticeEtap(
+                        number: baseEtap.number,
+                        allGroups: baseEtap.allGroups,
+                        practiceGroups: practiceGroups
+                    )
+                }
+            }
+        }
+
         let etap = etaps[currentEtapIndex]
 
         switch checkpoint.resumeStage {
+        case .flashcard, .flashcardSummary:
+            prepareCurrentEtap()
+
         case .match:
             guard checkpoint.resumeSubPhaseIndex > 0 else {
-                prepareCurrentEtap()
+                preparePracticeMatchStage(for: etap)
                 return
             }
 
@@ -528,6 +900,7 @@ final class LevelSessionModel {
                 }
                 etaps[currentEtapIndex] = LevelEtap(
                     number: etap.number,
+                    allGroups: etap.allGroups,
                     groups: etap.groups,
                     matchPhases: restoredMatchPhases,
                     quizQuestionCount: etap.quizQuestionCount,
@@ -540,7 +913,7 @@ final class LevelSessionModel {
                 return
             }
 
-            prepareCurrentEtap()
+            preparePracticeMatchStage(for: etap)
             if currentEtapMatchPhases.indices.contains(checkpoint.resumeSubPhaseIndex) {
                 startMatchSubPhase(at: checkpoint.resumeSubPhaseIndex)
             }
@@ -566,6 +939,7 @@ final class LevelSessionModel {
                 }
                 etaps[currentEtapIndex] = LevelEtap(
                     number: etap.number,
+                    allGroups: etap.allGroups,
                     groups: etap.groups,
                     matchPhases: etap.matchPhases,
                     quizQuestionCount: etap.quizQuestionCount,
@@ -592,7 +966,7 @@ final class LevelSessionModel {
             if let savedPhases = checkpoint.savedStagePhases,
                let restoredBuckets = resolveSavedPhaseBuckets(savedPhases, in: etap.groups),
                restoredBuckets.indices.contains(checkpoint.resumeSubPhaseIndex) {
-                let etapPool = makeTermPool(from: etap.groups)
+                let etapPool = makeTermPool(from: etap.allGroups)
                 var intruderUsageCounts: [String: Int] = [:]
                 let restoredOddPhases = restoredBuckets.map { entries -> [OddOneOutQuestion] in
                     var questions: [OddOneOutQuestion] = []
@@ -614,6 +988,7 @@ final class LevelSessionModel {
                    !restoredOddPhases[checkpoint.resumeSubPhaseIndex].isEmpty {
                     etaps[currentEtapIndex] = LevelEtap(
                         number: etap.number,
+                        allGroups: etap.allGroups,
                         groups: etap.groups,
                         matchPhases: etap.matchPhases,
                         quizQuestionCount: etap.quizQuestionCount,
@@ -632,6 +1007,83 @@ final class LevelSessionModel {
                 startOddOneOutSubPhase(at: checkpoint.resumeSubPhaseIndex)
             }
         }
+    }
+
+    private func resolveSavedFlashcards(
+        _ savedCards: [LevelCheckpoint.SavedFlashcard],
+        in groups: [SynonymGroup]
+    ) -> [FlashcardCard]? {
+        guard !savedCards.isEmpty else { return nil }
+        let groupsByID = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, $0) })
+        var cards: [FlashcardCard] = []
+        cards.reserveCapacity(savedCards.count)
+
+        for saved in savedCards {
+            guard let group = groupsByID[saved.groupID],
+                  let frontTerm = group.terms.first(where: { $0.raw == saved.frontRaw })
+                    ?? group.terms.first(where: { $0.normalizedFull == saved.frontRaw.lowercased() }),
+                  group.terms.count >= 2 else {
+                return nil
+            }
+            cards.append(FlashcardCard(group: group, frontTerm: frontTerm))
+        }
+
+        return cards
+    }
+
+    private func serializeFlashcards(_ cards: [FlashcardCard]) -> [LevelCheckpoint.SavedFlashcard] {
+        cards.map { card in
+            LevelCheckpoint.SavedFlashcard(
+                groupID: card.group.id,
+                frontRaw: card.frontTerm.raw
+            )
+        }
+    }
+
+    private func saveFlashcardDeckCheckpoint() {
+        let checkpoint = LevelCheckpoint(
+            levelNumber: level.number,
+            roundGroupIDs: etaps.map { $0.allGroups.map(\.id) },
+            completedEtapCount: currentEtapIndex,
+            completedSteps: completedSteps,
+            mistakes: mistakes,
+            maxStreak: maxStreak,
+            streak: streak,
+            resumeStage: .flashcard,
+            resumeSubPhaseIndex: 0,
+            stageSubPhaseCount: 1,
+            savedStagePhases: nil,
+            flashcardRemainingCards: serializeFlashcards(flashcardRemainingCards),
+            flashcardInitialCardCount: flashcardInitialCardCount,
+            flashcardUnknownGroupIDs: flashcardUnknownGroupIDs,
+            activeEtapPracticeGroupIDs: nil,
+            levelKnownGroupCount: levelKnownGroupCount,
+            levelPracticedGroupCount: levelPracticedGroupCount
+        )
+        onSaveCheckpoint(checkpoint)
+    }
+
+    private func saveFlashcardSummaryCheckpoint() {
+        let checkpoint = LevelCheckpoint(
+            levelNumber: level.number,
+            roundGroupIDs: etaps.map { $0.allGroups.map(\.id) },
+            completedEtapCount: currentEtapIndex,
+            completedSteps: completedSteps,
+            mistakes: mistakes,
+            maxStreak: maxStreak,
+            streak: streak,
+            resumeStage: .flashcardSummary,
+            resumeSubPhaseIndex: 0,
+            stageSubPhaseCount: 1,
+            savedStagePhases: nil,
+            flashcardRemainingCards: nil,
+            flashcardInitialCardCount: flashcardInitialCardCount,
+            flashcardUnknownGroupIDs: flashcardUnknownGroupIDs,
+            activeEtapPracticeGroupIDs: nil,
+            levelKnownGroupCount: levelKnownGroupCount,
+            levelPracticedGroupCount: levelPracticedGroupCount
+        )
+        onSaveCheckpoint(checkpoint)
     }
 
     private func resolveSavedPhaseBuckets(
@@ -679,9 +1131,19 @@ final class LevelSessionModel {
         stageSubPhaseCount: Int,
         savedStagePhases: [[LevelCheckpoint.SavedPair]]?
     ) {
+        let activePracticeIDs: [String]?
+        if usesFlashcardScreening,
+           stage != .flashcard,
+           stage != .flashcardSummary,
+           etaps.indices.contains(etapIndex) {
+            activePracticeIDs = etaps[etapIndex].groups.map(\.id)
+        } else {
+            activePracticeIDs = nil
+        }
+
         let checkpoint = LevelCheckpoint(
             levelNumber: level.number,
-            roundGroupIDs: etaps.map { $0.groups.map(\.id) },
+            roundGroupIDs: etaps.map { $0.allGroups.map(\.id) },
             completedEtapCount: etapIndex,
             completedSteps: completedSteps,
             mistakes: mistakes,
@@ -690,7 +1152,13 @@ final class LevelSessionModel {
             resumeStage: stage,
             resumeSubPhaseIndex: subPhaseIndex,
             stageSubPhaseCount: max(1, stageSubPhaseCount),
-            savedStagePhases: savedStagePhases
+            savedStagePhases: savedStagePhases,
+            flashcardRemainingCards: nil,
+            flashcardInitialCardCount: nil,
+            flashcardUnknownGroupIDs: nil,
+            activeEtapPracticeGroupIDs: activePracticeIDs,
+            levelKnownGroupCount: levelKnownGroupCount,
+            levelPracticedGroupCount: levelPracticedGroupCount
         )
         onSaveCheckpoint(checkpoint)
     }
@@ -748,7 +1216,7 @@ final class LevelSessionModel {
             let isCleanMatch = !mistakeTileIDsInCurrentRound.contains(firstTile.id)
                 && !mistakeTileIDsInCurrentRound.contains(secondTile.id)
             registerSuccess(incrementCompletedSteps: false, incrementStreak: isCleanMatch)
-        case .quiz, .quizMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
+        case .flashcard, .flashcardSummary, .quiz, .quizMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
             return
         }
 
@@ -975,6 +1443,53 @@ final class LevelSessionModel {
 
     // MARK: - Etap Lifecycle & Stage-Local Mistake Reviews
 
+    private func resetFlashcardState() {
+        flashcardRemainingCards = []
+        flashcardInitialCardCount = 0
+        flashcardUnknownGroupIDs = []
+        isCurrentFlashcardFlipped = false
+        flashcardUndoStack = []
+    }
+
+    private func enterFlashcardPhase(for etap: LevelEtap) {
+        resetFlashcardState()
+        let deck = makeFlashcardDeck(from: etap.allGroups)
+        guard !deck.isEmpty else {
+            completeCurrentEtap()
+            return
+        }
+        flashcardRemainingCards = deck
+        flashcardInitialCardCount = deck.count
+        currentPhase = .flashcard
+    }
+
+    private func preparePracticeMatchStage(for existingEtap: LevelEtap) {
+        let shouldIncludeMatch = !usesFlashcardScreening || existingEtap.groups.count >= minimumMatchGroupCount
+        let freshMatchPhases = shouldIncludeMatch ? makeMatchPhases(from: existingEtap.groups) : []
+        let etap = LevelEtap(
+            number: existingEtap.number,
+            allGroups: existingEtap.allGroups,
+            groups: existingEtap.groups,
+            matchPhases: freshMatchPhases,
+            quizQuestionCount: existingEtap.quizQuestionCount,
+            quizPhaseCount: existingEtap.quizPhaseCount,
+            oddOneOutQuestionCount: existingEtap.oddOneOutQuestionCount,
+            oddOneOutPhaseCount: existingEtap.oddOneOutPhaseCount
+        )
+        etaps[currentEtapIndex] = etap
+
+        if !etap.matchPhases.isEmpty {
+            currentEtapMatchPhases = etap.matchPhases
+            startMatchSubPhase(at: 0)
+        } else if etap.quizQuestionCount > 0 {
+            enterQuizPhase()
+        } else if etap.oddOneOutQuestionCount > 0 {
+            enterOddOneOutPhase()
+        } else {
+            completeCurrentEtap()
+        }
+    }
+
     private func prepareCurrentEtap() {
         cancelPendingTasks()
 
@@ -999,6 +1514,7 @@ final class LevelSessionModel {
         lastReviewedItemID = nil
         lastReviewedGroupID = nil
         resetOddOneOutState()
+        resetFlashcardState()
 
         guard etaps.indices.contains(currentEtapIndex) else {
             finishLevel()
@@ -1006,28 +1522,12 @@ final class LevelSessionModel {
         }
 
         let existingEtap = etaps[currentEtapIndex]
-        let freshMatchPhases = makeMatchPhases(from: existingEtap.groups)
-        let etap = LevelEtap(
-            number: existingEtap.number,
-            groups: existingEtap.groups,
-            matchPhases: freshMatchPhases,
-            quizQuestionCount: existingEtap.quizQuestionCount,
-            quizPhaseCount: existingEtap.quizPhaseCount,
-            oddOneOutQuestionCount: existingEtap.oddOneOutQuestionCount,
-            oddOneOutPhaseCount: existingEtap.oddOneOutPhaseCount
-        )
-        etaps[currentEtapIndex] = etap
-
-        if !etap.matchPhases.isEmpty {
-            currentEtapMatchPhases = etap.matchPhases
-            startMatchSubPhase(at: 0)
-        } else if etap.quizQuestionCount > 0 {
-            enterQuizPhase()
-        } else if etap.oddOneOutQuestionCount > 0 {
-            enterOddOneOutPhase()
-        } else {
-            completeCurrentEtap()
+        if usesFlashcardScreening {
+            enterFlashcardPhase(for: existingEtap)
+            return
         }
+
+        preparePracticeMatchStage(for: existingEtap)
     }
 
     private func startMatchSubPhase(at index: Int) {
@@ -1090,7 +1590,7 @@ final class LevelSessionModel {
                     stageSubPhaseCount: currentEtapOddOneOutPhases.count,
                     savedStagePhases: nil
                 )
-            case .match, .matchMistakeReview, .quizMistakeReview, .oddOneOutMistakeReview:
+            case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .quizMistakeReview, .oddOneOutMistakeReview:
                 break
             }
         }
@@ -1160,6 +1660,7 @@ final class LevelSessionModel {
         if builtPhases.count != etap.quizPhaseCount {
             etaps[currentEtapIndex] = LevelEtap(
                 number: etap.number,
+                allGroups: etap.allGroups,
                 groups: etap.groups,
                 matchPhases: etap.matchPhases,
                 quizQuestionCount: etap.quizQuestionCount,
@@ -1324,7 +1825,10 @@ final class LevelSessionModel {
             return
         }
 
-        let builtPhases = buildOddOneOutPhases(from: etap.groups)
+        let builtPhases = buildOddOneOutPhases(
+            from: etap.groups,
+            distractorGroups: etap.allGroups
+        )
         guard !builtPhases.isEmpty else {
             completeCurrentEtap()
             return
@@ -1333,6 +1837,7 @@ final class LevelSessionModel {
         if builtPhases.count != etap.oddOneOutPhaseCount {
             etaps[currentEtapIndex] = LevelEtap(
                 number: etap.number,
+                allGroups: etap.allGroups,
                 groups: etap.groups,
                 matchPhases: etap.matchPhases,
                 quizQuestionCount: etap.quizQuestionCount,
@@ -1418,7 +1923,7 @@ final class LevelSessionModel {
     }
 
     private func pickNextOddOneOutReviewQuestion() {
-        let etapPool = currentEtap.map { makeTermPool(from: $0.groups) } ?? []
+        let etapPool = currentEtap.map { makeTermPool(from: $0.allGroups) } ?? []
 
         while true {
             let unmastered = oddOneOutReviewItems.filter { !$0.isMastered }
@@ -1483,14 +1988,24 @@ final class LevelSessionModel {
 
         let finishedEtapNumber = currentEtapIndex + 1
         if currentEtapIndex + 1 < etaps.count {
-            let nextEtapMatchPhaseCount = max(1, etaps[finishedEtapNumber].matchPhaseCount)
-            savePhaseCheckpoint(
-                etapIndex: finishedEtapNumber,
-                stage: .match,
-                subPhaseIndex: 0,
-                stageSubPhaseCount: nextEtapMatchPhaseCount,
-                savedStagePhases: nil
-            )
+            if usesFlashcardScreening {
+                savePhaseCheckpoint(
+                    etapIndex: finishedEtapNumber,
+                    stage: .flashcard,
+                    subPhaseIndex: 0,
+                    stageSubPhaseCount: 1,
+                    savedStagePhases: nil
+                )
+            } else {
+                let nextEtapMatchPhaseCount = max(1, etaps[finishedEtapNumber].matchPhaseCount)
+                savePhaseCheckpoint(
+                    etapIndex: finishedEtapNumber,
+                    stage: .match,
+                    subPhaseIndex: 0,
+                    stageSubPhaseCount: nextEtapMatchPhaseCount,
+                    savedStagePhases: nil
+                )
+            }
 
             currentEtapIndex += 1
             prepareCurrentEtap()
@@ -1511,6 +2026,7 @@ final class LevelSessionModel {
         matchReviewStageData = nil
         hasPendingQuizAdvance = false
         resetOddOneOutState()
+        resetFlashcardState()
         isLevelComplete = true
         popBurstTrigger += 1
     }
@@ -1708,7 +2224,7 @@ final class LevelSessionModel {
         wrongResetTask?.cancel()
     }
 
-    // MARK: - Etap, Match & Quiz Generation
+    // MARK: - Etap, Flashcard, Match & Quiz Generation
 
     private func buildEtaps(from rounds: [[SynonymGroup]]) -> [LevelEtap] {
         rounds.enumerated().compactMap { index, chunk in
@@ -1723,6 +2239,7 @@ final class LevelSessionModel {
                 : 0
             return LevelEtap(
                 number: index + 1,
+                allGroups: chunk,
                 groups: chunk,
                 matchPhases: matchPhases,
                 quizQuestionCount: quizCount,
@@ -1731,6 +2248,103 @@ final class LevelSessionModel {
                 oddOneOutPhaseCount: oddOneOutPhaseCount
             )
         }
+    }
+
+    private func makePracticeEtap(
+        number: Int,
+        allGroups: [SynonymGroup],
+        practiceGroups: [SynonymGroup]
+    ) -> LevelEtap {
+        let shouldIncludeMatch = practiceGroups.count >= minimumMatchGroupCount
+        let matchPhases = shouldIncludeMatch ? makeMatchPhases(from: practiceGroups) : []
+        let quizCount = practiceGroups.reduce(0) { $0 + $1.quizQuestionCount }
+        let quizPhaseCount = quizCount > 0 ? EtapPhasePlanner.quizPhaseCount(for: practiceGroups) : 0
+        let oddOneOutEligibleGroups = practiceGroups.filter { hasNonConflictingOddCandidate(for: $0) }
+        let oddOneOutCount = oddOneOutEligibleGroups.reduce(0) { $0 + $1.pairCombinationCount }
+        let oddOneOutPhaseCount = oddOneOutCount > 0
+            ? EtapPhasePlanner.pairPhaseCount(for: oddOneOutEligibleGroups)
+            : 0
+
+        return LevelEtap(
+            number: number,
+            allGroups: allGroups,
+            groups: practiceGroups,
+            matchPhases: matchPhases,
+            quizQuestionCount: quizCount,
+            quizPhaseCount: quizPhaseCount,
+            oddOneOutQuestionCount: oddOneOutCount,
+            oddOneOutPhaseCount: oddOneOutPhaseCount
+        )
+    }
+
+    private func makeFlashcardDeck(from groups: [SynonymGroup]) -> [FlashcardCard] {
+        var cards: [FlashcardCard] = []
+        cards.reserveCapacity(groups.reduce(0) { $0 + $1.terms.count })
+
+        for group in groups where group.terms.count >= 2 {
+            for term in group.terms {
+                cards.append(FlashcardCard(group: group, frontTerm: term))
+            }
+        }
+
+        return orderFlashcardCards(cards)
+    }
+
+    private func orderFlashcardCards(_ cards: [FlashcardCard]) -> [FlashcardCard] {
+        guard cards.count > 2 else { return cards.shuffled() }
+
+        var remaining = cards.shuffled()
+        var ordered: [FlashcardCard] = []
+        ordered.reserveCapacity(remaining.count)
+
+        while !remaining.isEmpty {
+            let candidateIndices = selectNonConflictingFlashcardIndices(
+                in: remaining,
+                alreadyOrdered: ordered
+            )
+
+            // Prioritize groups with the most remaining cards/conflicts so multi-term groups
+            // stay well spaced across the deck instead of bunching at the tail.
+            var bestIndex = candidateIndices[0]
+            var bestLoad = 0
+
+            for idx in candidateIndices {
+                let candidateGroup = remaining[idx].group
+                let load = remaining.reduce(0) { acc, other in
+                    acc + (library.groupsConflict(candidateGroup, other.group) ? 1 : 0)
+                }
+                if load > bestLoad {
+                    bestLoad = load
+                    bestIndex = idx
+                }
+            }
+
+            ordered.append(remaining.remove(at: bestIndex))
+        }
+
+        return ordered
+    }
+
+    private func selectNonConflictingFlashcardIndices(
+        in remaining: [FlashcardCard],
+        alreadyOrdered: [FlashcardCard]
+    ) -> [Int] {
+        for windowSize in [3, 2, 1] {
+            guard !alreadyOrdered.isEmpty else { break }
+            let recentSlice = alreadyOrdered.suffix(min(windowSize, alreadyOrdered.count))
+            let recentGroups = recentSlice.map(\.group)
+
+            let filtered = remaining.indices.filter { idx in
+                let candidateGroup = remaining[idx].group
+                return !recentGroups.contains { library.groupsConflict($0, candidateGroup) }
+            }
+
+            if !filtered.isEmpty {
+                return filtered
+            }
+        }
+
+        return Array(remaining.indices)
     }
 
     private func makeMatchPhases(from groups: [SynonymGroup]) -> [MatchStageData] {
@@ -1914,11 +2528,14 @@ final class LevelSessionModel {
         return library.groups.contains(where: { !library.groupsConflict(group, $0) })
     }
 
-    private func buildOddOneOutPhases(from groups: [SynonymGroup]) -> [[OddOneOutQuestion]] {
+    private func buildOddOneOutPhases(
+        from groups: [SynonymGroup],
+        distractorGroups: [SynonymGroup]? = nil
+    ) -> [[OddOneOutQuestion]] {
         let eligibleGroups = groups.filter { hasNonConflictingOddCandidate(for: $0) }
         guard !eligibleGroups.isEmpty else { return [] }
 
-        let etapPool = makeTermPool(from: groups)
+        let etapPool = makeTermPool(from: distractorGroups ?? groups)
         var intruderUsageCounts: [String: Int] = [:]
         let buckets = EtapPhasePlanner.buildPairPhaseBuckets(from: eligibleGroups) { lhs, rhs in
             library.groupsConflict(lhs, rhs)

@@ -7,6 +7,8 @@ struct LevelVictoryView: View {
     let accuracy: Int
     let maxStreak: Int
     let mistakes: Int
+    var knownGroupCount: Int? = nil
+    var practicedGroupCount: Int? = nil
     let nextLevelTitle: String?
     let onNextLevel: (() -> Void)?
     let onReplay: () -> Void
@@ -52,6 +54,29 @@ struct LevelVictoryView: View {
                     Text(level.isDaily ? "Bugünkü kelimeleri başarıyla pekiştirdin!" : "Tüm bölümleri tamamladın!")
                         .font(.system(.subheadline, design: .rounded, weight: .semibold))
                         .foregroundStyle(ForestColor.textSecondary)
+                }
+
+                if let knownGroupCount,
+                   let practicedGroupCount,
+                   knownGroupCount + practicedGroupCount > 0 {
+                    let totalGroups = knownGroupCount + practicedGroupCount
+                    HStack(spacing: 6) {
+                        Image(systemName: "rectangle.stack.fill")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(theme.primary)
+                        Text(
+                            practicedGroupCount == 0
+                                ? "\(totalGroups) kelime grubunun tamamını biliyordun!"
+                                : "\(totalGroups) gruptan \(knownGroupCount)’ini biliyordun • \(practicedGroupCount) grup pekiştirildi"
+                        )
+                        .font(.system(.caption, design: .rounded, weight: .bold))
+                        .foregroundStyle(ForestColor.textSecondary)
+                        .monospacedDigit()
+                        .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(theme.surfaceMuted(for: colorScheme), in: .capsule)
                 }
             }
 

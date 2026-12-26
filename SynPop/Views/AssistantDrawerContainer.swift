@@ -13,6 +13,7 @@ struct AssistantDrawerContainer<Content: View>: View {
     @Binding var isOpen: Bool
     let assistant: WordAssistantModel
     let theme: LevelTheme
+    var isEdgeOpenEnabled: Bool = true
     let onPrepareOpen: () -> AssistantContext
     var onSpeakTerm: (SynonymTerm) -> Void = { _ in }
     var onDidClose: () -> Void = {}
@@ -56,13 +57,15 @@ struct AssistantDrawerContainer<Content: View>: View {
                 .accessibilityHidden(targetOpen)
 
             // Subtle trailing-edge indicator mirroring the system home bar
-            Capsule()
-                .fill(theme.primary.opacity(colorScheme == .dark ? 0.34 : 0.26))
-                .frame(width: 4, height: 42)
-                .padding(.trailing, 3)
-                .opacity(Double(max(0, 1 - visualProgress * 3)))
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            if isEdgeOpenEnabled {
+                Capsule()
+                    .fill(theme.primary.opacity(colorScheme == .dark ? 0.34 : 0.26))
+                    .frame(width: 4, height: 42)
+                    .padding(.trailing, 3)
+                    .opacity(Double(max(0, 1 - visualProgress * 3)))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
 
             // Dimmed backdrop scrim
             Button(action: closeDrawer) {
@@ -138,6 +141,7 @@ struct AssistantDrawerContainer<Content: View>: View {
         .gesture(
             TrailingDrawerPanGesture(
                 isDrawerOpen: targetOpen,
+                isEdgeOpenEnabled: isEdgeOpenEnabled,
                 containerWidth: containerWidth,
                 edgeActivationWidth: Self.edgeActivationWidth,
                 onBegan: handlePanBegan,

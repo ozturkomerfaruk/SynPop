@@ -55,6 +55,9 @@ struct LevelPlayView: View {
                 onSaveCheckpoint: { saved in
                     progress.saveCheckpoint(saved)
                 },
+                onClearCheckpoint: {
+                    progress.clearCheckpoint(for: level.number)
+                },
                 onAdvanceTheme: {
                     progress.advanceAppTheme()
                 }
@@ -76,6 +79,7 @@ struct LevelPlayView: View {
             isOpen: $isAssistantOpen,
             assistant: assistant,
             theme: activeTheme,
+            isEdgeOpenEnabled: session.currentPhase != .flashcard,
             onPrepareOpen: prepareAssistantContext,
             onSpeakTerm: speakAssistantTerm,
             onDidClose: resumeAudioFlowIfNeeded
@@ -125,7 +129,11 @@ struct LevelPlayView: View {
                             .clipShape(.capsule)
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel("Bölüm ilerlemesi")
-                            .accessibilityValue("\(session.completedPhaseCount) / \(max(1, session.totalPhaseCount)) faz")
+                            .accessibilityValue(
+                                session.usesFlashcardScreening
+                                    ? "%\(Int((session.progressFraction * 100).rounded()))"
+                                    : "\(session.completedPhaseCount) / \(max(1, session.totalPhaseCount)) faz"
+                            )
 
                             AssistantButton(theme: activeTheme, action: openAssistant)
                         }
@@ -207,6 +215,8 @@ struct LevelPlayView: View {
                                 accuracy: session.accuracy,
                                 maxStreak: session.maxStreak,
                                 mistakes: session.mistakes,
+                                knownGroupCount: session.usesFlashcardScreening ? session.levelKnownGroupCount : nil,
+                                practicedGroupCount: session.usesFlashcardScreening ? session.levelPracticedGroupCount : nil,
                                 nextLevelTitle: nextLevel?.title,
                                 onNextLevel: nextLevel.map { target in
                                     { onSelectNextLevel(target) }
@@ -216,6 +226,41 @@ struct LevelPlayView: View {
                             )
                             .padding(.horizontal, 14)
                             .transition(.scale(scale: 0.90).combined(with: .opacity))
+                        } else if let flashcard = session.currentFlashcard {
+                            FlashcardStageView(
+                                card: flashcard,
+                                nextCard: session.nextFlashcard,
+                                theme: activeTheme,
+                                isFlipped: session.isCurrentFlashcardFlipped,
+                                remainingCardCount: session.flashcardRemainingCardCount,
+                                unknownGroupCount: session.flashcardUnknownGroupCount,
+                                knownGroupCount: session.flashcardConfirmedKnownGroupCount,
+                                canUndo: session.canUndoFlashcard,
+                                onFlip: session.flipCurrentFlashcard,
+                                onSwipe: handleFlashcardSwipe,
+                                onUndo: session.undoLastFlashcard,
+                                onSpeak: speakFlashcardTerm
+                            )
+                            .padding(.horizontal, 14)
+                            .frame(maxWidth: 500, maxHeight: .infinity)
+                            .transition(.opacity)
+                        } else if session.currentPhase == .flashcardSummary,
+                                  let etap = session.currentEtap {
+                            FlashcardSummaryView(
+                                etapNumber: etap.number,
+                                unknownGroups: session.flashcardUnknownGroups,
+                                knownGroups: session.flashcardKnownGroups,
+                                willSkipMatch: session.flashcardWillSkipMatch,
+                                nextEtapNumber: session.nextEtapNumber,
+                                theme: activeTheme,
+                                onToggleGroup: session.toggleBasketMembership,
+                                onSpeak: speakFlashcardTerm,
+                                onContinue: session.startPracticeFromFlashcardSummary
+                            )
+                            .id(etap.id)
+                            .padding(.horizontal, 14)
+                            .frame(maxWidth: 500, maxHeight: .infinity)
+                            .transition(.opacity)
                         } else if let board = session.currentMatchData {
                             MatchBoardView(
                                 boardID: board.id,
@@ -362,6 +407,10 @@ struct LevelPlayView: View {
 
     private var stageTransitionKey: String {
         switch session.currentPhase {
+        case .flashcard:
+            return "flashcard"
+        case .flashcardSummary:
+            return "flashcardSummary"
         case .match, .matchMistakeReview:
             return "match"
         case .quiz:
@@ -381,7 +430,7 @@ struct LevelPlayView: View {
 
     private var modeBadgeGradient: LinearGradient {
         switch session.currentMode {
-        case .match, .quiz, .oddOneOut:
+        case .flashcard, .basket, .match, .quiz, .oddOneOut:
             return activeTheme.gradient
         case .review:
             return LinearGradient(
@@ -408,6 +457,17 @@ struct LevelPlayView: View {
         } else {
             speaker.cancelCurrentSpeech()
         }
+    }
+
+    private func handleFlashcardSwipe(_ direction: FlashcardSwipeDirection) {
+        cancelSpeech(deactivateAudioSession: false)
+        session.swipeCurrentFlashcard(direction)
+    }
+
+    private func speakFlashcardTerm(_ term: SynonymTerm) {
+        guard scenePhase == .active, !isAssistantOpen else { return }
+        stopPromptSpeechTask()
+        speaker.speak(term.word)
     }
 
     private func handleMatchTileTap(_ tile: MatchTile) {
@@ -447,6 +507,20 @@ struct LevelPlayView: View {
 
     private var audioPreheatWords: [String] {
         guard !session.isLevelComplete else { return [] }
+        if let card = session.currentFlashcard {
+            var words = [card.frontTerm.word] + card.backSynonyms.map(\.word)
+            if let next = session.nextFlashcard {
+                words.append(next.frontTerm.word)
+            }
+            return words
+        }
+        if session.currentPhase == .flashcardSummary {
+            return Array(
+                session.flashcardUnknownGroups
+                    .flatMap { $0.terms.map(\.word) }
+                    .prefix(12)
+            )
+        }
         if session.currentMatchData != nil {
             return session.activeMatchTiles.map(\.term.word)
         }
@@ -682,7 +756,15 @@ struct LevelPlayView: View {
         assistant.syncContext(key: contextKey)
 
         var terms: [SynonymTerm] = []
-        if session.currentMatchData != nil {
+        if let card = session.currentFlashcard {
+            if session.isCurrentFlashcardFlipped {
+                terms = [card.frontTerm] + card.backSynonyms
+            } else {
+                terms = [card.frontTerm]
+            }
+        } else if session.currentPhase == .flashcardSummary {
+            terms = session.flashcardUnknownGroups.flatMap(\.terms)
+        } else if session.currentMatchData != nil {
             terms = session.activeMatchTiles.map(\.term)
         } else if let question = session.activeQuizQuestion {
             terms = [question.prompt] + question.options
@@ -692,7 +774,9 @@ struct LevelPlayView: View {
 
         var seen: Set<String> = []
         var uniqueTerms = terms.filter { seen.insert($0.normalizedFull).inserted }
-        if session.currentMatchData != nil || session.activeOddOneOutQuestion != nil {
+        if session.currentMatchData != nil
+            || session.activeOddOneOutQuestion != nil
+            || session.currentPhase == .flashcardSummary {
             uniqueTerms.sort { $0.word.localizedCaseInsensitiveCompare($1.word) == .orderedAscending }
         }
 
