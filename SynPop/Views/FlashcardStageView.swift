@@ -18,6 +18,8 @@ struct FlashcardStageView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragOffset: CGSize = .zero
+    @GestureState private var isDraggingCard = false
+    @State private var suppressCardTapUntil: ContinuousClock.Instant?
     @State private var isAnimatingExit = false
     @State private var exitTask: Task<Void, Never>?
     @State private var swipeHapticTrigger = 0
@@ -45,6 +47,20 @@ struct FlashcardStageView: View {
 
     private var rightPull: CGFloat {
         max(0, swipeProgress)
+    }
+
+    private var isCardDragging: Bool {
+        isDraggingCard || abs(dragOffset.width) >= 6 || abs(dragOffset.height) >= 6
+    }
+
+    private var canHandleCardTap: Bool {
+        guard !isAnimatingExit, !isCardDragging else {
+            return false
+        }
+        if let suppressCardTapUntil, ContinuousClock.now < suppressCardTapUntil {
+            return false
+        }
+        return true
     }
 
     var body: some View {
@@ -130,10 +146,12 @@ struct FlashcardStageView: View {
             exitTask = nil
             dragOffset = .zero
             isAnimatingExit = false
+            suppressCardTapUntil = nil
         }
         .onDisappear {
             exitTask?.cancel()
             exitTask = nil
+            suppressCardTapUntil = nil
         }
         .sensoryFeedback(.impact(weight: .light), trigger: swipeHapticTrigger)
         .sensoryFeedback(.selection, trigger: undoHapticTrigger)
@@ -144,18 +162,24 @@ struct FlashcardStageView: View {
         let progress = reduceMotion ? 0 : dragAbsProgress
 
         if depth == 0 {
+            let usesScrollableBack = isFlipped && card.backSynonyms.count > 3
+
             FlashcardDeckCardView(
                 card: card,
                 theme: theme,
                 isTopCard: true,
                 isFlipped: isFlipped,
                 isSpeaking: isSpeaking,
+                isDragging: isCardDragging,
                 swipeProgress: swipeProgress,
                 onFlip: {
-                    guard !isAnimatingExit && abs(dragOffset.width) < 6 else { return }
+                    guard canHandleCardTap else { return }
                     onFlip()
                 },
-                onSpeak: onSpeak
+                onSpeak: { term in
+                    guard canHandleCardTap else { return }
+                    onSpeak(term)
+                }
             )
             .offset(
                 x: reduceMotion ? 0 : dragOffset.width,
@@ -170,7 +194,8 @@ struct FlashcardStageView: View {
                     : 1 - Double(dragAbsProgress) * 0.08
             )
             .zIndex(10)
-            .gesture(cardDragGesture)
+            .simultaneousGesture(cardDragGesture, isEnabled: !usesScrollableBack)
+            .gesture(cardDragGesture, isEnabled: usesScrollableBack)
             .accessibilityElement(children: .contain)
             .accessibilityAction(named: "Kartı Çevir") {
                 guard !isAnimatingExit else { return }
@@ -189,6 +214,7 @@ struct FlashcardStageView: View {
                 isTopCard: false,
                 isFlipped: false,
                 isSpeaking: false,
+                isDragging: false,
                 swipeProgress: 0,
                 onFlip: {},
                 onSpeak: { _ in }
@@ -231,11 +257,15 @@ struct FlashcardStageView: View {
 
     private var cardDragGesture: some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .local)
+            .updating($isDraggingCard) { _, state, _ in
+                state = true
+            }
             .onChanged { value in
                 guard !isAnimatingExit else { return }
                 dragOffset = value.translation
             }
             .onEnded { value in
+                suppressCardTapUntil = ContinuousClock.now + .milliseconds(160)
                 guard !isAnimatingExit else { return }
                 let dx = value.translation.width
                 let predictedDX = value.predictedEndTranslation.width

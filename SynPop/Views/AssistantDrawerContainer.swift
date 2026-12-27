@@ -280,7 +280,7 @@ struct AssistantDrawerContainer<Content: View>: View {
                 AssistantMessage(role: .user, text: "\"indispensable\" ne demek?"),
                 AssistantMessage(
                     role: .assistant,
-                    text: "**Anlamı:** Vazgeçilmez, kesinlikle gerekli (sıfat).\n\n**Örnek:** *Good sleep is indispensable for memory.*\n*(İyi uyku hafıza için vazgeçilmezdir.)*"
+                    text: "Good sleep is indispensable for long-term memory.\n*(İyi uyku uzun süreli hafıza için vazgeçilmezdir.)*\n\nClean drinking water remains indispensable for public health.\n*(Temiz içme suyu halk sağlığı için vazgeçilmez olmaya devam ediyor.)*"
                 ),
             ]
         ),

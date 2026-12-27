@@ -14,14 +14,23 @@ final class WordAssistantModel {
     }
 
     private struct CachedExchangeContext {
-        let term: String
+        let lookup: AssistantTermLookup
         let answer: String
     }
 
+    private struct SpoilerLeakError: Error {
+        let cleanPartialContent: String?
+    }
+
+    private struct StreamResult {
+        let content: String
+        let shouldCache: Bool
+    }
+
     private static let maxTurnsPerSession = 4
-    private static let cachePromptVersion = 2
-    private static let defaultMaxResponseTokens = 120
-    private static let warmMaxResponseTokens = 90
+    private static let cachePromptVersion = 3
+    private static let defaultMaxResponseTokens = 200
+    private static let warmMaxResponseTokens = 150
     private static let generationTemperature = 0.2
     private static let streamUpdateInterval: Duration = .milliseconds(80)
 
@@ -37,6 +46,7 @@ final class WordAssistantModel {
     private var session: LanguageModelSession?
     private var sessionTurnCount = 0
     private var lastCachedExchange: CachedExchangeContext?
+    private var lastActiveLookup: AssistantTermLookup?
     private var activeTask: Task<Void, Never>?
     private var activeGenerationID: UUID?
     private var activeStreamingMessageID: UUID?
@@ -136,12 +146,12 @@ final class WordAssistantModel {
         }
     }
 
-    func presentCachedTermIfAvailable(_ term: SynonymTerm) -> Bool {
+    func presentCachedTermIfAvailable(_ lookup: AssistantTermLookup) -> Bool {
         guard !isGenerating else { return false }
-        guard let cached = cachedLookup(for: term) else { return false }
+        guard let cached = cachedLookup(for: lookup) else { return false }
         appendCachedAnswer(
-            displayText: "\"\(term.raw)\" ne demek?",
-            term: term,
+            displayText: "\"\(lookup.term.raw)\" ne demek?",
+            lookup: lookup,
             cacheKey: cached.key,
             entry: cached.entry
         )
@@ -150,35 +160,37 @@ final class WordAssistantModel {
 
     func presentCachedSendIfAvailable(
         _ rawInput: String,
-        visibleTerms: [SynonymTerm] = []
+        visibleTerms: [SynonymTerm] = [],
+        termLookups: [String: AssistantTermLookup] = [:]
     ) -> Bool {
         guard !isGenerating else { return false }
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
-        guard let resolvedTerm = AssistantQueryNormalizer.resolveLookupTerm(
+        guard let resolvedLookup = resolveLookup(
             from: trimmed,
-            visibleTerms: visibleTerms
+            visibleTerms: visibleTerms,
+            termLookups: termLookups
         ) else {
             return false
         }
-        guard let cached = cachedLookup(for: resolvedTerm) else { return false }
+        guard let cached = cachedLookup(for: resolvedLookup) else { return false }
         appendCachedAnswer(
             displayText: trimmed,
-            term: resolvedTerm,
+            lookup: resolvedLookup,
             cacheKey: cached.key,
             entry: cached.entry
         )
         return true
     }
 
-    func askTerm(_ term: SynonymTerm) {
+    func askTerm(_ lookup: AssistantTermLookup) {
         guard !isGenerating else { return }
 
-        let displayText = "\"\(term.raw)\" ne demek?"
-        if let cached = cachedLookup(for: term) {
+        let displayText = "\"\(lookup.term.raw)\" ne demek?"
+        if let cached = cachedLookup(for: lookup) {
             appendCachedAnswer(
                 displayText: displayText,
-                term: term,
+                lookup: lookup,
                 cacheKey: cached.key,
                 entry: cached.entry
             )
@@ -187,23 +199,28 @@ final class WordAssistantModel {
 
         submit(
             displayText: displayText,
-            rawInput: term.raw,
-            matchedTerm: term
+            rawInput: lookup.term.raw,
+            matchedLookup: lookup
         )
     }
 
-    func send(_ rawInput: String, visibleTerms: [SynonymTerm] = []) {
+    func send(
+        _ rawInput: String,
+        visibleTerms: [SynonymTerm] = [],
+        termLookups: [String: AssistantTermLookup] = [:]
+    ) {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isGenerating else { return }
 
-        if let resolvedTerm = AssistantQueryNormalizer.resolveLookupTerm(
+        if let resolvedLookup = resolveLookup(
             from: trimmed,
-            visibleTerms: visibleTerms
+            visibleTerms: visibleTerms,
+            termLookups: termLookups
         ) {
-            if let cached = cachedLookup(for: resolvedTerm) {
+            if let cached = cachedLookup(for: resolvedLookup) {
                 appendCachedAnswer(
                     displayText: trimmed,
-                    term: resolvedTerm,
+                    lookup: resolvedLookup,
                     cacheKey: cached.key,
                     entry: cached.entry
                 )
@@ -212,13 +229,13 @@ final class WordAssistantModel {
 
             submit(
                 displayText: trimmed,
-                rawInput: resolvedTerm.raw,
-                matchedTerm: resolvedTerm
+                rawInput: resolvedLookup.term.raw,
+                matchedLookup: resolvedLookup
             )
             return
         }
 
-        submit(displayText: trimmed, rawInput: trimmed, matchedTerm: nil)
+        submit(displayText: trimmed, rawInput: trimmed, matchedLookup: nil)
     }
 
     func regenerate(messageID: UUID) {
@@ -226,11 +243,10 @@ final class WordAssistantModel {
         guard let index = messages.indices.first(where: { messages[$0].id == messageID }) else { return }
 
         let existing = messages[index]
-        guard existing.role == .assistant, let rawTerm = existing.lookupRawTerm else { return }
-        let term = SynonymTerm(raw: rawTerm)
+        guard existing.role == .assistant, let lookup = existing.lookup else { return }
 
         if isPreviewInstance {
-            messages[index].text = "**Anlamı:** Yeniden oluşturulmuş önizleme açıklamasıdır.\n\n**Örnek:** *Fresh context reinforces vocabulary memory.*\n*(Taze bağlam kelime hafızasını güçlendirir.)*"
+            messages[index].text = "Fresh context reinforces vocabulary memory.\n*(Taze bağlam kelime hafızasını güçlendirir.)*\n\nRegular practice builds confidence in academic reading.\n*(Düzenli pratik akademik okumada güven oluşturur.)*"
             messages[index].isCached = false
             messages[index].isError = false
             return
@@ -241,9 +257,9 @@ final class WordAssistantModel {
             messages.append(
                 AssistantMessage(
                     role: .assistant,
-                    text: "Telefon şu an çok sıcak olduğu için yeni açıklama üretilemedi. Mevcut kayıtlı yanıt korundu; istersen aşağıdan çevrimdışı çeviriye bakabilirsin.",
+                    text: "Telefon şu an çok sıcak olduğu için yeni örnekler üretilemedi. Mevcut kayıtlı yanıt korundu; istersen aşağıdan çevrimdışı çeviriye bakabilirsin.",
                     isError: true,
-                    fallbackQuery: term.word
+                    fallbackQuery: lookup.term.word
                 )
             )
             return
@@ -260,8 +276,9 @@ final class WordAssistantModel {
         session = nil
         sessionTurnCount = 0
         lastCachedExchange = nil
+        lastActiveLookup = lookup
 
-        let initialCacheKey = termCacheKey(for: term, languageCode: preferredLanguageCode)
+        let initialCacheKey = termCacheKey(for: lookup, languageCode: preferredLanguageCode)
         messages[index].text = ""
         messages[index].isStreaming = true
         messages[index].isError = false
@@ -301,20 +318,20 @@ final class WordAssistantModel {
                 self.failOrRestoreMessage(
                     id: messageID,
                     text: "Cihaz içi yapay zeka modeli şu an hazır değil. Aşağıdan çevrimdışı çeviriye bakabilirsin.",
-                    fallbackQuery: term.word
+                    fallbackQuery: lookup.term.word
                 )
                 return
             }
 
-            let effectiveCacheKey = self.termCacheKey(for: term, languageCode: self.preferredLanguageCode)
+            let effectiveCacheKey = self.termCacheKey(for: lookup, languageCode: self.preferredLanguageCode)
             self.updateMessage(id: messageID) { message in
                 message.cacheKey = effectiveCacheKey
                 message.isEnglishFallback = !self.prefersTurkishInstructions
             }
 
             await self.streamAnswer(
-                rawInput: term.raw,
-                matchedTerm: term,
+                rawInput: lookup.term.raw,
+                matchedLookup: lookup,
                 cacheKey: effectiveCacheKey,
                 cachedFollowUpContext: nil,
                 assistantMessageID: messageID,
@@ -370,6 +387,20 @@ final class WordAssistantModel {
         answerCache.clear()
     }
 
+    private func resolveLookup(
+        from rawInput: String,
+        visibleTerms: [SynonymTerm],
+        termLookups: [String: AssistantTermLookup]
+    ) -> AssistantTermLookup? {
+        guard let resolvedTerm = AssistantQueryNormalizer.resolveLookupTerm(
+            from: rawInput,
+            visibleTerms: visibleTerms
+        ) else {
+            return nil
+        }
+        return termLookups[resolvedTerm.normalizedFull] ?? AssistantTermLookup(term: resolvedTerm)
+    }
+
     private func clearActiveChatState() {
         activeTask?.cancel()
         activeTask = nil
@@ -385,28 +416,30 @@ final class WordAssistantModel {
         session = nil
         sessionTurnCount = 0
         lastCachedExchange = nil
+        lastActiveLookup = nil
     }
 
     private func appendCachedAnswer(
         displayText: String,
-        term: SynonymTerm,
+        lookup: AssistantTermLookup,
         cacheKey: String,
         entry: CachedAssistantAnswer
     ) {
         // Clear any prior live LLM session so a follow-up attaches to this cached word.
         session = nil
         sessionTurnCount = 0
-        lastCachedExchange = CachedExchangeContext(term: term.raw, answer: entry.answer)
+        lastCachedExchange = CachedExchangeContext(lookup: lookup, answer: entry.answer)
+        lastActiveLookup = lookup
 
         messages.append(AssistantMessage(role: .user, text: displayText))
         messages.append(
             AssistantMessage(
                 role: .assistant,
                 text: entry.answer,
-                fallbackQuery: term.word,
+                fallbackQuery: lookup.term.word,
                 isCached: true,
                 isEnglishFallback: entry.languageCode == "en",
-                lookupRawTerm: term.raw,
+                lookup: lookup,
                 cacheKey: cacheKey
             )
         )
@@ -415,7 +448,7 @@ final class WordAssistantModel {
     private func submit(
         displayText: String,
         rawInput: String,
-        matchedTerm: SynonymTerm?
+        matchedLookup: AssistantTermLookup?
     ) {
         guard !isGenerating else { return }
 
@@ -424,15 +457,15 @@ final class WordAssistantModel {
             messages.append(
                 AssistantMessage(
                     role: .assistant,
-                    text: "**Anlamı:** Önizleme modunda örnek açıklamadır.\n\n**Örnek:** *Practice makes vocabulary stick.*\n*(Pratik yapmak kelimelerin kalıcı olmasını sağlar.)*",
-                    fallbackQuery: matchedTerm?.word ?? rawInput,
-                    lookupRawTerm: matchedTerm?.raw
+                    text: "The runner maintained a steady speed throughout the marathon.\n*(Koşucu maraton boyunca sabit bir hız korudu.)*\n\nWe need to increase the speed of data processing.\n*(Veri işlemenin hızını artırmamız gerekiyor.)*",
+                    fallbackQuery: matchedLookup?.term.word ?? rawInput,
+                    lookup: matchedLookup
                 )
             )
             return
         }
 
-        let fallbackWord = matchedTerm?.word ?? rawInput
+        let fallbackWord = matchedLookup?.term.word ?? rawInput
         let thermalState = thermalStateProvider()
 
         if thermalState == .critical {
@@ -450,20 +483,24 @@ final class WordAssistantModel {
 
         // Start each vocabulary lookup with a clean session so older words
         // don't bloat the KV cache, while keeping the latest word available for a follow-up.
-        if matchedTerm != nil || sessionTurnCount >= Self.maxTurnsPerSession {
+        if matchedLookup != nil || sessionTurnCount >= Self.maxTurnsPerSession {
             session = nil
             sessionTurnCount = 0
         }
 
+        if let matchedLookup {
+            lastActiveLookup = matchedLookup
+        }
+
         let pendingCachedContext: CachedExchangeContext?
-        if matchedTerm == nil, session == nil {
+        if matchedLookup == nil, session == nil {
             pendingCachedContext = lastCachedExchange
         } else {
             pendingCachedContext = nil
         }
         lastCachedExchange = nil
 
-        let initialCacheKey = matchedTerm.map { termCacheKey(for: $0, languageCode: preferredLanguageCode) }
+        let initialCacheKey = matchedLookup.map { termCacheKey(for: $0, languageCode: preferredLanguageCode) }
         let userMessage = AssistantMessage(role: .user, text: displayText)
         let placeholder = AssistantMessage(
             role: .assistant,
@@ -471,7 +508,7 @@ final class WordAssistantModel {
             isStreaming: true,
             fallbackQuery: fallbackWord,
             isEnglishFallback: usesEnglishFallbackMode,
-            lookupRawTerm: matchedTerm?.raw,
+            lookup: matchedLookup,
             cacheKey: initialCacheKey
         )
         messages.append(userMessage)
@@ -508,11 +545,12 @@ final class WordAssistantModel {
 
             // Availability refresh may have switched locale (e.g., Turkish -> English fallback);
             // re-check the cache for the resolved language before running on-device inference.
-            if let matchedTerm, let cached = self.cachedLookup(for: matchedTerm) {
+            if let matchedLookup, let cached = self.cachedLookup(for: matchedLookup) {
                 self.lastCachedExchange = CachedExchangeContext(
-                    term: matchedTerm.raw,
+                    lookup: matchedLookup,
                     answer: cached.entry.answer
                 )
+                self.lastActiveLookup = matchedLookup
                 self.updateMessage(id: assistantMessageID) { message in
                     message.text = cached.entry.answer
                     message.isStreaming = false
@@ -532,7 +570,7 @@ final class WordAssistantModel {
                 return
             }
 
-            let effectiveCacheKey = matchedTerm.map {
+            let effectiveCacheKey = matchedLookup.map {
                 self.termCacheKey(for: $0, languageCode: self.preferredLanguageCode)
             }
             self.updateMessage(id: assistantMessageID) { message in
@@ -542,7 +580,7 @@ final class WordAssistantModel {
 
             await self.streamAnswer(
                 rawInput: rawInput,
-                matchedTerm: matchedTerm,
+                matchedLookup: matchedLookup,
                 cacheKey: effectiveCacheKey,
                 cachedFollowUpContext: pendingCachedContext,
                 assistantMessageID: assistantMessageID,
@@ -553,22 +591,24 @@ final class WordAssistantModel {
 
     private func streamAnswer(
         rawInput: String,
-        matchedTerm: SynonymTerm?,
+        matchedLookup: AssistantTermLookup?,
         cacheKey: String?,
         cachedFollowUpContext: CachedExchangeContext?,
         assistantMessageID: UUID,
         remainingRetries: Int,
         overridePrompt: String? = nil,
         overrideSession: LanguageModelSession? = nil,
-        useStructuredOutput: Bool? = nil
+        useStructuredOutput: Bool? = nil,
+        includeSiblingReference: Bool = true
     ) async {
         let activeSession = overrideSession ?? ensureSession()
-        let shouldUseStructuredOutput = useStructuredOutput ?? (matchedTerm != nil)
+        let shouldUseStructuredOutput = useStructuredOutput ?? (matchedLookup != nil)
         let promptText = overridePrompt ?? buildPrompt(
             rawInput: rawInput,
-            matchedTerm: matchedTerm,
+            matchedLookup: matchedLookup,
             cachedFollowUpContext: cachedFollowUpContext,
-            useStructuredOutput: shouldUseStructuredOutput
+            useStructuredOutput: shouldUseStructuredOutput,
+            includeSiblingReference: includeSiblingReference
         )
         let maxTokens = thermalStateProvider() == .serious
             ? Self.warmMaxResponseTokens
@@ -577,45 +617,51 @@ final class WordAssistantModel {
             temperature: Self.generationTemperature,
             maximumResponseTokens: maxTokens
         )
+        let activeGuardLookup = matchedLookup ?? cachedFollowUpContext?.lookup ?? lastActiveLookup
+        let spoilerGuard = activeGuardLookup.map { AssistantSpoilerGuard(lookup: $0) }
+        let fallbackWord = matchedLookup?.term.word ?? rawInput
 
         do {
-            let latestContent: String
+            let result: StreamResult
             if shouldUseStructuredOutput {
                 if prefersTurkishInstructions {
-                    latestContent = try await streamStructuredTurkishAnswer(
+                    result = try await streamStructuredTurkishExamples(
                         session: activeSession,
                         promptText: promptText,
                         options: options,
+                        spoilerGuard: spoilerGuard,
                         assistantMessageID: assistantMessageID
                     )
                 } else {
-                    latestContent = try await streamStructuredEnglishAnswer(
+                    result = try await streamStructuredEnglishExamples(
                         session: activeSession,
                         promptText: promptText,
                         options: options,
+                        spoilerGuard: spoilerGuard,
                         assistantMessageID: assistantMessageID
                     )
                 }
             } else {
-                latestContent = try await streamPlainTextAnswer(
+                result = try await streamPlainTextAnswer(
                     session: activeSession,
                     promptText: promptText,
                     options: options,
+                    spoilerGuard: spoilerGuard,
                     assistantMessageID: assistantMessageID
                 )
             }
 
-            if !Task.isCancelled && !latestContent.isEmpty {
+            if !Task.isCancelled && !result.content.isEmpty {
                 let resolvedLanguage = preferredLanguageCode
                 updateMessage(id: assistantMessageID) { message in
-                    message.text = latestContent
+                    message.text = result.content
                     message.isCached = false
                     message.isEnglishFallback = resolvedLanguage == "en"
                     message.cacheKey = cacheKey
                 }
-                if let cacheKey {
+                if let cacheKey, result.shouldCache {
                     answerCache.store(
-                        answer: latestContent,
+                        answer: result.content,
                         languageCode: resolvedLanguage,
                         promptVersion: Self.cachePromptVersion,
                         for: cacheKey
@@ -638,26 +684,65 @@ final class WordAssistantModel {
                 removeIfEmpty: true,
                 restoreState: activeRegenerationRestore
             )
+        } catch let leak as SpoilerLeakError {
+            if remainingRetries > 0 {
+                session = nil
+                sessionTurnCount = 0
+                clearMessageText(id: assistantMessageID)
+                await streamAnswer(
+                    rawInput: rawInput,
+                    matchedLookup: matchedLookup,
+                    cacheKey: cacheKey,
+                    cachedFollowUpContext: cachedFollowUpContext,
+                    assistantMessageID: assistantMessageID,
+                    remainingRetries: remainingRetries - 1,
+                    overridePrompt: nil,
+                    overrideSession: nil,
+                    useStructuredOutput: shouldUseStructuredOutput,
+                    includeSiblingReference: false
+                )
+                return
+            }
+
+            if let safePartial = leak.cleanPartialContent, !safePartial.isEmpty {
+                let resolvedLanguage = preferredLanguageCode
+                updateMessage(id: assistantMessageID) { message in
+                    message.text = safePartial
+                    message.isCached = false
+                    message.isEnglishFallback = resolvedLanguage == "en"
+                    message.cacheKey = cacheKey
+                }
+                activeRegenerationRestore = nil
+                finalizeMessage(id: assistantMessageID)
+                return
+            }
+
+            failOrRestoreMessage(
+                id: assistantMessageID,
+                text: "Spoyler koruması nedeniyle yanıt gizlendi. Tekrar deneyebilir veya aşağıdan çevrimdışı çeviriye bakabilirsin.",
+                fallbackQuery: fallbackWord
+            )
         } catch is GeneratedContent.ParsingError {
             if shouldUseStructuredOutput && remainingRetries > 0 {
                 clearMessageText(id: assistantMessageID)
                 await streamAnswer(
                     rawInput: rawInput,
-                    matchedTerm: matchedTerm,
+                    matchedLookup: matchedLookup,
                     cacheKey: cacheKey,
                     cachedFollowUpContext: cachedFollowUpContext,
                     assistantMessageID: assistantMessageID,
                     remainingRetries: remainingRetries - 1,
                     overridePrompt: overridePrompt,
                     overrideSession: overrideSession,
-                    useStructuredOutput: false
+                    useStructuredOutput: false,
+                    includeSiblingReference: includeSiblingReference
                 )
                 return
             }
             failOrRestoreMessage(
                 id: assistantMessageID,
                 text: "Yanıt biçimlendirilemedi. Lütfen tekrar dene.",
-                fallbackQuery: matchedTerm?.word ?? rawInput
+                fallbackQuery: fallbackWord
             )
         } catch let error as LanguageModelError {
             switch error {
@@ -668,19 +753,20 @@ final class WordAssistantModel {
                     clearMessageText(id: assistantMessageID)
                     await streamAnswer(
                         rawInput: rawInput,
-                        matchedTerm: matchedTerm,
+                        matchedLookup: matchedLookup,
                         cacheKey: cacheKey,
                         cachedFollowUpContext: cachedFollowUpContext,
                         assistantMessageID: assistantMessageID,
                         remainingRetries: remainingRetries - 1,
-                        useStructuredOutput: shouldUseStructuredOutput
+                        useStructuredOutput: shouldUseStructuredOutput,
+                        includeSiblingReference: includeSiblingReference
                     )
                     return
                 }
                 failOrRestoreMessage(
                     id: assistantMessageID,
                     text: "Sohbet geçmişi doldu. Üstten sohbeti temizleyip tekrar sorabilirsin.",
-                    fallbackQuery: matchedTerm?.word ?? rawInput
+                    fallbackQuery: fallbackWord
                 )
 
             case .unsupportedGenerationGuide, .unsupportedCapability:
@@ -688,21 +774,22 @@ final class WordAssistantModel {
                     clearMessageText(id: assistantMessageID)
                     await streamAnswer(
                         rawInput: rawInput,
-                        matchedTerm: matchedTerm,
+                        matchedLookup: matchedLookup,
                         cacheKey: cacheKey,
                         cachedFollowUpContext: cachedFollowUpContext,
                         assistantMessageID: assistantMessageID,
                         remainingRetries: remainingRetries - 1,
                         overridePrompt: overridePrompt,
                         overrideSession: overrideSession,
-                        useStructuredOutput: false
+                        useStructuredOutput: false,
+                        includeSiblingReference: includeSiblingReference
                     )
                     return
                 }
                 failOrRestoreMessage(
                     id: assistantMessageID,
                     text: "Yerel modelden yanıt alınamadı. Aşağıdan çevrimdışı çeviriye bakabilirsin.",
-                    fallbackQuery: matchedTerm?.word ?? rawInput
+                    fallbackQuery: fallbackWord
                 )
 
             case .unsupportedLanguageOrLocale:
@@ -712,31 +799,40 @@ final class WordAssistantModel {
                     session = nil
                     sessionTurnCount = 0
                     clearMessageText(id: assistantMessageID)
-                    let fallbackCacheKey = matchedTerm.map { termCacheKey(for: $0, languageCode: "en") }
+                    let fallbackCacheKey = matchedLookup.map { termCacheKey(for: $0, languageCode: "en") }
                     updateMessage(id: assistantMessageID) { message in
                         message.cacheKey = fallbackCacheKey
                         message.isEnglishFallback = true
                     }
                     await streamAnswer(
                         rawInput: rawInput,
-                        matchedTerm: matchedTerm,
+                        matchedLookup: matchedLookup,
                         cacheKey: fallbackCacheKey,
                         cachedFollowUpContext: cachedFollowUpContext,
                         assistantMessageID: assistantMessageID,
                         remainingRetries: remainingRetries - 1,
-                        useStructuredOutput: shouldUseStructuredOutput
+                        useStructuredOutput: shouldUseStructuredOutput,
+                        includeSiblingReference: includeSiblingReference
                     )
                     return
                 }
                 failOrRestoreMessage(
                     id: assistantMessageID,
                     text: "Cihazdaki yerel model bu dili desteklemiyor. Aşağıdan çevrimdışı çeviriyle bakabilirsin.",
-                    fallbackQuery: matchedTerm?.word ?? rawInput
+                    fallbackQuery: fallbackWord
                 )
 
             case .guardrailViolation, .refusal:
                 if remainingRetries > 0 {
-                    let wordToDefine = matchedTerm?.word ?? rawInput
+                    let wordToDefine = matchedLookup?.term.word ?? rawInput
+                    let contextNote: String
+                    if let hint = matchedLookup?.term.hint {
+                        contextNote = prefersTurkishInstructions
+                            ? " yalnızca \"\(hint)\" bağlamında"
+                            : " only in the context of \"\(hint)\""
+                    } else {
+                        contextNote = ""
+                    }
                     let cleanSession = LanguageModelSession(
                         model: model,
                         instructions: Instructions(
@@ -746,47 +842,48 @@ final class WordAssistantModel {
                         )
                     )
                     let neutralPrompt = prefersTurkishInstructions
-                        ? "İngilizce \"\(wordToDefine)\" ifadesinin kısa Türkçe karşılığını (1-5 kelime), \"\(wordToDefine)\" geçen 1 kısa İngilizce örnek cümleyi ve Türkçe çevirisini yaz."
-                        : "Give a brief meaning (3-8 words) of \"\(wordToDefine)\" and one short English example sentence."
+                        ? "İngilizce \"\(wordToDefine)\" ifadesini\(contextNote) içeren 2 farklı kısa İngilizce örnek cümle ve her birinin Türkçe çevirisini yaz. Kelime anlamı veya İngilizce eş anlamlı yazma."
+                        : "Write 2 different short English example sentences using \"\(wordToDefine)\"\(contextNote). Do not write a definition or list synonyms."
                     clearMessageText(id: assistantMessageID)
                     await streamAnswer(
                         rawInput: rawInput,
-                        matchedTerm: matchedTerm,
+                        matchedLookup: matchedLookup,
                         cacheKey: cacheKey,
                         cachedFollowUpContext: nil,
                         assistantMessageID: assistantMessageID,
                         remainingRetries: remainingRetries - 1,
                         overridePrompt: neutralPrompt,
                         overrideSession: cleanSession,
-                        useStructuredOutput: matchedTerm != nil
+                        useStructuredOutput: matchedLookup != nil,
+                        includeSiblingReference: false
                     )
                     return
                 }
                 failOrRestoreMessage(
                     id: assistantMessageID,
                     text: "Yerel model bu kelimeye filtre nedeniyle yanıt vermedi. Aşağıdan çevrimdışı çeviriye bakabilirsin.",
-                    fallbackQuery: matchedTerm?.word ?? rawInput
+                    fallbackQuery: fallbackWord
                 )
 
             case .rateLimited:
                 failOrRestoreMessage(
                     id: assistantMessageID,
                     text: "Yerel model şu an yoğun. Birkaç saniye bekleyip tekrar dene.",
-                    fallbackQuery: matchedTerm?.word ?? rawInput
+                    fallbackQuery: fallbackWord
                 )
 
             case .timeout:
                 failOrRestoreMessage(
                     id: assistantMessageID,
                     text: "Yanıt süresi doldu. Lütfen tekrar dene.",
-                    fallbackQuery: matchedTerm?.word ?? rawInput
+                    fallbackQuery: fallbackWord
                 )
 
             default:
                 failOrRestoreMessage(
                     id: assistantMessageID,
                     text: "Yerel modelden yanıt alınamadı. Aşağıdan çevrimdışı çeviriye bakabilirsin.",
-                    fallbackQuery: matchedTerm?.word ?? rawInput
+                    fallbackQuery: fallbackWord
                 )
             }
         } catch let error as LanguageModelSession.Error {
@@ -795,13 +892,13 @@ final class WordAssistantModel {
                 failOrRestoreMessage(
                     id: assistantMessageID,
                     text: "Önceki yanıt henüz tamamlanmadı. Kısa bir an bekleyip tekrar dene.",
-                    fallbackQuery: matchedTerm?.word ?? rawInput
+                    fallbackQuery: fallbackWord
                 )
             @unknown default:
                 failOrRestoreMessage(
                     id: assistantMessageID,
                     text: "Oturum hatası oluştu. Lütfen tekrar dene.",
-                    fallbackQuery: matchedTerm?.word ?? rawInput
+                    fallbackQuery: fallbackWord
                 )
             }
         } catch let error as SystemLanguageModel.Error {
@@ -811,48 +908,66 @@ final class WordAssistantModel {
                 failOrRestoreMessage(
                     id: assistantMessageID,
                     text: "Cihaz içi yapay zeka modeli şu an hazır değil.",
-                    fallbackQuery: matchedTerm?.word ?? rawInput
+                    fallbackQuery: fallbackWord
                 )
             @unknown default:
                 failOrRestoreMessage(
                     id: assistantMessageID,
                     text: "Yerel model şu an kullanılamıyor.",
-                    fallbackQuery: matchedTerm?.word ?? rawInput
+                    fallbackQuery: fallbackWord
                 )
             }
         } catch {
             failOrRestoreMessage(
                 id: assistantMessageID,
                 text: "Yanıt oluşturulurken bir sorun oluştu. Aşağıdan çevrimdışı çeviriye bakabilirsin.",
-                fallbackQuery: matchedTerm?.word ?? rawInput
+                fallbackQuery: fallbackWord
             )
         }
     }
 
-    private func streamStructuredTurkishAnswer(
+    private func streamStructuredTurkishExamples(
         session: LanguageModelSession,
         promptText: String,
         options: GenerationOptions,
+        spoilerGuard: AssistantSpoilerGuard?,
         assistantMessageID: UUID
-    ) async throws -> String {
+    ) async throws -> StreamResult {
         let clock = ContinuousClock()
         var lastUIUpdate = clock.now - Self.streamUpdateInterval
         var latestContent = ""
+        var latestFirstPair = ""
+        var latestPairCount = 0
 
         let stream = session.streamResponse(
             to: Prompt(promptText),
-            generating: TurkishTermExplanation.self,
+            generating: TurkishTermExamples.self,
             options: options
         )
         for try await snapshot in stream {
             if Task.isCancelled { break }
-            let formatted = Self.formatTurkishExplanation(
-                meaning: snapshot.content.turkishMeaning,
-                example: snapshot.content.englishExample,
-                translation: snapshot.content.turkishTranslation
+            let formatted = Self.formatTurkishExamples(
+                firstExample: snapshot.content.firstEnglishExample,
+                firstTranslation: snapshot.content.firstTurkishTranslation,
+                secondExample: snapshot.content.secondEnglishExample,
+                secondTranslation: snapshot.content.secondTurkishTranslation
             )
-            guard !formatted.isEmpty else { continue }
-            latestContent = formatted
+            guard !formatted.text.isEmpty else { continue }
+
+            if let spoilerGuard, spoilerGuard.containsSpoiler(in: formatted.text) {
+                let candidateFirst = !formatted.firstPair.isEmpty ? formatted.firstPair : latestFirstPair
+                let salvage = !candidateFirst.isEmpty && !spoilerGuard.containsSpoiler(in: candidateFirst)
+                    ? candidateFirst
+                    : nil
+                throw SpoilerLeakError(cleanPartialContent: salvage)
+            }
+
+            latestContent = formatted.text
+            latestPairCount = formatted.pairCount
+            if !formatted.firstPair.isEmpty {
+                latestFirstPair = formatted.firstPair
+            }
+
             let now = clock.now
             if now - lastUIUpdate >= Self.streamUpdateInterval {
                 lastUIUpdate = now
@@ -861,32 +976,49 @@ final class WordAssistantModel {
                 }
             }
         }
-        return latestContent
+        return StreamResult(content: latestContent, shouldCache: latestPairCount >= 2)
     }
 
-    private func streamStructuredEnglishAnswer(
+    private func streamStructuredEnglishExamples(
         session: LanguageModelSession,
         promptText: String,
         options: GenerationOptions,
+        spoilerGuard: AssistantSpoilerGuard?,
         assistantMessageID: UUID
-    ) async throws -> String {
+    ) async throws -> StreamResult {
         let clock = ContinuousClock()
         var lastUIUpdate = clock.now - Self.streamUpdateInterval
         var latestContent = ""
+        var latestFirstSentence = ""
+        var latestSentenceCount = 0
 
         let stream = session.streamResponse(
             to: Prompt(promptText),
-            generating: EnglishTermExplanation.self,
+            generating: EnglishTermExamples.self,
             options: options
         )
         for try await snapshot in stream {
             if Task.isCancelled { break }
-            let formatted = Self.formatEnglishExplanation(
-                meaning: snapshot.content.meaning,
-                example: snapshot.content.englishExample
+            let formatted = Self.formatEnglishExamples(
+                firstExample: snapshot.content.firstEnglishExample,
+                secondExample: snapshot.content.secondEnglishExample
             )
-            guard !formatted.isEmpty else { continue }
-            latestContent = formatted
+            guard !formatted.text.isEmpty else { continue }
+
+            if let spoilerGuard, spoilerGuard.containsSpoiler(in: formatted.text) {
+                let candidateFirst = !formatted.firstPair.isEmpty ? formatted.firstPair : latestFirstSentence
+                let salvage = !candidateFirst.isEmpty && !spoilerGuard.containsSpoiler(in: candidateFirst)
+                    ? candidateFirst
+                    : nil
+                throw SpoilerLeakError(cleanPartialContent: salvage)
+            }
+
+            latestContent = formatted.text
+            latestSentenceCount = formatted.pairCount
+            if !formatted.firstPair.isEmpty {
+                latestFirstSentence = formatted.firstPair
+            }
+
             let now = clock.now
             if now - lastUIUpdate >= Self.streamUpdateInterval {
                 lastUIUpdate = now
@@ -895,15 +1027,16 @@ final class WordAssistantModel {
                 }
             }
         }
-        return latestContent
+        return StreamResult(content: latestContent, shouldCache: latestSentenceCount >= 2)
     }
 
     private func streamPlainTextAnswer(
         session: LanguageModelSession,
         promptText: String,
         options: GenerationOptions,
+        spoilerGuard: AssistantSpoilerGuard?,
         assistantMessageID: UUID
-    ) async throws -> String {
+    ) async throws -> StreamResult {
         let clock = ContinuousClock()
         var lastUIUpdate = clock.now - Self.streamUpdateInterval
         var latestContent = ""
@@ -911,7 +1044,11 @@ final class WordAssistantModel {
         let stream = session.streamResponse(to: Prompt(promptText), options: options)
         for try await snapshot in stream {
             if Task.isCancelled { break }
-            latestContent = snapshot.content
+            let candidate = snapshot.content
+            if let spoilerGuard, spoilerGuard.containsSpoiler(in: candidate) {
+                throw SpoilerLeakError(cleanPartialContent: nil)
+            }
+            latestContent = candidate
             let now = clock.now
             if now - lastUIUpdate >= Self.streamUpdateInterval {
                 lastUIUpdate = now
@@ -920,73 +1057,115 @@ final class WordAssistantModel {
                 }
             }
         }
-        return latestContent
+        return StreamResult(content: latestContent, shouldCache: !latestContent.isEmpty)
     }
 
-    private static func formatTurkishExplanation(
-        meaning rawMeaning: String?,
-        example rawExample: String?,
-        translation rawTranslation: String?
-    ) -> String {
-        let meaning = sanitizeField(
-            rawMeaning,
-            strippingPrefixes: ["anlamı:", "anlami:", "türkçe anlamı:", "turkce anlami:", "meaning:"]
+    private static func formatTurkishExamples(
+        firstExample rawFirstExample: String?,
+        firstTranslation rawFirstTranslation: String?,
+        secondExample rawSecondExample: String?,
+        secondTranslation rawSecondTranslation: String?
+    ) -> (text: String, firstPair: String, pairCount: Int) {
+        let firstEnglish = sanitizeExampleSentence(rawFirstExample)
+        var firstTurkish = sanitizeTranslation(rawFirstTranslation)
+        if !firstEnglish.isEmpty, firstTurkish.caseInsensitiveCompare(firstEnglish) == .orderedSame {
+            firstTurkish = ""
+        }
+
+        var secondEnglish = sanitizeExampleSentence(rawSecondExample)
+        var secondTurkish = sanitizeTranslation(rawSecondTranslation)
+        if !firstEnglish.isEmpty, secondEnglish.caseInsensitiveCompare(firstEnglish) == .orderedSame {
+            secondEnglish = ""
+            secondTurkish = ""
+        } else if !secondEnglish.isEmpty, secondTurkish.caseInsensitiveCompare(secondEnglish) == .orderedSame {
+            secondTurkish = ""
+        }
+
+        let firstBlock = formatExampleBlock(english: firstEnglish, turkish: firstTurkish)
+        let secondBlock = formatExampleBlock(english: secondEnglish, turkish: secondTurkish)
+
+        var blocks: [String] = []
+        if !firstBlock.isEmpty {
+            blocks.append(firstBlock)
+        }
+        if !secondBlock.isEmpty {
+            blocks.append(secondBlock)
+        }
+
+        return (
+            text: blocks.joined(separator: "\n\n"),
+            firstPair: firstBlock,
+            pairCount: blocks.count
         )
-        let example = sanitizeField(
-            rawExample,
-            strippingPrefixes: ["örnek:", "ornek:", "örnek cümle:", "ornek cumle:", "example:"],
+    }
+
+    private static func formatEnglishExamples(
+        firstExample rawFirstExample: String?,
+        secondExample rawSecondExample: String?
+    ) -> (text: String, firstPair: String, pairCount: Int) {
+        let firstEnglish = sanitizeExampleSentence(rawFirstExample)
+        var secondEnglish = sanitizeExampleSentence(rawSecondExample)
+        if !firstEnglish.isEmpty, secondEnglish.caseInsensitiveCompare(firstEnglish) == .orderedSame {
+            secondEnglish = ""
+        }
+
+        var blocks: [String] = []
+        if !firstEnglish.isEmpty {
+            blocks.append(firstEnglish)
+        }
+        if !secondEnglish.isEmpty {
+            blocks.append(secondEnglish)
+        }
+
+        return (
+            text: blocks.joined(separator: "\n\n"),
+            firstPair: firstEnglish,
+            pairCount: blocks.count
+        )
+    }
+
+    private static func formatExampleBlock(english: String, turkish: String) -> String {
+        if !english.isEmpty {
+            if !turkish.isEmpty {
+                return "\(english)\n*(\(turkish))*"
+            }
+            return english
+        }
+        if !turkish.isEmpty {
+            return "*(\(turkish))*"
+        }
+        return ""
+    }
+
+    private static func sanitizeExampleSentence(_ raw: String?) -> String {
+        sanitizeField(
+            raw,
+            strippingPrefixes: [
+                "örnek 1:", "ornek 1:", "örnek 2:", "ornek 2:",
+                "örnek cümle 1:", "ornek cumle 1:", "örnek cümle 2:", "ornek cumle 2:",
+                "örnek cümle:", "ornek cumle:", "örnek:", "ornek:",
+                "example 1:", "example 2:", "example sentence 1:", "example sentence 2:",
+                "example sentence:", "example:",
+                "1.", "2.", "1)", "2)", "-", "•",
+            ],
             stripAsterisks: true
         )
-        var translation = sanitizeField(
-            rawTranslation,
-            strippingPrefixes: ["çeviri:", "ceviri:", "türkçesi:", "turkcesi:", "translation:"],
+    }
+
+    private static func sanitizeTranslation(_ raw: String?) -> String {
+        sanitizeField(
+            raw,
+            strippingPrefixes: [
+                "çeviri 1:", "ceviri 1:", "çeviri 2:", "ceviri 2:",
+                "türkçe çeviri 1:", "turkce ceviri 1:", "türkçe çeviri 2:", "turkce ceviri 2:",
+                "türkçe çeviri:", "turkce ceviri:", "türkçesi:", "turkcesi:",
+                "çeviri:", "ceviri:",
+                "translation 1:", "translation 2:", "translation:",
+                "1.", "2.", "1)", "2)", "-", "•",
+            ],
             stripAsterisks: true,
             stripOuterParentheses: true
         )
-
-        if !example.isEmpty, translation.caseInsensitiveCompare(example) == .orderedSame {
-            translation = ""
-        }
-
-        var sections: [String] = []
-        if !meaning.isEmpty {
-            sections.append("**Anlamı:** \(meaning)")
-        }
-        if !example.isEmpty {
-            if !translation.isEmpty {
-                sections.append("**Örnek:** *\(example)*\n*(\(translation))*")
-            } else {
-                sections.append("**Örnek:** *\(example)*")
-            }
-        } else if !translation.isEmpty {
-            sections.append("**Örnek:** \(translation)")
-        }
-
-        return sections.joined(separator: "\n\n")
-    }
-
-    private static func formatEnglishExplanation(
-        meaning rawMeaning: String?,
-        example rawExample: String?
-    ) -> String {
-        let meaning = sanitizeField(
-            rawMeaning,
-            strippingPrefixes: ["meaning:", "definition:"]
-        )
-        let example = sanitizeField(
-            rawExample,
-            strippingPrefixes: ["example:", "example sentence:"],
-            stripAsterisks: true
-        )
-
-        var sections: [String] = []
-        if !meaning.isEmpty {
-            sections.append("**Meaning:** \(meaning)")
-        }
-        if !example.isEmpty {
-            sections.append("**Example:** *\(example)*")
-        }
-        return sections.joined(separator: "\n\n")
     }
 
     private static func sanitizeField(
@@ -1021,6 +1200,10 @@ final class WordAssistantModel {
             }
         }
 
+        if stripOuterParentheses, text.hasPrefix("("), text.hasSuffix(")"), text.count >= 2 {
+            text = String(text.dropFirst().dropLast())
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         if stripAsterisks {
             text = text.replacing("*", with: "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1028,16 +1211,16 @@ final class WordAssistantModel {
         return text
     }
 
-    private func cachedLookup(for term: SynonymTerm) -> (key: String, entry: CachedAssistantAnswer)? {
+    private func cachedLookup(for lookup: AssistantTermLookup) -> (key: String, entry: CachedAssistantAnswer)? {
         let primaryLanguage = preferredLanguageCode
-        let primaryKey = termCacheKey(for: term, languageCode: primaryLanguage)
+        let primaryKey = termCacheKey(for: lookup, languageCode: primaryLanguage)
         if let entry = answerCache.entry(for: primaryKey, promptVersion: Self.cachePromptVersion) {
             return (primaryKey, entry)
         }
 
         if !availability.isReady {
             let alternateLanguage = primaryLanguage == "tr" ? "en" : "tr"
-            let alternateKey = termCacheKey(for: term, languageCode: alternateLanguage)
+            let alternateKey = termCacheKey(for: lookup, languageCode: alternateLanguage)
             if let entry = answerCache.entry(for: alternateKey, promptVersion: Self.cachePromptVersion) {
                 return (alternateKey, entry)
             }
@@ -1046,8 +1229,8 @@ final class WordAssistantModel {
         return nil
     }
 
-    private func termCacheKey(for term: SynonymTerm, languageCode: String) -> String {
-        AssistantQueryNormalizer.cacheKey(for: term, languageCode: languageCode)
+    private func termCacheKey(for lookup: AssistantTermLookup, languageCode: String) -> String {
+        AssistantQueryNormalizer.cacheKey(for: lookup, languageCode: languageCode)
     }
 
     private func ensureSession() -> LanguageModelSession {
@@ -1069,44 +1252,90 @@ final class WordAssistantModel {
 
     private func buildPrompt(
         rawInput: String,
-        matchedTerm: SynonymTerm?,
+        matchedLookup: AssistantTermLookup?,
         cachedFollowUpContext: CachedExchangeContext?,
-        useStructuredOutput: Bool
+        useStructuredOutput: Bool,
+        includeSiblingReference: Bool
     ) -> String {
-        if let term = matchedTerm {
+        if let lookup = matchedLookup {
+            let term = lookup.term
+            let siblingRefs = includeSiblingReference
+                ? lookup.siblingTerms.prefix(3).map { "\"\($0.raw)\"" }.joined(separator: ", ")
+                : ""
+
             if prefersTurkishInstructions {
                 let contextNote = term.hint.map { " yalnızca \"\($0)\" bağlamında" } ?? ""
+                let senseLockLine = siblingRefs.isEmpty
+                    ? ""
+                    : "\nGizli anlam referansı (yalnızca anlamı ve sözcük türünü kilitlemek için; çıktıda ASLA kullanma): \(siblingRefs)."
+                let senseRule = siblingRefs.isEmpty
+                    ? "Her iki cümle de \"\(term.word)\" ifadesini doğal ve net bağlamda kullansın."
+                    : "Her iki cümlede de \"\(term.word)\" ifadesini gizli anlam referansıyla birebir aynı anlamda ve aynı sözcük türünde (isimse isim, fiilse fiil, sıfatsa sıfat) kullan."
+
                 if useStructuredOutput {
-                    return "İngilizce \"\(term.word)\" ifadesini\(contextNote) açıkla. Kısa Türkçe karşılık (1-5 kelime), \"\(term.word)\" geçen 1 kısa İngilizce örnek cümle ve Türkçe çevirisini ver. İngilizce eş anlamlı yazma."
+                    return """
+                        İngilizce "\(term.word)" ifadesini\(contextNote) kullanarak 2 farklı, kısa ve doğal İngilizce örnek cümle ile her birinin Türkçe çevirisini yaz.\(senseLockLine)
+                        Kurallar:
+                        - Kelime anlamı veya sözlük tanımı yazma.
+                        - \(senseRule)
+                        - Gizli referans kelimelerini, türevlerini veya başka İngilizce eş anlamlıları çıktıda KESİNLİKLE yazma.
+                        """
                 }
+
                 return """
-                    İngilizce "\(term.word)" ifadesini\(contextNote) çok kısa açıkla.
-                    Sadece şu 2 satırı yaz, gereksiz cümle ekleme, İngilizce eş anlamlı yazma:
-                    **Anlamı:** <1-5 kelimelik Türkçe karşılık>
-                    **Örnek:** *<"\(term.word)" içeren 1 kısa İngilizce cümle>*
-                    *(<Türkçe çevirisi>)*
+                    İngilizce "\(term.word)" ifadesini\(contextNote) kullanarak 2 farklı, kısa ve doğal İngilizce örnek cümle ile her birinin Türkçe çevirisini yaz.\(senseLockLine)
+                    Kelime anlamı, başlık veya ek açıklama yazma; gizli referans kelimelerini ve başka İngilizce eş anlamlıları KESİNLİKLE yazma.
+                    \(senseRule)
+                    Sadece şu biçimi kullan:
+                    <1. kısa İngilizce cümle>
+                    *(<1. cümlenin Türkçe çevirisi>)*
+
+                    <2. kısa İngilizce cümle>
+                    *(<2. cümlenin Türkçe çevirisi>)*
                     """
             }
 
             let contextNote = term.hint.map { " only in the context of \"\($0)\"" } ?? ""
-            return "Give a very brief meaning (3-8 words) of \"\(term.word)\"\(contextNote) and one short English example sentence using \"\(term.word)\". Do not list synonyms."
+            let senseLockLine = siblingRefs.isEmpty
+                ? ""
+                : "\nHidden sense reference (use ONLY to match exact meaning and part of speech — NEVER output these words): \(siblingRefs)."
+            let senseRule = siblingRefs.isEmpty
+                ? "Both sentences should show \"\(term.word)\" in clear, natural contexts."
+                : "Both sentences must use \"\(term.word)\" with the exact same meaning and part of speech as the hidden reference."
+
+            if useStructuredOutput {
+                return """
+                    Write 2 different short natural English example sentences using "\(term.word)"\(contextNote).\(senseLockLine)
+                    Rules:
+                    - Do not write a definition; give only 2 example sentences.
+                    - \(senseRule)
+                    - Never include any hidden reference word, its inflections, or any English synonym.
+                    """
+            }
+
+            return """
+                Write 2 different short natural English example sentences using "\(term.word)"\(contextNote).\(senseLockLine)
+                Do not write a definition, title, or filler. Never include any hidden reference word or English synonym.
+                \(senseRule)
+                Output only the two sentences separated by a blank line.
+                """
         }
 
         if let prior = cachedFollowUpContext {
             if prefersTurkishInstructions {
                 return """
-                    Az önce sorulan ifade: "\(prior.term)"
-                    Verilen açıklama:
+                    Az önce sorulan ifade: "\(prior.lookup.term.raw)"
+                    Verilen örnekler:
                     \(prior.answer)
 
                     Takip sorusu: \(rawInput)
-                    En fazla 2 kısa cümleyle, gereksiz giriş yapmadan, İngilizce eş anlamlı vermeden cevap ver. Örnek istenirse önce kısa bir İngilizce cümle, altına Türkçe çevirisini yaz.
+                    En fazla 2 kısa cümleyle, gereksiz giriş yapmadan, İngilizce eş anlamlı vermeden cevap ver. Örnek istenirse önce kısa bir İngilizce cümle, altına parantez içinde Türkçe çevirisini yaz.
                     """
             }
 
             return """
-                Previous term: "\(prior.term)"
-                Previous answer:
+                Previous term: "\(prior.lookup.term.raw)"
+                Previous examples:
                 \(prior.answer)
 
                 Follow-up: \(rawInput)
@@ -1115,7 +1344,7 @@ final class WordAssistantModel {
         }
 
         if prefersTurkishInstructions {
-            return "\(rawInput)\n(En fazla 2 kısa cümleyle, gereksiz giriş yapmadan, İngilizce eş anlamlı vermeden cevap ver. Örnek istenirse önce kısa bir İngilizce cümle, altına Türkçe çevirisini yaz.)"
+            return "\(rawInput)\n(En fazla 2 kısa cümleyle, gereksiz giriş yapmadan, İngilizce eş anlamlı vermeden cevap ver. Örnek istenirse önce kısa bir İngilizce cümle, altına parantez içinde Türkçe çevirisini yaz.)"
         }
         return "Answer in at most 2 short sentences without listing synonyms: \(rawInput)"
     }
@@ -1187,50 +1416,57 @@ final class WordAssistantModel {
     }
 
     private static let turkishInstructions = """
-        Sen sade ve öz bir İngilizce-Türkçe sözlük asistanısın.
-        Gereksiz giriş, tekrar veya uzun cümle kurma; sadece öz karşılığı ver.
-        Parantez içinde bağlam verildiyse (örneğin "employ (staff)"), sadece o anlamı açıkla.
-        Örnek cümle mutlaka sorulan İngilizce ifadeyi içeren kısa ve doğal bir İNGİLİZCE cümle olmalı; Türkçe çevirisi ayrıca verilmelidir.
-        Oyun spoyleri olmaması için cevapta kesinlikle İngilizce eş anlamlı kelime yazma; yalnızca sorulan ifadenin kendisini kullan.
-        Örnek çıktı ("resilient" için):
-        - turkishMeaning: Dayanıklı, çabuk toparlanan
-        - englishExample: Children are remarkably resilient after setbacks.
-        - turkishTranslation: Çocuklar aksiliklerden sonra şaşırtıcı derecede çabuk toparlanır.
+        Sen İngilizce kelimeleri bağlam içinde öğreten sade bir asistansın.
+        Kelime anlamı, sözlük tanımı, giriş cümlesi veya başlık yazma; yalnızca sorulan İngilizce ifadeyi içeren 2 farklı kısa, doğal İngilizce örnek cümle ve her birinin altına Türkçe çevirisini ver.
+        Parantez içinde bağlam veya gizli anlam referansı verildiyse, her iki cümlede de ifadeyi kesinlikle o anlamda ve aynı sözcük türünde (isimse isim, fiilse fiil, sıfatsa sıfat) kullan.
+        Oyun spoyleri olmaması için gizli anlam referansındaki kelimeleri, türevlerini ve başka İngilizce eş anlamlıları çıktıda KESİNLİKLE yazma; yalnızca sorulan ifadenin kendisini kullan.
+        Örnek çıktı ("charge", gizli referans: "fee" için):
+        - firstEnglishExample: The museum lowered its entrance charge for students.
+        - firstTurkishTranslation: Müze öğrenciler için giriş ücretini düşürdü.
+        - secondEnglishExample: There is no extra charge for online delivery.
+        - secondTurkishTranslation: Çevrim içi teslimat için ek ücret yoktur.
         """
 
     private static let minimalTurkishInstructions = """
-        Sen kısa ve net bir İngilizce-Türkçe sözlük asistanısın.
-        Sadece 1-5 kelimelik Türkçe anlam, sorulan ifadeyi içeren 1 kısa İngilizce örnek cümle ve Türkçe çevirisini ver. İngilizce eş anlamlı kelime yazma.
+        Sen sade bir İngilizce örnek cümle asistanısın.
+        Kelime anlamı yazma; yalnızca sorulan İngilizce ifadeyi içeren 2 farklı kısa İngilizce örnek cümle ve Türkçe çevirilerini ver. İngilizce eş anlamlı kelime yazma.
         """
 
     private static let englishFallbackInstructions = """
-        You are a concise English dictionary assistant.
-        Give only a brief meaning (3-8 words) and one short natural English example sentence using the exact requested term.
-        Never add filler or list English synonyms.
+        You are a concise English vocabulary assistant.
+        Never write a definition, title, or filler. Give only 2 different short natural English example sentences using the exact requested word or phrase.
+        If a context hint or hidden sense reference is provided, both sentences must strictly match that exact sense and part of speech.
+        To avoid game spoilers, never output any hidden reference word, its inflections, or any English synonym.
+        Example ("charge", hidden reference: "fee"):
+        - firstEnglishExample: The museum lowered its entrance charge for students.
+        - secondEnglishExample: There is no extra charge for online delivery.
         """
 
     private static let minimalEnglishInstructions = """
-        You are a concise English dictionary assistant. Give a brief meaning and one short English example sentence, without synonyms or filler.
+        You are a concise English example assistant. Give only 2 short English example sentences using the requested term, without definitions, synonyms, or filler.
         """
 }
 
 @Generable
-fileprivate nonisolated struct TurkishTermExplanation {
-    @Guide(description: "Only the concise Turkish meaning (1 to 5 words). No full sentence, no filler, do not repeat the English term, and never list English synonyms.")
-    var turkishMeaning: String
+fileprivate nonisolated struct TurkishTermExamples {
+    @Guide(description: "First short natural English sentence (6 to 12 words) using the exact requested English word or phrase in the target sense. Strictly in English, never Turkish, and never include any forbidden synonym.")
+    var firstEnglishExample: String
 
-    @Guide(description: "One short natural English sentence (5 to 10 words) using the exact requested English word or phrase. Must be written strictly in English, never Turkish.")
-    var englishExample: String
+    @Guide(description: "Short natural Turkish translation of firstEnglishExample. Strictly in Turkish, without parentheses or labels.")
+    var firstTurkishTranslation: String
 
-    @Guide(description: "Short natural Turkish translation of englishExample.")
-    var turkishTranslation: String
+    @Guide(description: "Second short natural English sentence (6 to 12 words) in a different context using the exact requested English word or phrase in the exact same sense. Strictly in English, never Turkish, and never include any forbidden synonym.")
+    var secondEnglishExample: String
+
+    @Guide(description: "Short natural Turkish translation of secondEnglishExample. Strictly in Turkish, without parentheses or labels.")
+    var secondTurkishTranslation: String
 }
 
 @Generable
-fileprivate nonisolated struct EnglishTermExplanation {
-    @Guide(description: "Very brief meaning of the requested term (3 to 8 words), no filler, do not list synonyms.")
-    var meaning: String
+fileprivate nonisolated struct EnglishTermExamples {
+    @Guide(description: "First short natural English sentence (6 to 12 words) using the exact requested English word or phrase in the target sense. Never include any definition or forbidden synonym.")
+    var firstEnglishExample: String
 
-    @Guide(description: "One short natural English example sentence (5 to 10 words) using the exact requested word or phrase.")
-    var englishExample: String
+    @Guide(description: "Second short natural English sentence (6 to 12 words) in a different context using the exact requested English word or phrase in the same sense. Never include any definition or forbidden synonym.")
+    var secondEnglishExample: String
 }

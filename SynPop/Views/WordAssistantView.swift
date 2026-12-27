@@ -200,12 +200,20 @@ struct WordAssistantView: View {
         isInputFocused = false
         sendFeedbackTrigger += 1
 
-        if assistant.presentCachedSendIfAvailable(query, visibleTerms: context.visibleTerms) {
+        if assistant.presentCachedSendIfAvailable(
+            query,
+            visibleTerms: context.visibleTerms,
+            termLookups: context.termLookups
+        ) {
             return
         }
 
         if assistant.availability.isReady {
-            assistant.send(query, visibleTerms: context.visibleTerms)
+            assistant.send(
+                query,
+                visibleTerms: context.visibleTerms,
+                termLookups: context.termLookups
+            )
         } else {
             fallbackTranslationText = query
             isShowingFallbackTranslation = true
@@ -218,12 +226,13 @@ struct WordAssistantView: View {
         sendFeedbackTrigger += 1
         onSpeakTerm(term)
 
-        if assistant.presentCachedTermIfAvailable(term) {
+        let lookup = context.lookup(for: term)
+        if assistant.presentCachedTermIfAvailable(lookup) {
             return
         }
 
         if assistant.availability.isReady {
-            assistant.askTerm(term)
+            assistant.askTerm(lookup)
         } else {
             fallbackTranslationText = term.word
             isShowingFallbackTranslation = true
@@ -301,7 +310,7 @@ struct WordAssistantView: View {
                 AssistantMessage(role: .user, text: "\"indispensable\" ne demek?"),
                 AssistantMessage(
                     role: .assistant,
-                    text: "**Anlamı:** Vazgeçilmez, kesinlikle gerekli (sıfat).\n\n**Örnek:** *Good sleep is indispensable for memory.*\n*(İyi uyku hafıza için vazgeçilmezdir.)*",
+                    text: "Good sleep is indispensable for long-term memory.\n*(İyi uyku uzun süreli hafıza için vazgeçilmezdir.)*\n\nClean drinking water remains indispensable for public health.\n*(Temiz içme suyu halk sağlığı için vazgeçilmez olmaya devam ediyor.)*",
                     isCached: true,
                     lookupRawTerm: "indispensable"
                 ),

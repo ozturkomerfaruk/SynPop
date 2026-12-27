@@ -9,9 +9,13 @@ struct AssistantMessage: Identifiable, Equatable, Sendable {
     var fallbackQuery: String?
     var isCached: Bool
     var isEnglishFallback: Bool
-    var lookupRawTerm: String?
+    var lookup: AssistantTermLookup?
     var cacheKey: String?
     let timestamp: Date
+
+    var lookupRawTerm: String? {
+        lookup?.term.raw
+    }
 
     init(
         id: UUID = UUID(),
@@ -22,6 +26,7 @@ struct AssistantMessage: Identifiable, Equatable, Sendable {
         fallbackQuery: String? = nil,
         isCached: Bool = false,
         isEnglishFallback: Bool = false,
+        lookup: AssistantTermLookup? = nil,
         lookupRawTerm: String? = nil,
         cacheKey: String? = nil,
         timestamp: Date = .now
@@ -34,7 +39,7 @@ struct AssistantMessage: Identifiable, Equatable, Sendable {
         self.fallbackQuery = fallbackQuery
         self.isCached = isCached
         self.isEnglishFallback = isEnglishFallback
-        self.lookupRawTerm = lookupRawTerm
+        self.lookup = lookup ?? lookupRawTerm.map { AssistantTermLookup(term: SynonymTerm(raw: $0)) }
         self.cacheKey = cacheKey
         self.timestamp = timestamp
     }

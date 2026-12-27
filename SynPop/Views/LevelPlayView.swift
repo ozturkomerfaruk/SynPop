@@ -912,21 +912,52 @@ struct LevelPlayView: View {
         let contextKey = session.assistantContextKey
         assistant.syncContext(key: contextKey)
 
+        let preferredGroups = (session.currentEtap?.allGroups ?? []) + level.groups
         var terms: [SynonymTerm] = []
+        var lookupsByFull: [String: AssistantTermLookup] = [:]
+
+        func register(_ term: SynonymTerm, group: SynonymGroup?) {
+            terms.append(term)
+            let key = term.normalizedFull
+            guard lookupsByFull[key] == nil else { return }
+            let resolvedGroup = group ?? library.group(containing: term, preferredGroups: preferredGroups)
+            lookupsByFull[key] = AssistantTermLookup(term: term, group: resolvedGroup)
+        }
+
         if let card = session.currentFlashcard {
             if session.isCurrentFlashcardFlipped {
-                terms = [card.frontTerm] + card.backSynonyms
+                register(card.frontTerm, group: card.group)
+                for synonym in card.backSynonyms {
+                    register(synonym, group: card.group)
+                }
             } else {
-                terms = [card.frontTerm]
+                register(card.frontTerm, group: card.group)
             }
         } else if session.currentPhase == .flashcardSummary {
-            terms = session.flashcardUnknownGroups.flatMap(\.terms)
+            for group in session.flashcardUnknownGroups {
+                for term in group.terms {
+                    register(term, group: group)
+                }
+            }
         } else if session.currentMatchData != nil {
-            terms = session.activeMatchTiles.map(\.term)
+            for tile in session.activeMatchTiles {
+                register(tile.term, group: library.group(withID: tile.groupID))
+            }
         } else if let question = session.activeQuizQuestion {
-            terms = [question.prompt] + question.options
+            let questionGroup = library.group(withID: question.groupID)
+            register(question.prompt, group: questionGroup)
+            for option in question.options {
+                let optionGroup = option.id == question.correctAnswer.id ? questionGroup : nil
+                register(option, group: optionGroup)
+            }
         } else if let oddQuestion = session.activeOddOneOutQuestion {
-            terms = oddQuestion.cards
+            let pairGroup = library.group(withID: oddQuestion.groupID)
+            for card in oddQuestion.cards {
+                let cardGroup = (card.id == oddQuestion.synonymFirst.id || card.id == oddQuestion.synonymSecond.id)
+                    ? pairGroup
+                    : nil
+                register(card, group: cardGroup)
+            }
         }
 
         var seen: Set<String> = []
@@ -941,6 +972,7 @@ struct LevelPlayView: View {
             theme: activeTheme,
             levelTitle: level.title,
             visibleTerms: uniqueTerms,
+            termLookups: lookupsByFull,
             contextKey: contextKey
         )
     }

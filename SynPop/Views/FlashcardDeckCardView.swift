@@ -7,6 +7,7 @@ struct FlashcardDeckCardView: View {
     let isTopCard: Bool
     let isFlipped: Bool
     let isSpeaking: Bool
+    let isDragging: Bool
     let swipeProgress: CGFloat
     let onFlip: () -> Void
     let onSpeak: (SynonymTerm) -> Void
@@ -134,51 +135,81 @@ struct FlashcardDeckCardView: View {
         }
     }
 
+    private var frontWordAccessibilityLabel: String {
+        if let hint = card.frontTerm.hint {
+            return "\(card.frontTerm.word), \(hint)"
+        }
+        return card.frontTerm.word
+    }
+
+    private func speakFrontTerm() {
+        onSpeak(card.frontTerm)
+    }
+
+    private var frontWordLabel: some View {
+        TermLabelView(
+            term: card.frontTerm,
+            alignment: .center,
+            font: frontWordFont,
+            accentColor: theme.hintAccent
+        )
+        .foregroundStyle(ForestColor.textPrimary)
+    }
+
     private var frontFace: some View {
         cardShell {
-            ZStack {
-                TermLabelView(
-                    term: card.frontTerm,
-                    alignment: .center,
-                    font: frontWordFont,
-                    accentColor: theme.hintAccent
-                )
-                .foregroundStyle(ForestColor.textPrimary)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 24)
-
+            Group {
                 if isTopCard {
-                    VStack {
-                        HStack {
-                            Spacer()
-                            Button("Kelimeyi seslendir", systemImage: "speaker.wave.2.fill") {
-                                onSpeak(card.frontTerm)
-                            }
-                            .labelStyle(.iconOnly)
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(isSpeaking ? theme.primary : ForestColor.textSecondary)
-                            .symbolEffect(.variableColor.iterative, isActive: isSpeaking)
-                            .frame(width: 36, height: 36)
-                            .background(
-                                isSpeaking
-                                    ? theme.primary.opacity(colorScheme == .dark ? 0.22 : 0.14)
-                                    : theme.surface(for: colorScheme),
-                                in: .circle
-                            )
-                            .overlay {
-                                Circle()
-                                    .strokeBorder(
-                                        isSpeaking
-                                            ? theme.primary.opacity(0.55)
-                                            : theme.border(for: colorScheme),
-                                        lineWidth: 1
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        Spacer()
+                    Button(action: speakFrontTerm) {
+                        frontWordLabel
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .contentShape(.rect(cornerRadius: 16, style: .continuous))
                     }
-                    .padding(16)
+                    .buttonStyle(FlashcardWordButtonStyle(isDragging: isDragging))
+                    .accessibilityLabel(frontWordAccessibilityLabel)
+                    .accessibilityHint("Seslendirmek için dokun")
+                    .accessibilityInputLabels([card.frontTerm.word])
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 12)
+                } else {
+                    frontWordLabel
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 24)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .topTrailing) {
+                if isTopCard {
+                    Button("Kelimeyi seslendir", systemImage: "speaker.wave.2.fill", action: speakFrontTerm)
+                        .labelStyle(.iconOnly)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(isSpeaking ? theme.primary : ForestColor.textSecondary)
+                        .symbolEffect(.variableColor.iterative, isActive: isSpeaking)
+                        .frame(width: 36, height: 36)
+                        .background(
+                            isSpeaking
+                                ? theme.primary.opacity(colorScheme == .dark ? 0.22 : 0.14)
+                                : theme.surface(for: colorScheme),
+                            in: .circle
+                        )
+                        .overlay {
+                            Circle()
+                                .strokeBorder(
+                                    isSpeaking
+                                        ? theme.primary.opacity(0.55)
+                                        : theme.border(for: colorScheme),
+                                    lineWidth: 1
+                                )
+                        }
+                        .buttonStyle(
+                            FlashcardWordButtonStyle(
+                                isDragging: isDragging,
+                                pressedScale: 0.92,
+                                pressedOpacity: 0.78
+                            )
+                        )
+                        .padding(16)
                 }
             }
         }
@@ -259,7 +290,13 @@ struct FlashcardDeckCardView: View {
                             .strokeBorder(theme.border(for: colorScheme), lineWidth: 1)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(
+                    FlashcardWordButtonStyle(
+                        isDragging: isDragging,
+                        pressedScale: 0.98,
+                        pressedOpacity: 0.85
+                    )
+                )
                 .accessibilityLabel("\(synonym.word), seslendir")
             }
         }
@@ -338,6 +375,7 @@ struct FlashcardDeckCardView: View {
             isTopCard: true,
             isFlipped: false,
             isSpeaking: true,
+            isDragging: false,
             swipeProgress: 0,
             onFlip: {},
             onSpeak: { _ in }
@@ -358,6 +396,7 @@ struct FlashcardDeckCardView: View {
             isTopCard: true,
             isFlipped: false,
             isSpeaking: false,
+            isDragging: false,
             swipeProgress: -0.65,
             onFlip: {},
             onSpeak: { _ in }

@@ -48,7 +48,7 @@ struct AssistantMessageBubble: View {
 
     private var shouldShowRegenerateButton: Bool {
         guard !message.isStreaming, !message.isError else { return false }
-        return canRegenerate && message.lookupRawTerm != nil && !message.text.isEmpty
+        return canRegenerate && message.lookup != nil && !message.text.isEmpty
     }
 
     private var shouldShowFooter: Bool {
@@ -147,7 +147,7 @@ struct AssistantMessageBubble: View {
                 .buttonStyle(.plain)
                 .disabled(isGenerating)
                 .opacity(isGenerating ? 0.5 : 1)
-                .accessibilityHint("Bu kelime için yapay zekadan yeni bir açıklama ister")
+                .accessibilityHint("Bu kelime için yapay zekadan yeni örnek cümleler ister")
         }
 
         if shouldShowTranslateButton {
@@ -198,7 +198,7 @@ struct AssistantMessageBubble: View {
         AssistantMessageBubble(
             message: AssistantMessage(
                 role: .assistant,
-                text: "**Anlamı:** Vazgeçilmez, olmazsa olmaz (sıfat).\n\n**Örnek:** *Clean water is indispensable for life.*\n*(Temiz su yaşam için vazgeçilmezdir.)*",
+                text: "Clean water is indispensable for human survival.\n*(Temiz su insanın hayatta kalması için vazgeçilmezdir.)*\n\nCareful planning proved indispensable during the crisis.\n*(Dikkatli planlama kriz sırasında vazgeçilmez olduğunu kanıtladı.)*",
                 isCached: true,
                 lookupRawTerm: "indispensable"
             ),
@@ -225,7 +225,7 @@ struct AssistantMessageBubble: View {
         AssistantMessageBubble(
             message: AssistantMessage(
                 role: .assistant,
-                text: "**Anlamı:** İşe almak, çalıştırmak (fiil, personel bağlamında).\n\n**Örnek:** *The studio plans to employ two new designers.*\n*(Stüdyo iki yeni tasarımcı işe almayı planlıyor.)*",
+                text: "The studio plans to employ two new designers this spring.\n*(Stüdyo bu bahar iki yeni tasarımcı işe almayı planlıyor.)*\n\nLocal factories employ hundreds of skilled technicians.\n*(Yerel fabrikalar yüzlerce nitelikli teknisyen çalıştırıyor.)*",
                 isCached: true,
                 lookupRawTerm: "employ (staff)"
             ),

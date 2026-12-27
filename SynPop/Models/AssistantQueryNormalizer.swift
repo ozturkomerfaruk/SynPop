@@ -52,8 +52,23 @@ enum AssistantQueryNormalizer {
         "another", "simpler", "shorter", "longer",
     ]
 
-    static func cacheKey(for term: SynonymTerm, languageCode: String) -> String {
-        "\(languageCode)|\(canonicalTermString(for: term))"
+    static func cacheKey(
+        for term: SynonymTerm,
+        languageCode: String,
+        groupID: String? = nil
+    ) -> String {
+        let base = "\(languageCode)|\(canonicalTermString(for: term))"
+        if let groupID, !groupID.isEmpty {
+            return "\(base)|\(groupID)"
+        }
+        return base
+    }
+
+    static func cacheKey(
+        for lookup: AssistantTermLookup,
+        languageCode: String
+    ) -> String {
+        cacheKey(for: lookup.term, languageCode: languageCode, groupID: lookup.groupID)
     }
 
     static func canonicalTermString(for term: SynonymTerm) -> String {

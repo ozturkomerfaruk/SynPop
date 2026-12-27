@@ -16,6 +16,7 @@ final class WordLibrary {
     private(set) var hasLoaded = false
 
     private var groupsByID: [String: SynonymGroup] = [:]
+    private var groupsByNormalizedTerm: [String: [SynonymGroup]] = [:]
     private var dailyGroupIDs: Set<String> = []
     private var relatedWords: [String: Set<String>] = [:]
     private let groupsPerLevel = WordLibrary.maxGroupsPerLevel
@@ -61,6 +62,19 @@ final class WordLibrary {
 
     func group(withID id: String) -> SynonymGroup? {
         groupsByID[id]
+    }
+
+    func group(
+        containing term: SynonymTerm,
+        preferredGroups: [SynonymGroup] = []
+    ) -> SynonymGroup? {
+        let key = term.normalizedFull
+        if let preferred = preferredGroups.first(where: { group in
+            group.terms.contains { $0.normalizedFull == key }
+        }) {
+            return preferred
+        }
+        return groupsByNormalizedTerm[key]?.first
     }
 
     func areRelated(_ lhs: SynonymTerm, _ rhs: SynonymTerm) -> Bool {
@@ -147,12 +161,20 @@ final class WordLibrary {
         var uniqueMain: [SynonymGroup] = []
         var uniqueDaily: [SynonymGroup] = []
         var byID: [String: SynonymGroup] = [:]
+        var byTerm: [String: [SynonymGroup]] = [:]
+        var seenGroupByTerm: [String: Set<String>] = [:]
         var seenMainIDs: Set<String> = []
         var seenDailyIDs: Set<String> = []
         var adjacency: [String: Set<String>] = [:]
 
         func indexGroup(_ group: SynonymGroup) {
             byID[group.id] = group
+            for term in group.terms {
+                let termKey = term.normalizedFull
+                if seenGroupByTerm[termKey, default: []].insert(group.id).inserted {
+                    byTerm[termKey, default: []].append(group)
+                }
+            }
             let normalized = group.terms.map(\.normalizedWord)
             for word in normalized {
                 var set = adjacency[word, default: []]
@@ -180,6 +202,7 @@ final class WordLibrary {
         self.dailyGroups = uniqueDaily
         self.dailyGroupIDs = seenDailyIDs
         self.groupsByID = byID
+        self.groupsByNormalizedTerm = byTerm
         self.relatedWords = adjacency
         self.levels = Self.partitionIntoLevels(uniqueMain, chunkSize: groupsPerLevel)
         self.dailyLevel = Self.makeDailyLevel(from: uniqueDaily)
