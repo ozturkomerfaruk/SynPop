@@ -11,6 +11,7 @@ struct ContentView: View {
     let progress: ProgressStore
     let assistant: WordAssistantModel
     let speaker: WordSpeaker
+    let appIconSync: AppIconSync
 
     @AppStorage("SynPop.AppAppearance") private var appearanceRawValue = AppAppearance.system.rawValue
     @Environment(\.colorScheme) private var systemColorScheme
@@ -29,12 +30,14 @@ struct ContentView: View {
         progress: ProgressStore,
         assistant: WordAssistantModel? = nil,
         speaker: WordSpeaker? = nil,
+        appIconSync: AppIconSync? = nil,
         skipSplash: Bool = false
     ) {
         self.library = library
         self.progress = progress
         self.assistant = assistant ?? WordAssistantModel()
         self.speaker = speaker ?? WordSpeaker()
+        self.appIconSync = appIconSync ?? AppIconSync()
         _isLaunchReady = State(initialValue: skipSplash)
     }
 
@@ -97,8 +100,16 @@ struct ContentView: View {
             guard isEmpty else { return }
             assistant.clearMessages(resettingContext: true)
         }
+        .onChange(of: progress.activeThemeIndex) { _, _ in
+            guard isLaunchReady else { return }
+            appIconSync.sync(to: progress.activeTheme)
+        }
         .onChange(of: scenePhase) { _, newPhase in
-            if newPhase != .active {
+            if newPhase == .active {
+                if isLaunchReady {
+                    appIconSync.syncPendingIfNeeded()
+                }
+            } else {
                 speaker.stop()
             }
         }
@@ -171,6 +182,7 @@ struct ContentView: View {
                 isLaunchReady = true
             }
         }
+        appIconSync.sync(to: progress.activeTheme)
     }
 
     private static func runLibraryAndProgressBootstrap(
@@ -264,6 +276,7 @@ struct ContentView: View {
         library: WordLibrary(groups: groups, dailyGroups: Array(groups.prefix(2))),
         progress: ProgressStore(previewRecords: [:]),
         assistant: WordAssistantModel(previewMessages: []),
+        appIconSync: AppIconSync(isEnabled: false),
         skipSplash: true
     )
     .preferredColorScheme(.light)
@@ -279,6 +292,7 @@ struct ContentView: View {
         library: WordLibrary(groups: groups, dailyGroups: Array(groups.prefix(2))),
         progress: ProgressStore(previewRecords: [:]),
         assistant: WordAssistantModel(previewMessages: []),
+        appIconSync: AppIconSync(isEnabled: false),
         skipSplash: true
     )
     .preferredColorScheme(.dark)

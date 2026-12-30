@@ -4,6 +4,19 @@ struct LevelTheme: Equatable, Hashable {
     let primary: Color
     let secondary: Color
     let icon: String
+    let alternateIconName: String?
+
+    init(
+        primary: Color,
+        secondary: Color,
+        icon: String,
+        alternateIconName: String? = nil
+    ) {
+        self.primary = primary
+        self.secondary = secondary
+        self.icon = icon
+        self.alternateIconName = alternateIconName
+    }
 
     var gradient: LinearGradient {
         LinearGradient(
@@ -98,52 +111,62 @@ struct LevelTheme: Equatable, Hashable {
         LevelTheme(
             primary: Color(.woodlandPinePrimary),
             secondary: Color(.woodlandPineSecondary),
-            icon: "leaf.fill"
+            icon: "leaf.fill",
+            alternateIconName: nil
         ),
         LevelTheme(
             primary: Color(.etapOceanPrimary),
             secondary: Color(.etapOceanSecondary),
-            icon: "water.waves"
+            icon: "water.waves",
+            alternateIconName: "AppIconOcean"
         ),
         LevelTheme(
             primary: Color(.etapPlumPrimary),
             secondary: Color(.etapPlumSecondary),
-            icon: "sparkles"
+            icon: "sparkles",
+            alternateIconName: "AppIconPlum"
         ),
         LevelTheme(
             primary: Color(.etapBerryPrimary),
             secondary: Color(.etapBerrySecondary),
-            icon: "camera.macro"
+            icon: "camera.macro",
+            alternateIconName: "AppIconBerry"
         ),
         LevelTheme(
             primary: Color(.woodlandEucalyptusPrimary),
             secondary: Color(.woodlandEucalyptusSecondary),
-            icon: "wind"
+            icon: "wind",
+            alternateIconName: "AppIconEucalyptus"
         ),
         LevelTheme(
             primary: Color(.etapIndigoPrimary),
             secondary: Color(.etapIndigoSecondary),
-            icon: "mountain.2.fill"
+            icon: "mountain.2.fill",
+            alternateIconName: "AppIconIndigo"
         ),
         LevelTheme(
             primary: Color(.woodlandOlivePrimary),
             secondary: Color(.woodlandOliveSecondary),
-            icon: "sun.max.fill"
+            icon: "sun.max.fill",
+            alternateIconName: "AppIconOlive"
         ),
         LevelTheme(
             primary: Color(.etapOrchidPrimary),
             secondary: Color(.etapOrchidSecondary),
-            icon: "sparkle"
+            icon: "sparkle",
+            alternateIconName: "AppIconOrchid"
         ),
         LevelTheme(
             primary: Color(.etapSlatePrimary),
             secondary: Color(.etapSlateSecondary),
-            icon: "cloud.fill"
+            icon: "cloud.fill",
+            alternateIconName: "AppIconSlate"
         ),
         LevelTheme(
             primary: Color(.etapWalnutPrimary),
             secondary: Color(.etapWalnutSecondary),
-            icon: "tree.fill"
+            icon: "tree.fill",
+            alternateIconName: "AppIconWalnut"
         ),
     ]
 

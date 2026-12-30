@@ -33,9 +33,8 @@ final class ProgressStore {
             self.activeThemeIndex = savedIndex
             self.lastDrawnEtapThemeIndex = savedIndex
         } else {
-            let initial = paletteCount > 0 ? Int.random(in: 0..<paletteCount) : 0
-            self.activeThemeIndex = initial
-            self.lastDrawnEtapThemeIndex = initial
+            self.activeThemeIndex = 0
+            self.lastDrawnEtapThemeIndex = 0
         }
 
         if !deferLoad {
