@@ -7,6 +7,7 @@ struct LevelCheckpoint: Codable, Hashable {
         case match
         case quiz
         case oddOneOut
+        case groupFind
 
         var title: String {
             switch self {
@@ -15,6 +16,7 @@ struct LevelCheckpoint: Codable, Hashable {
             case .match: "Eşleştir"
             case .quiz: "Seç"
             case .oddOneOut: "Farklıyı At"
+            case .groupFind: "Grubu Bul"
             }
         }
 
@@ -25,6 +27,7 @@ struct LevelCheckpoint: Codable, Hashable {
             case .match: "Eşleştir"
             case .quiz: "Seç"
             case .oddOneOut: "Farklı"
+            case .groupFind: "Grup"
             }
         }
     }
@@ -52,6 +55,7 @@ struct LevelCheckpoint: Codable, Hashable {
     let resumeSubPhaseIndex: Int
     let stageSubPhaseCount: Int
     let savedStagePhases: [[SavedPair]]?
+    let savedGroupFindPhases: [[String]]?
     let flashcardRemainingCards: [SavedFlashcard]?
     let flashcardInitialCardCount: Int?
     let flashcardUnknownGroupIDs: [String]?
@@ -72,6 +76,7 @@ struct LevelCheckpoint: Codable, Hashable {
         resumeSubPhaseIndex: Int = 0,
         stageSubPhaseCount: Int = 1,
         savedStagePhases: [[SavedPair]]? = nil,
+        savedGroupFindPhases: [[String]]? = nil,
         flashcardRemainingCards: [SavedFlashcard]? = nil,
         flashcardInitialCardCount: Int? = nil,
         flashcardUnknownGroupIDs: [String]? = nil,
@@ -97,6 +102,7 @@ struct LevelCheckpoint: Codable, Hashable {
         self.resumeSubPhaseIndex = max(0, resumeSubPhaseIndex)
         self.stageSubPhaseCount = max(1, stageSubPhaseCount)
         self.savedStagePhases = savedStagePhases
+        self.savedGroupFindPhases = savedGroupFindPhases
         self.flashcardRemainingCards = flashcardRemainingCards
         self.flashcardInitialCardCount = flashcardInitialCardCount
         self.flashcardUnknownGroupIDs = flashcardUnknownGroupIDs
@@ -118,6 +124,7 @@ struct LevelCheckpoint: Codable, Hashable {
         case resumeSubPhaseIndex
         case stageSubPhaseCount
         case savedStagePhases
+        case savedGroupFindPhases
         case flashcardRemainingCards
         case flashcardInitialCardCount
         case flashcardUnknownGroupIDs
@@ -145,6 +152,7 @@ struct LevelCheckpoint: Codable, Hashable {
         resumeSubPhaseIndex = max(0, try container.decodeIfPresent(Int.self, forKey: .resumeSubPhaseIndex) ?? 0)
         stageSubPhaseCount = max(1, try container.decodeIfPresent(Int.self, forKey: .stageSubPhaseCount) ?? 1)
         savedStagePhases = try container.decodeIfPresent([[SavedPair]].self, forKey: .savedStagePhases)
+        savedGroupFindPhases = try container.decodeIfPresent([[String]].self, forKey: .savedGroupFindPhases)
         flashcardRemainingCards = try container.decodeIfPresent([SavedFlashcard].self, forKey: .flashcardRemainingCards)
         flashcardInitialCardCount = try container.decodeIfPresent(Int.self, forKey: .flashcardInitialCardCount)
         flashcardUnknownGroupIDs = try container.decodeIfPresent([String].self, forKey: .flashcardUnknownGroupIDs)
@@ -176,7 +184,7 @@ struct LevelCheckpoint: Codable, Hashable {
                 return remaining.count < initial
             }
             return false
-        case .flashcardSummary, .match, .quiz, .oddOneOut:
+        case .flashcardSummary, .match, .quiz, .oddOneOut, .groupFind:
             return true
         }
     }
@@ -200,6 +208,7 @@ struct LevelCheckpoint: Codable, Hashable {
             resumeSubPhaseIndex: 0,
             stageSubPhaseCount: 1,
             savedStagePhases: nil,
+            savedGroupFindPhases: nil,
             flashcardRemainingCards: nil,
             flashcardInitialCardCount: nil,
             flashcardUnknownGroupIDs: nil,
@@ -243,6 +252,7 @@ struct LevelCheckpoint: Codable, Hashable {
             resumeSubPhaseIndex: 0,
             stageSubPhaseCount: 1,
             savedStagePhases: nil,
+            savedGroupFindPhases: nil,
             flashcardRemainingCards: nil,
             flashcardInitialCardCount: nil,
             flashcardUnknownGroupIDs: nil,
@@ -265,7 +275,7 @@ struct LevelCheckpoint: Codable, Hashable {
         case .match:
             // Legacy pre-flashcard etap-start checkpoint on a normal level.
             return activeEtapPracticeGroupIDs == nil && resumeSubPhaseIndex == 0
-        case .flashcardSummary, .quiz, .oddOneOut:
+        case .flashcardSummary, .quiz, .oddOneOut, .groupFind:
             return false
         }
     }
@@ -297,7 +307,7 @@ struct LevelCheckpoint: Codable, Hashable {
                 return "Kartlar"
             case .flashcardSummary:
                 return "Özet"
-            case .match, .quiz, .oddOneOut:
+            case .match, .quiz, .oddOneOut, .groupFind:
                 if stageSubPhaseCount > 1 {
                     return "\(resumeStage.shortTitle) \(nextSubPhaseNumber)/\(stageSubPhaseCount)"
                 }
@@ -315,7 +325,7 @@ struct LevelCheckpoint: Codable, Hashable {
                 return "Etap \(nextEtapNumber) • Faz \(nextSubPhaseNumber)"
             }
             return "Etap \(nextEtapNumber) • Eşleştir"
-        case .quiz, .oddOneOut:
+        case .quiz, .oddOneOut, .groupFind:
             if stageSubPhaseCount > 1 {
                 return "Etap \(nextEtapNumber) • \(resumeStage.shortTitle) \(nextSubPhaseNumber)"
             }
@@ -336,7 +346,7 @@ struct LevelCheckpoint: Codable, Hashable {
             return "Etap \(nextEtapNumber)/\(totalEtapCount), Kartlar devam et"
         case .flashcardSummary:
             return "Etap \(nextEtapNumber)/\(totalEtapCount), Etap özeti devam et"
-        case .match, .quiz, .oddOneOut:
+        case .match, .quiz, .oddOneOut, .groupFind:
             if stageSubPhaseCount > 1 {
                 return "Etap \(nextEtapNumber)/\(totalEtapCount), \(resumeStage.title), Faz \(nextSubPhaseNumber)/\(stageSubPhaseCount) devam et"
             }

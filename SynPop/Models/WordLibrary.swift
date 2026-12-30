@@ -157,6 +157,17 @@ final class WordLibrary {
         return rounds
     }
 
+    nonisolated static func orderDailyGroupsByTermCount(_ groups: [SynonymGroup]) -> [SynonymGroup] {
+        groups.enumerated()
+            .sorted { lhs, rhs in
+                if lhs.element.terms.count != rhs.element.terms.count {
+                    return lhs.element.terms.count > rhs.element.terms.count
+                }
+                return lhs.offset < rhs.offset
+            }
+            .map(\.element)
+    }
+
     private func configure(with rawGroups: [SynonymGroup], dailyRawGroups: [SynonymGroup]) {
         var uniqueMain: [SynonymGroup] = []
         var uniqueDaily: [SynonymGroup] = []
@@ -198,14 +209,16 @@ final class WordLibrary {
             indexGroup(canonical)
         }
 
+        let orderedDaily = Self.orderDailyGroupsByTermCount(uniqueDaily)
+
         self.groups = uniqueMain
-        self.dailyGroups = uniqueDaily
+        self.dailyGroups = orderedDaily
         self.dailyGroupIDs = seenDailyIDs
         self.groupsByID = byID
         self.groupsByNormalizedTerm = byTerm
         self.relatedWords = adjacency
         self.levels = Self.partitionIntoLevels(uniqueMain, chunkSize: groupsPerLevel)
-        self.dailyLevel = Self.makeDailyLevel(from: uniqueDaily)
+        self.dailyLevel = Self.makeDailyLevel(from: orderedDaily)
     }
 
     private static func makeDailyLevel(from groups: [SynonymGroup]) -> GameLevel? {

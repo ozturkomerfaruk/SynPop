@@ -31,6 +31,55 @@ enum EtapPhasePlanner {
         return max(1, max(maxGroupQuestions, capacityPhases))
     }
 
+    /// Returns the number of sub-phases required for Group-Find (`Grubu Bul`) where each
+    /// `SynonymGroup` is tested as a single complete question containing all `N` of its terms
+    /// plus `N` non-conflicting distractors (`2N` buttons total).
+    static func groupFindPhaseCount(for groups: [SynonymGroup]) -> Int {
+        let totalQuestions = groups.count { $0.terms.count >= 2 }
+        guard totalQuestions > 0 else { return 0 }
+        return max(1, (totalQuestions + maxPairsPerPhase - 1) / maxPairsPerPhase)
+    }
+
+    /// Partitions `groups` across `groupFindPhaseCount(for:)` balanced sub-phases, spreading
+    /// conflicting polysemous groups across distinct sub-phases whenever possible.
+    static func buildGroupFindPhaseBuckets(
+        from groups: [SynonymGroup],
+        conflictsWith: (SynonymGroup, SynonymGroup) -> Bool
+    ) -> [[SynonymGroup]] {
+        let validGroups = groups.filter { $0.terms.count >= 2 }
+        let count = groupFindPhaseCount(for: validGroups)
+        guard count > 0 else { return [] }
+
+        var buckets: [[SynonymGroup]] = Array(repeating: [], count: count)
+        let orderedGroups = validGroups
+            .shuffled()
+            .sorted { $0.terms.count > $1.terms.count }
+
+        for group in orderedGroups {
+            let scored = Array(buckets.indices).shuffled().map { idx -> (index: Int, conflicts: Int, size: Int) in
+                let conflicts = buckets[idx].reduce(0) { acc, existing in
+                    acc + (conflictsWith(group, existing) ? 1 : 0)
+                }
+                return (idx, conflicts, buckets[idx].count)
+            }
+
+            if let bestIndex = scored.min(by: { lhs, rhs in
+                if lhs.conflicts != rhs.conflicts {
+                    return lhs.conflicts < rhs.conflicts
+                }
+                return lhs.size < rhs.size
+            })?.index {
+                buckets[bestIndex].append(group)
+            }
+        }
+
+        return buckets
+            .filter { !$0.isEmpty }
+            .shuffled()
+            .sorted { $0.count > $1.count }
+            .map { $0.shuffled() }
+    }
+
     /// Partitions all unordered synonym pairs of `groups` across `pairPhaseCount(for:)` balanced
     /// sub-phases such that no `SynonymGroup` appears more than once in the same sub-phase.
     /// Conflicting polysemous groups are also spread across distinct sub-phases whenever possible.

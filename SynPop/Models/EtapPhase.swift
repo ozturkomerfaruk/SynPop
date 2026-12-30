@@ -9,6 +9,8 @@ enum EtapPhase: Equatable {
     case quizMistakeReview
     case oddOneOut
     case oddOneOutMistakeReview
+    case groupFind
+    case groupFindMistakeReview
 
     var mode: GameMode {
         switch self {
@@ -20,6 +22,8 @@ enum EtapPhase: Equatable {
         case .quizMistakeReview: .review
         case .oddOneOut: .oddOneOut
         case .oddOneOutMistakeReview: .review
+        case .groupFind: .groupFind
+        case .groupFindMistakeReview: .review
         }
     }
 
@@ -33,5 +37,9 @@ enum EtapPhase: Equatable {
 
     var isOddOneOutStage: Bool {
         self == .oddOneOut || self == .oddOneOutMistakeReview
+    }
+
+    var isGroupFindStage: Bool {
+        self == .groupFind || self == .groupFindMistakeReview
     }
 }

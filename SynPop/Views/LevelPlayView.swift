@@ -345,6 +345,37 @@ struct LevelPlayView: View {
                             .padding(.horizontal, 12)
                             .frame(maxWidth: 500, maxHeight: .infinity)
                             .transition(.opacity)
+                        } else if let groupFindQuestion = session.activeGroupFindQuestion {
+                            VStack(spacing: 10) {
+                                if let reviewItem = session.currentGroupFindReviewItem {
+                                    MistakeReviewBannerView(
+                                        remainingWords: session.remainingReviewWordCount,
+                                        cleanHits: reviewItem.cleanHits,
+                                        requiredCleanHits: reviewItem.requiredCleanHits
+                                    )
+                                }
+
+                                ZStack {
+                                    GroupFindStageView(
+                                        question: groupFindQuestion,
+                                        progressPosition: session.groupFindProgress,
+                                        theme: activeTheme,
+                                        isMistakeReview: session.currentPhase == .groupFindMistakeReview,
+                                        selectedOptionIDs: session.groupFindSelectedOptionIDs,
+                                        wrongFlashIDs: session.groupFindWrongFlashIDs,
+                                        isResolved: session.groupFindIsResolved,
+                                        canSubmit: session.canSubmitGroupFind,
+                                        onToggleOption: handleGroupFindOptionTap,
+                                        onSubmit: handleGroupFindSubmit
+                                    )
+                                    .id(groupFindQuestion.id)
+                                    .transition(quizQuestionTransition)
+                                }
+                            }
+                            .animation(quizQuestionAnimation, value: groupFindQuestion.id)
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: 500, maxHeight: .infinity)
+                            .transition(.opacity)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -443,6 +474,10 @@ struct LevelPlayView: View {
             return "oddOneOut"
         case .oddOneOutMistakeReview:
             return "oddOneOutReview"
+        case .groupFind:
+            return "groupFind"
+        case .groupFindMistakeReview:
+            return "groupFindReview"
         }
     }
 
@@ -452,7 +487,7 @@ struct LevelPlayView: View {
 
     private var modeBadgeGradient: LinearGradient {
         switch session.currentMode {
-        case .flashcard, .basket, .match, .quiz, .oddOneOut:
+        case .flashcard, .basket, .match, .quiz, .oddOneOut, .groupFind:
             return activeTheme.gradient
         case .review:
             return LinearGradient(
@@ -679,6 +714,9 @@ struct LevelPlayView: View {
         if let oddQuestion = session.activeOddOneOutQuestion {
             return oddQuestion.cards.map(\.word)
         }
+        if let groupFindQuestion = session.activeGroupFindQuestion {
+            return Array(groupFindQuestion.options.map(\.word).prefix(16))
+        }
         return []
     }
 
@@ -853,6 +891,25 @@ struct LevelPlayView: View {
         }
     }
 
+    private func handleGroupFindOptionTap(_ term: SynonymTerm) {
+        let shouldSpeak = !isVoiceOverEnabled && scenePhase == .active && !isAssistantOpen
+        let outcome = session.toggleGroupFindOption(term)
+
+        guard shouldSpeak else { return }
+
+        switch outcome {
+        case .ignored, .deselected:
+            return
+        case .selected(let tappedTerm):
+            stopPromptSpeechTask()
+            speaker.speak(tappedTerm.word)
+        }
+    }
+
+    private func handleGroupFindSubmit() {
+        _ = session.submitGroupFindSelection()
+    }
+
     private func speakQuestionManually(_ question: QuizQuestion) {
         guard session.selectedCorrectOptionID == nil,
               session.activeQuizQuestion?.id == question.id else {
@@ -958,12 +1015,20 @@ struct LevelPlayView: View {
                     : nil
                 register(card, group: cardGroup)
             }
+        } else if let groupFindQuestion = session.activeGroupFindQuestion {
+            for option in groupFindQuestion.options {
+                let optionGroup = groupFindQuestion.targetTermIDs.contains(option.id)
+                    ? groupFindQuestion.group
+                    : nil
+                register(option, group: optionGroup)
+            }
         }
 
         var seen: Set<String> = []
         var uniqueTerms = terms.filter { seen.insert($0.normalizedFull).inserted }
         if session.currentMatchData != nil
             || session.activeOddOneOutQuestion != nil
+            || session.activeGroupFindQuestion != nil
             || session.currentPhase == .flashcardSummary {
             uniqueTerms.sort { $0.word.localizedCaseInsensitiveCompare($1.word) == .orderedAscending }
         }

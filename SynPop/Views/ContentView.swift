@@ -181,6 +181,10 @@ struct ContentView: View {
         async let loadProgress: Void = progress.loadIfNeeded()
         _ = await (loadLibrary, loadProgress)
         progress.syncDailyDeck(signature: library.dailyDeckSignature)
+        if let dailyCheckpoint = progress.checkpoint(for: GameLevel.dailyNumber),
+           library.resolveRounds(from: dailyCheckpoint) == nil {
+            progress.clearCheckpoint(for: GameLevel.dailyNumber)
+        }
         return .libraryAndProgress
     }
 

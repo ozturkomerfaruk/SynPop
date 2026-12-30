@@ -22,6 +22,7 @@ final class LevelSessionModel {
     private let minimumMatchGroupCount = 3
     private let quizReviewMasteryHits = 1
     private let oddOneOutReviewMasteryHits = 1
+    private let groupFindReviewMasteryHits = 1
 
     private(set) var sessionID = UUID()
     private(set) var etaps: [LevelEtap] = []
@@ -94,6 +95,22 @@ final class LevelSessionModel {
     private var lastOddOneOutReviewedGroupID: String?
     private var lastOddOneOutReviewIntruderWord: String?
     private var oddOneOutLastIntruderByItemID: [String: String] = [:]
+
+    // Group-Find ("Grubu Bul") & Stage-local mistake review state (multi-phase per game)
+    private var currentEtapGroupFindPhases: [[GroupFindQuestion]] = []
+    private(set) var currentGroupFindPhaseIndex = 0
+    private(set) var currentEtapGroupFindQuestions: [GroupFindQuestion] = []
+    private(set) var currentGroupFindIndex = 0
+    private(set) var groupFindSelectedOptionIDs: Set<String> = []
+    private(set) var groupFindWrongFlashIDs: Set<String> = []
+    private(set) var groupFindIsResolved = false
+    private var groupFindHadWrongAttemptInCurrentQuestion = false
+    private var groupFindMistakeGroups: [String: SynonymGroup] = [:]
+    private(set) var groupFindReviewItems: [GroupFindReviewItem] = []
+    private(set) var currentGroupFindReviewQuestion: GroupFindQuestion?
+    private(set) var currentGroupFindReviewItemID: String?
+    private var lastGroupFindReviewedGroupID: String?
+    private var groupFindLastDistractorsByGroupID: [String: Set<String>] = [:]
 
     // Progress & Visual Feedback
     private(set) var completedSteps = 0
@@ -228,7 +245,7 @@ final class LevelSessionModel {
             return currentEtapMatchPhases[currentMatchPhaseIndex]
         case .matchMistakeReview:
             return matchReviewStageData
-        case .flashcard, .flashcardSummary, .quiz, .quizMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
+        case .flashcard, .flashcardSummary, .quiz, .quizMistakeReview, .oddOneOut, .oddOneOutMistakeReview, .groupFind, .groupFindMistakeReview:
             return nil
         }
     }
@@ -247,12 +264,15 @@ final class LevelSessionModel {
         case .oddOneOut, .oddOneOutMistakeReview:
             guard !currentEtapOddOneOutPhases.isEmpty else { return nil }
             return (currentOddOneOutPhaseIndex, currentEtapOddOneOutPhases.count)
+        case .groupFind, .groupFindMistakeReview:
+            guard !currentEtapGroupFindPhases.isEmpty else { return nil }
+            return (currentGroupFindPhaseIndex, currentEtapGroupFindPhases.count)
         }
     }
 
     var activeQuizQuestion: QuizQuestion? {
         switch currentPhase {
-        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
+        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .oddOneOut, .oddOneOutMistakeReview, .groupFind, .groupFindMistakeReview:
             return nil
         case .quiz:
             guard !isLevelComplete,
@@ -279,7 +299,7 @@ final class LevelSessionModel {
 
     var activeOddOneOutQuestion: OddOneOutQuestion? {
         switch currentPhase {
-        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .quiz, .quizMistakeReview:
+        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .quiz, .quizMistakeReview, .groupFind, .groupFindMistakeReview:
             return nil
         case .oddOneOut:
             guard !isLevelComplete,
@@ -302,6 +322,41 @@ final class LevelSessionModel {
             current: min(currentOddOneOutIndex + 1, currentEtapOddOneOutQuestions.count),
             total: currentEtapOddOneOutQuestions.count
         )
+    }
+
+    var activeGroupFindQuestion: GroupFindQuestion? {
+        switch currentPhase {
+        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .quiz, .quizMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
+            return nil
+        case .groupFind:
+            guard !isLevelComplete,
+                  currentEtapGroupFindQuestions.indices.contains(currentGroupFindIndex) else {
+                return nil
+            }
+            return currentEtapGroupFindQuestions[currentGroupFindIndex]
+        case .groupFindMistakeReview:
+            return currentGroupFindReviewQuestion
+        }
+    }
+
+    var groupFindProgress: (current: Int, total: Int)? {
+        guard currentPhase == .groupFind,
+              !isLevelComplete,
+              !currentEtapGroupFindQuestions.isEmpty else {
+            return nil
+        }
+        return (
+            current: min(currentGroupFindIndex + 1, currentEtapGroupFindQuestions.count),
+            total: currentEtapGroupFindQuestions.count
+        )
+    }
+
+    var canSubmitGroupFind: Bool {
+        currentPhase.isGroupFindStage
+            && activeGroupFindQuestion != nil
+            && !groupFindIsResolved
+            && groupFindWrongFlashIDs.isEmpty
+            && groupFindSelectedOptionIDs.count >= 2
     }
 
     var assistantContextKey: AssistantContextKey {
@@ -368,6 +423,16 @@ final class LevelSessionModel {
                 stageID: activeOddOneOutQuestion?.id,
                 visibleTileIDs: []
             )
+        case .groupFind, .groupFindMistakeReview:
+            return AssistantContextKey(
+                sessionID: sessionID,
+                etapIndex: currentEtapIndex,
+                phase: currentPhase,
+                gameSubPhaseIndex: currentGroupFindPhaseIndex,
+                isLevelComplete: false,
+                stageID: activeGroupFindQuestion?.id,
+                visibleTileIDs: []
+            )
         }
     }
 
@@ -379,15 +444,25 @@ final class LevelSessionModel {
         case .oddOneOutMistakeReview:
             guard let id = currentOddOneOutReviewItemID else { return nil }
             return oddOneOutReviewItems.first { $0.id == id }
-        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .quiz, .oddOneOut:
+        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .quiz, .oddOneOut, .groupFind, .groupFindMistakeReview:
             return nil
         }
+    }
+
+    var currentGroupFindReviewItem: GroupFindReviewItem? {
+        guard currentPhase == .groupFindMistakeReview,
+              let id = currentGroupFindReviewItemID else {
+            return nil
+        }
+        return groupFindReviewItems.first { $0.id == id }
     }
 
     var remainingReviewWordCount: Int {
         switch currentPhase {
         case .oddOneOutMistakeReview:
             oddOneOutReviewItems.count { !$0.isMastered }
+        case .groupFindMistakeReview:
+            groupFindReviewItems.count { !$0.isMastered }
         default:
             mistakeReviewItems.count { !$0.isMastered }
         }
@@ -435,6 +510,11 @@ final class LevelSessionModel {
             return activeEtap.matchPhaseCount
                 + activeEtap.quizPhaseCount
                 + min(max(currentOddOneOutPhaseIndex, 0), activeEtap.oddOneOutPhaseCount)
+        case .groupFind, .groupFindMistakeReview:
+            return activeEtap.matchPhaseCount
+                + activeEtap.quizPhaseCount
+                + activeEtap.oddOneOutPhaseCount
+                + min(max(currentGroupFindPhaseIndex, 0), activeEtap.groupFindPhaseCount)
         }
     }
 
@@ -457,7 +537,7 @@ final class LevelSessionModel {
                 return min(1.0, baseProgress + etapSlice * (flashcardWeight * cardRatio))
             case .flashcardSummary:
                 return min(1.0, baseProgress + etapSlice * flashcardWeight)
-            case .match, .matchMistakeReview, .quiz, .quizMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
+            case .match, .matchMistakeReview, .quiz, .quizMistakeReview, .oddOneOut, .oddOneOutMistakeReview, .groupFind, .groupFindMistakeReview:
                 let activeEtap = etaps[currentEtapIndex]
                 let practicePhases = max(1, activeEtap.totalPhaseCount)
                 let donePracticePhases = completedPracticePhases(in: activeEtap)
@@ -506,6 +586,7 @@ final class LevelSessionModel {
         lastReviewedGroupID = nil
         hasPendingQuizAdvance = false
         resetOddOneOutState()
+        resetGroupFindState()
 
         completedSteps = 0
         totalSteps = max(1, etaps.reduce(0) { $0 + $1.baseStepCount })
@@ -588,7 +669,7 @@ final class LevelSessionModel {
             }
         case .flashcardSummary:
             saveFlashcardSummaryCheckpoint()
-        case .match, .matchMistakeReview, .quiz, .quizMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
+        case .match, .matchMistakeReview, .quiz, .quizMistakeReview, .oddOneOut, .oddOneOutMistakeReview, .groupFind, .groupFindMistakeReview:
             break
         }
     }
@@ -625,7 +706,9 @@ final class LevelSessionModel {
                 quizQuestionCount: 0,
                 quizPhaseCount: 0,
                 oddOneOutQuestionCount: 0,
-                oddOneOutPhaseCount: 0
+                oddOneOutPhaseCount: 0,
+                groupFindQuestionCount: 0,
+                groupFindPhaseCount: 0
             )
             completeCurrentEtap()
             return
@@ -671,16 +754,45 @@ final class LevelSessionModel {
                     stageSubPhaseCount: currentEtapOddOneOutPhases.count,
                     savedStagePhases: nil
                 )
+            } else if currentPhase == .groupFind {
+                savePhaseCheckpoint(
+                    etapIndex: currentEtapIndex,
+                    stage: .groupFind,
+                    subPhaseIndex: 0,
+                    stageSubPhaseCount: currentEtapGroupFindPhases.count,
+                    savedStagePhases: nil
+                )
             }
         } else if updatedEtap.oddOneOutQuestionCount > 0 {
             let previousEtapIndex = currentEtapIndex
             enterOddOneOutPhase()
-            guard !isLevelComplete, currentEtapIndex == previousEtapIndex, currentPhase == .oddOneOut else { return }
+            guard !isLevelComplete, currentEtapIndex == previousEtapIndex else { return }
+            if currentPhase == .oddOneOut {
+                savePhaseCheckpoint(
+                    etapIndex: currentEtapIndex,
+                    stage: .oddOneOut,
+                    subPhaseIndex: 0,
+                    stageSubPhaseCount: currentEtapOddOneOutPhases.count,
+                    savedStagePhases: nil
+                )
+            } else if currentPhase == .groupFind {
+                savePhaseCheckpoint(
+                    etapIndex: currentEtapIndex,
+                    stage: .groupFind,
+                    subPhaseIndex: 0,
+                    stageSubPhaseCount: currentEtapGroupFindPhases.count,
+                    savedStagePhases: nil
+                )
+            }
+        } else if updatedEtap.groupFindQuestionCount > 0 {
+            let previousEtapIndex = currentEtapIndex
+            enterGroupFindPhase()
+            guard !isLevelComplete, currentEtapIndex == previousEtapIndex, currentPhase == .groupFind else { return }
             savePhaseCheckpoint(
                 etapIndex: currentEtapIndex,
-                stage: .oddOneOut,
+                stage: .groupFind,
                 subPhaseIndex: 0,
-                stageSubPhaseCount: currentEtapOddOneOutPhases.count,
+                stageSubPhaseCount: currentEtapGroupFindPhases.count,
                 savedStagePhases: nil
             )
         } else {
@@ -738,7 +850,7 @@ final class LevelSessionModel {
             return handleStandardQuizSelection(option, deferAdvance: deferAdvance)
         case .quizMistakeReview:
             return handleMistakeReviewSelection(option, deferAdvance: deferAdvance)
-        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
+        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .oddOneOut, .oddOneOutMistakeReview, .groupFind, .groupFindMistakeReview:
             return .ignored
         }
     }
@@ -753,7 +865,7 @@ final class LevelSessionModel {
             advanceStandardQuizNow()
         case .quizMistakeReview:
             advanceReviewQuizNow()
-        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
+        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .oddOneOut, .oddOneOutMistakeReview, .groupFind, .groupFindMistakeReview:
             break
         }
     }
@@ -765,7 +877,42 @@ final class LevelSessionModel {
             return handleStandardOddOneOutSelection(term)
         case .oddOneOutMistakeReview:
             return handleOddOneOutReviewSelection(term)
-        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .quiz, .quizMistakeReview:
+        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .quiz, .quizMistakeReview, .groupFind, .groupFindMistakeReview:
+            return .ignored
+        }
+    }
+
+    @discardableResult
+    func toggleGroupFindOption(_ term: SynonymTerm) -> GroupFindTapOutcome {
+        guard currentPhase.isGroupFindStage,
+              let question = activeGroupFindQuestion,
+              !groupFindIsResolved,
+              question.options.contains(where: { $0.id == term.id }) else {
+            return .ignored
+        }
+
+        if !groupFindWrongFlashIDs.isEmpty {
+            wrongResetTask?.cancel()
+            groupFindWrongFlashIDs = []
+        }
+
+        if groupFindSelectedOptionIDs.contains(term.id) {
+            groupFindSelectedOptionIDs.remove(term.id)
+            return .deselected(term)
+        } else {
+            groupFindSelectedOptionIDs.insert(term.id)
+            return .selected(term)
+        }
+    }
+
+    @discardableResult
+    func submitGroupFindSelection() -> GroupFindSubmitOutcome {
+        switch currentPhase {
+        case .groupFind:
+            return handleStandardGroupFindSubmission()
+        case .groupFindMistakeReview:
+            return handleGroupFindReviewSubmission()
+        case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .quiz, .quizMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
             return .ignored
         }
     }
@@ -801,6 +948,7 @@ final class LevelSessionModel {
         lastReviewedGroupID = nil
         hasPendingQuizAdvance = false
         resetOddOneOutState()
+        resetGroupFindState()
 
         totalSteps = max(1, etaps.reduce(0) { $0 + $1.baseStepCount })
         if usesFlashcardScreening {
@@ -871,7 +1019,7 @@ final class LevelSessionModel {
                 currentPhase = .flashcardSummary
                 return
 
-            case .match, .quiz, .oddOneOut:
+            case .match, .quiz, .oddOneOut, .groupFind:
                 if checkpoint.resumeStage == .match
                     && checkpoint.resumeSubPhaseIndex == 0
                     && checkpoint.activeEtapPracticeGroupIDs == nil {
@@ -930,7 +1078,9 @@ final class LevelSessionModel {
                     quizQuestionCount: etap.quizQuestionCount,
                     quizPhaseCount: etap.quizPhaseCount,
                     oddOneOutQuestionCount: etap.oddOneOutQuestionCount,
-                    oddOneOutPhaseCount: etap.oddOneOutPhaseCount
+                    oddOneOutPhaseCount: etap.oddOneOutPhaseCount,
+                    groupFindQuestionCount: etap.groupFindQuestionCount,
+                    groupFindPhaseCount: etap.groupFindPhaseCount
                 )
                 currentEtapMatchPhases = restoredMatchPhases
                 startMatchSubPhase(at: checkpoint.resumeSubPhaseIndex)
@@ -969,7 +1119,9 @@ final class LevelSessionModel {
                     quizQuestionCount: etap.quizQuestionCount,
                     quizPhaseCount: restoredQuizPhases.count,
                     oddOneOutQuestionCount: etap.oddOneOutQuestionCount,
-                    oddOneOutPhaseCount: etap.oddOneOutPhaseCount
+                    oddOneOutPhaseCount: etap.oddOneOutPhaseCount,
+                    groupFindQuestionCount: etap.groupFindQuestionCount,
+                    groupFindPhaseCount: etap.groupFindPhaseCount
                 )
                 currentEtapQuizPhases = restoredQuizPhases
                 startQuizSubPhase(at: checkpoint.resumeSubPhaseIndex)
@@ -1018,7 +1170,9 @@ final class LevelSessionModel {
                         quizQuestionCount: etap.quizQuestionCount,
                         quizPhaseCount: etap.quizPhaseCount,
                         oddOneOutQuestionCount: etap.oddOneOutQuestionCount,
-                        oddOneOutPhaseCount: restoredOddPhases.count
+                        oddOneOutPhaseCount: restoredOddPhases.count,
+                        groupFindQuestionCount: etap.groupFindQuestionCount,
+                        groupFindPhaseCount: etap.groupFindPhaseCount
                     )
                     currentEtapOddOneOutPhases = restoredOddPhases
                     startOddOneOutSubPhase(at: checkpoint.resumeSubPhaseIndex)
@@ -1029,6 +1183,55 @@ final class LevelSessionModel {
             enterOddOneOutPhase()
             if currentEtapOddOneOutPhases.indices.contains(checkpoint.resumeSubPhaseIndex) {
                 startOddOneOutSubPhase(at: checkpoint.resumeSubPhaseIndex)
+            }
+
+        case .groupFind:
+            guard checkpoint.resumeSubPhaseIndex > 0 else {
+                enterGroupFindPhase()
+                return
+            }
+
+            if let savedGroupPhases = checkpoint.savedGroupFindPhases,
+               let restoredBuckets = resolveSavedGroupFindBuckets(savedGroupPhases, in: etap.groups),
+               restoredBuckets.indices.contains(checkpoint.resumeSubPhaseIndex) {
+                var distractorUsageCounts: [String: Int] = [:]
+                let restoredGroupFindPhases = restoredBuckets.map { bucketGroups -> [GroupFindQuestion] in
+                    var questions: [GroupFindQuestion] = []
+                    questions.reserveCapacity(bucketGroups.count)
+                    for group in bucketGroups {
+                        if let question = makeGroupFindQuestion(
+                            for: group,
+                            etapGroups: etap.allGroups,
+                            distractorUsageCounts: &distractorUsageCounts
+                        ) {
+                            questions.append(question)
+                        }
+                    }
+                    return orderGroupFindQuestions(questions)
+                }
+                if restoredGroupFindPhases.indices.contains(checkpoint.resumeSubPhaseIndex),
+                   !restoredGroupFindPhases[checkpoint.resumeSubPhaseIndex].isEmpty {
+                    etaps[currentEtapIndex] = LevelEtap(
+                        number: etap.number,
+                        allGroups: etap.allGroups,
+                        groups: etap.groups,
+                        matchPhases: etap.matchPhases,
+                        quizQuestionCount: etap.quizQuestionCount,
+                        quizPhaseCount: etap.quizPhaseCount,
+                        oddOneOutQuestionCount: etap.oddOneOutQuestionCount,
+                        oddOneOutPhaseCount: etap.oddOneOutPhaseCount,
+                        groupFindQuestionCount: etap.groupFindQuestionCount,
+                        groupFindPhaseCount: restoredGroupFindPhases.count
+                    )
+                    currentEtapGroupFindPhases = restoredGroupFindPhases
+                    startGroupFindSubPhase(at: checkpoint.resumeSubPhaseIndex)
+                    return
+                }
+            }
+
+            enterGroupFindPhase()
+            if currentEtapGroupFindPhases.indices.contains(checkpoint.resumeSubPhaseIndex) {
+                startGroupFindSubPhase(at: checkpoint.resumeSubPhaseIndex)
             }
         }
     }
@@ -1150,12 +1353,38 @@ final class LevelSessionModel {
         return buckets
     }
 
+    private func resolveSavedGroupFindBuckets(
+        _ savedPhases: [[String]],
+        in groups: [SynonymGroup]
+    ) -> [[SynonymGroup]]? {
+        guard !savedPhases.isEmpty else { return nil }
+        let groupsByID = Dictionary(uniqueKeysWithValues: groups.map { ($0.id, $0) })
+        var buckets: [[SynonymGroup]] = []
+        buckets.reserveCapacity(savedPhases.count)
+
+        for savedBucket in savedPhases {
+            guard !savedBucket.isEmpty else { return nil }
+            var resolved: [SynonymGroup] = []
+            resolved.reserveCapacity(savedBucket.count)
+            for groupID in savedBucket {
+                guard let group = groupsByID[groupID], group.terms.count >= 2 else {
+                    return nil
+                }
+                resolved.append(group)
+            }
+            buckets.append(resolved)
+        }
+
+        return buckets
+    }
+
     private func savePhaseCheckpoint(
         etapIndex: Int,
         stage: LevelCheckpoint.Stage,
         subPhaseIndex: Int,
         stageSubPhaseCount: Int,
-        savedStagePhases: [[LevelCheckpoint.SavedPair]]?
+        savedStagePhases: [[LevelCheckpoint.SavedPair]]?,
+        savedGroupFindPhases: [[String]]? = nil
     ) {
         let activePracticeIDs: [String]?
         if usesFlashcardScreening,
@@ -1180,6 +1409,7 @@ final class LevelSessionModel {
             resumeSubPhaseIndex: subPhaseIndex,
             stageSubPhaseCount: max(1, stageSubPhaseCount),
             savedStagePhases: savedStagePhases,
+            savedGroupFindPhases: savedGroupFindPhases,
             flashcardRemainingCards: nil,
             flashcardInitialCardCount: nil,
             flashcardUnknownGroupIDs: nil,
@@ -1226,6 +1456,12 @@ final class LevelSessionModel {
         }
     }
 
+    private func serializeGroupFindPhases(_ phases: [[GroupFindQuestion]]) -> [[String]] {
+        phases.map { questions in
+            questions.map(\.groupID)
+        }
+    }
+
     // MARK: - Match Handlers
 
     private func handleCorrectMatch(firstTile: MatchTile, secondTile: MatchTile) {
@@ -1243,7 +1479,7 @@ final class LevelSessionModel {
             let isCleanMatch = !mistakeTileIDsInCurrentRound.contains(firstTile.id)
                 && !mistakeTileIDsInCurrentRound.contains(secondTile.id)
             registerSuccess(incrementCompletedSteps: false, incrementStreak: isCleanMatch)
-        case .flashcard, .flashcardSummary, .quiz, .quizMistakeReview, .oddOneOut, .oddOneOutMistakeReview:
+        case .flashcard, .flashcardSummary, .quiz, .quizMistakeReview, .oddOneOut, .oddOneOutMistakeReview, .groupFind, .groupFindMistakeReview:
             return
         }
 
@@ -1468,6 +1704,97 @@ final class LevelSessionModel {
         oddOneOutLastIntruderByItemID = [:]
     }
 
+    // MARK: - Group-Find ("Grubu Bul") Handlers
+
+    private func handleStandardGroupFindSubmission() -> GroupFindSubmitOutcome {
+        guard let question = activeGroupFindQuestion,
+              !groupFindIsResolved,
+              groupFindWrongFlashIDs.isEmpty,
+              groupFindSelectedOptionIDs.count >= 2 else {
+            return .ignored
+        }
+
+        if groupFindSelectedOptionIDs == question.targetTermIDs {
+            groupFindIsResolved = true
+            let cleanHit = !groupFindHadWrongAttemptInCurrentQuestion
+            let delayMilliseconds = cleanHit ? 480 : 560
+            registerSuccess(incrementCompletedSteps: true, incrementStreak: cleanHit)
+            scheduleGroupFindAdvance(delayMilliseconds: delayMilliseconds)
+            return .correct
+        } else {
+            groupFindHadWrongAttemptInCurrentQuestion = true
+            groupFindWrongFlashIDs = groupFindSelectedOptionIDs
+            groupFindSelectedOptionIDs = []
+            recordGroupFindMistake(for: question)
+            registerMistake()
+            scheduleGroupFindWrongReset()
+            return .wrong
+        }
+    }
+
+    private func handleGroupFindReviewSubmission() -> GroupFindSubmitOutcome {
+        guard let question = currentGroupFindReviewQuestion,
+              let itemID = currentGroupFindReviewItemID,
+              let itemIndex = groupFindReviewItems.firstIndex(where: { $0.id == itemID }),
+              !groupFindIsResolved,
+              groupFindWrongFlashIDs.isEmpty,
+              groupFindSelectedOptionIDs.count >= 2 else {
+            return .ignored
+        }
+
+        if groupFindSelectedOptionIDs == question.targetTermIDs {
+            groupFindIsResolved = true
+            let cleanHit = !groupFindHadWrongAttemptInCurrentQuestion
+            let delayMilliseconds = cleanHit ? 440 : 540
+
+            if cleanHit {
+                groupFindReviewItems[itemIndex].cleanHits += 1
+                registerSuccess(incrementCompletedSteps: false, incrementStreak: true)
+            }
+
+            scheduleGroupFindReviewAdvance(delayMilliseconds: delayMilliseconds)
+            return .correct
+        } else {
+            groupFindHadWrongAttemptInCurrentQuestion = true
+            groupFindWrongFlashIDs = groupFindSelectedOptionIDs
+            groupFindSelectedOptionIDs = []
+            groupFindReviewItems[itemIndex].cleanHits = 0
+            groupFindReviewItems[itemIndex].requiredCleanHits = groupFindReviewMasteryHits
+            registerMistake()
+            scheduleGroupFindWrongReset()
+            return .wrong
+        }
+    }
+
+    private func recordGroupFindMistake(for question: GroupFindQuestion) {
+        let distractorWords = Set(
+            question.options
+                .filter { !question.targetTermIDs.contains($0.id) }
+                .map(\.normalizedWord)
+        )
+        groupFindLastDistractorsByGroupID[question.groupID] = distractorWords
+        if groupFindMistakeGroups[question.groupID] == nil {
+            groupFindMistakeGroups[question.groupID] = question.group
+        }
+    }
+
+    private func resetGroupFindState() {
+        currentEtapGroupFindPhases = []
+        currentGroupFindPhaseIndex = 0
+        currentEtapGroupFindQuestions = []
+        currentGroupFindIndex = 0
+        groupFindSelectedOptionIDs = []
+        groupFindWrongFlashIDs = []
+        groupFindIsResolved = false
+        groupFindHadWrongAttemptInCurrentQuestion = false
+        groupFindMistakeGroups = [:]
+        groupFindReviewItems = []
+        currentGroupFindReviewQuestion = nil
+        currentGroupFindReviewItemID = nil
+        lastGroupFindReviewedGroupID = nil
+        groupFindLastDistractorsByGroupID = [:]
+    }
+
     // MARK: - Etap Lifecycle & Stage-Local Mistake Reviews
 
     private func resetFlashcardState() {
@@ -1501,7 +1828,9 @@ final class LevelSessionModel {
             quizQuestionCount: existingEtap.quizQuestionCount,
             quizPhaseCount: existingEtap.quizPhaseCount,
             oddOneOutQuestionCount: existingEtap.oddOneOutQuestionCount,
-            oddOneOutPhaseCount: existingEtap.oddOneOutPhaseCount
+            oddOneOutPhaseCount: existingEtap.oddOneOutPhaseCount,
+            groupFindQuestionCount: existingEtap.groupFindQuestionCount,
+            groupFindPhaseCount: existingEtap.groupFindPhaseCount
         )
         etaps[currentEtapIndex] = etap
 
@@ -1512,6 +1841,8 @@ final class LevelSessionModel {
             enterQuizPhase()
         } else if etap.oddOneOutQuestionCount > 0 {
             enterOddOneOutPhase()
+        } else if etap.groupFindQuestionCount > 0 {
+            enterGroupFindPhase()
         } else {
             completeCurrentEtap()
         }
@@ -1541,6 +1872,7 @@ final class LevelSessionModel {
         lastReviewedItemID = nil
         lastReviewedGroupID = nil
         resetOddOneOutState()
+        resetGroupFindState()
         resetFlashcardState()
 
         guard etaps.indices.contains(currentEtapIndex) else {
@@ -1617,7 +1949,16 @@ final class LevelSessionModel {
                     stageSubPhaseCount: currentEtapOddOneOutPhases.count,
                     savedStagePhases: nil
                 )
-            case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .quizMistakeReview, .oddOneOutMistakeReview:
+            case .groupFind:
+                onAdvanceTheme()
+                savePhaseCheckpoint(
+                    etapIndex: currentEtapIndex,
+                    stage: .groupFind,
+                    subPhaseIndex: 0,
+                    stageSubPhaseCount: currentEtapGroupFindPhases.count,
+                    savedStagePhases: nil
+                )
+            case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .quizMistakeReview, .oddOneOutMistakeReview, .groupFindMistakeReview:
                 break
             }
         }
@@ -1693,7 +2034,9 @@ final class LevelSessionModel {
                 quizQuestionCount: etap.quizQuestionCount,
                 quizPhaseCount: builtPhases.count,
                 oddOneOutQuestionCount: etap.oddOneOutQuestionCount,
-                oddOneOutPhaseCount: etap.oddOneOutPhaseCount
+                oddOneOutPhaseCount: etap.oddOneOutPhaseCount,
+                groupFindQuestionCount: etap.groupFindQuestionCount,
+                groupFindPhaseCount: etap.groupFindPhaseCount
             )
         }
 
@@ -1739,18 +2082,31 @@ final class LevelSessionModel {
             let previousEtapIndex = currentEtapIndex
             enterOddOneOutPhase()
             guard !isLevelComplete,
-                  currentEtapIndex == previousEtapIndex,
-                  currentPhase == .oddOneOut else {
+                  currentEtapIndex == previousEtapIndex else {
                 return
             }
-            onAdvanceTheme()
-            savePhaseCheckpoint(
-                etapIndex: currentEtapIndex,
-                stage: .oddOneOut,
-                subPhaseIndex: 0,
-                stageSubPhaseCount: currentEtapOddOneOutPhases.count,
-                savedStagePhases: nil
-            )
+            switch currentPhase {
+            case .oddOneOut:
+                onAdvanceTheme()
+                savePhaseCheckpoint(
+                    etapIndex: currentEtapIndex,
+                    stage: .oddOneOut,
+                    subPhaseIndex: 0,
+                    stageSubPhaseCount: currentEtapOddOneOutPhases.count,
+                    savedStagePhases: nil
+                )
+            case .groupFind:
+                onAdvanceTheme()
+                savePhaseCheckpoint(
+                    etapIndex: currentEtapIndex,
+                    stage: .groupFind,
+                    subPhaseIndex: 0,
+                    stageSubPhaseCount: currentEtapGroupFindPhases.count,
+                    savedStagePhases: nil
+                )
+            case .flashcard, .flashcardSummary, .match, .matchMistakeReview, .quiz, .quizMistakeReview, .oddOneOutMistakeReview, .groupFindMistakeReview:
+                break
+            }
         }
     }
 
@@ -1848,7 +2204,7 @@ final class LevelSessionModel {
         resetOddOneOutState()
 
         guard let etap = currentEtap, etap.oddOneOutQuestionCount > 0 else {
-            completeCurrentEtap()
+            enterGroupFindPhase()
             return
         }
 
@@ -1857,7 +2213,7 @@ final class LevelSessionModel {
             distractorGroups: etap.allGroups
         )
         guard !builtPhases.isEmpty else {
-            completeCurrentEtap()
+            enterGroupFindPhase()
             return
         }
 
@@ -1870,7 +2226,9 @@ final class LevelSessionModel {
                 quizQuestionCount: etap.quizQuestionCount,
                 quizPhaseCount: etap.quizPhaseCount,
                 oddOneOutQuestionCount: etap.oddOneOutQuestionCount,
-                oddOneOutPhaseCount: builtPhases.count
+                oddOneOutPhaseCount: builtPhases.count,
+                groupFindQuestionCount: etap.groupFindQuestionCount,
+                groupFindPhaseCount: etap.groupFindPhaseCount
             )
         }
 
@@ -1880,7 +2238,7 @@ final class LevelSessionModel {
 
     private func startOddOneOutSubPhase(at index: Int) {
         guard currentEtapOddOneOutPhases.indices.contains(index) else {
-            completeCurrentEtap()
+            enterGroupFindPhase()
             return
         }
 
@@ -1901,7 +2259,7 @@ final class LevelSessionModel {
         currentPhase = .oddOneOut
     }
 
-    private func advanceOddOneOutSubPhaseOrCompleteEtap() {
+    private func advanceOddOneOutSubPhaseOrEnterGroupFind() {
         if currentOddOneOutPhaseIndex + 1 < currentEtapOddOneOutPhases.count {
             let nextIndex = currentOddOneOutPhaseIndex + 1
             onAdvanceTheme()
@@ -1914,11 +2272,25 @@ final class LevelSessionModel {
             )
             startOddOneOutSubPhase(at: nextIndex)
         } else {
-            completeCurrentEtap()
+            let previousEtapIndex = currentEtapIndex
+            enterGroupFindPhase()
+            guard !isLevelComplete,
+                  currentEtapIndex == previousEtapIndex,
+                  currentPhase == .groupFind else {
+                return
+            }
+            onAdvanceTheme()
+            savePhaseCheckpoint(
+                etapIndex: currentEtapIndex,
+                stage: .groupFind,
+                subPhaseIndex: 0,
+                stageSubPhaseCount: currentEtapGroupFindPhases.count,
+                savedStagePhases: nil
+            )
         }
     }
 
-    private func enterOddOneOutMistakeReviewOrCompleteEtap() {
+    private func enterOddOneOutMistakeReviewOrNextPhase() {
         oddOneOutWrongCardIDs = []
         oddOneOutResolvedOddID = nil
         lastOddOneOutReviewedItemID = nil
@@ -1940,7 +2312,7 @@ final class LevelSessionModel {
         oddOneOutMistakePairs = [:]
 
         guard !items.isEmpty else {
-            advanceOddOneOutSubPhaseOrCompleteEtap()
+            advanceOddOneOutSubPhaseOrEnterGroupFind()
             return
         }
 
@@ -1955,7 +2327,7 @@ final class LevelSessionModel {
         while true {
             let unmastered = oddOneOutReviewItems.filter { !$0.isMastered }
             guard !unmastered.isEmpty else {
-                advanceOddOneOutSubPhaseOrCompleteEtap()
+                advanceOddOneOutSubPhaseOrEnterGroupFind()
                 return
             }
 
@@ -1974,7 +2346,7 @@ final class LevelSessionModel {
 
             guard let chosen = pool.randomElement(),
                   let itemIndex = oddOneOutReviewItems.firstIndex(where: { $0.id == chosen.id }) else {
-                advanceOddOneOutSubPhaseOrCompleteEtap()
+                advanceOddOneOutSubPhaseOrEnterGroupFind()
                 return
             }
 
@@ -2005,6 +2377,169 @@ final class LevelSessionModel {
             lastOddOneOutReviewedGroupID = chosen.group.id
             currentOddOneOutReviewItemID = chosen.id
             currentOddOneOutReviewQuestion = question
+            return
+        }
+    }
+
+    private func enterGroupFindPhase() {
+        transitionTask?.cancel()
+        wrongResetTask?.cancel()
+        resetOddOneOutState()
+        resetGroupFindState()
+
+        guard let etap = currentEtap, etap.groupFindQuestionCount > 0 else {
+            completeCurrentEtap()
+            return
+        }
+
+        let builtPhases = buildGroupFindPhases(
+            from: etap.groups,
+            distractorGroups: etap.allGroups
+        )
+        guard !builtPhases.isEmpty else {
+            completeCurrentEtap()
+            return
+        }
+
+        if builtPhases.count != etap.groupFindPhaseCount {
+            etaps[currentEtapIndex] = LevelEtap(
+                number: etap.number,
+                allGroups: etap.allGroups,
+                groups: etap.groups,
+                matchPhases: etap.matchPhases,
+                quizQuestionCount: etap.quizQuestionCount,
+                quizPhaseCount: etap.quizPhaseCount,
+                oddOneOutQuestionCount: etap.oddOneOutQuestionCount,
+                oddOneOutPhaseCount: etap.oddOneOutPhaseCount,
+                groupFindQuestionCount: etap.groupFindQuestionCount,
+                groupFindPhaseCount: builtPhases.count
+            )
+        }
+
+        currentEtapGroupFindPhases = builtPhases
+        startGroupFindSubPhase(at: 0)
+    }
+
+    private func startGroupFindSubPhase(at index: Int) {
+        guard currentEtapGroupFindPhases.indices.contains(index) else {
+            completeCurrentEtap()
+            return
+        }
+
+        wrongResetTask?.cancel()
+        groupFindSelectedOptionIDs = []
+        groupFindWrongFlashIDs = []
+        groupFindIsResolved = false
+        groupFindHadWrongAttemptInCurrentQuestion = false
+        groupFindMistakeGroups = [:]
+        groupFindReviewItems = []
+        currentGroupFindReviewQuestion = nil
+        currentGroupFindReviewItemID = nil
+        lastGroupFindReviewedGroupID = nil
+        groupFindLastDistractorsByGroupID = [:]
+
+        currentGroupFindPhaseIndex = index
+        currentEtapGroupFindQuestions = currentEtapGroupFindPhases[index]
+        currentGroupFindIndex = 0
+        currentPhase = .groupFind
+    }
+
+    private func advanceGroupFindSubPhaseOrCompleteEtap() {
+        if currentGroupFindPhaseIndex + 1 < currentEtapGroupFindPhases.count {
+            let nextIndex = currentGroupFindPhaseIndex + 1
+            onAdvanceTheme()
+            savePhaseCheckpoint(
+                etapIndex: currentEtapIndex,
+                stage: .groupFind,
+                subPhaseIndex: nextIndex,
+                stageSubPhaseCount: currentEtapGroupFindPhases.count,
+                savedStagePhases: nil,
+                savedGroupFindPhases: serializeGroupFindPhases(currentEtapGroupFindPhases)
+            )
+            startGroupFindSubPhase(at: nextIndex)
+        } else {
+            completeCurrentEtap()
+        }
+    }
+
+    private func enterGroupFindMistakeReviewOrCompleteEtap() {
+        wrongResetTask?.cancel()
+        groupFindSelectedOptionIDs = []
+        groupFindWrongFlashIDs = []
+        groupFindIsResolved = false
+        groupFindHadWrongAttemptInCurrentQuestion = false
+        lastGroupFindReviewedGroupID = nil
+
+        let items = groupFindMistakeGroups.values.map { group in
+            GroupFindReviewItem(
+                id: group.id,
+                group: group,
+                requiredCleanHits: groupFindReviewMasteryHits,
+                cleanHits: 0
+            )
+        }
+        groupFindMistakeGroups = [:]
+
+        guard !items.isEmpty else {
+            advanceGroupFindSubPhaseOrCompleteEtap()
+            return
+        }
+
+        groupFindReviewItems = items.shuffled()
+        currentPhase = .groupFindMistakeReview
+        pickNextGroupFindReviewQuestion()
+    }
+
+    private func pickNextGroupFindReviewQuestion() {
+        let etapGroups = currentEtap?.allGroups ?? level.groups
+
+        while true {
+            let unmastered = groupFindReviewItems.filter { !$0.isMastered }
+            guard !unmastered.isEmpty else {
+                advanceGroupFindSubPhaseOrCompleteEtap()
+                return
+            }
+
+            let previousGroup = lastGroupFindReviewedGroupID.flatMap { library.group(withID: $0) }
+            let nonConflicting = unmastered.filter { item in
+                guard item.id != lastGroupFindReviewedGroupID else { return false }
+                if let previousGroup {
+                    return !library.groupsConflict(previousGroup, item.group)
+                }
+                return true
+            }
+            let nonRepeating = unmastered.filter { $0.id != lastGroupFindReviewedGroupID }
+            let pool = !nonConflicting.isEmpty
+                ? nonConflicting
+                : (!nonRepeating.isEmpty ? nonRepeating : unmastered)
+
+            guard let chosen = pool.randomElement(),
+                  let itemIndex = groupFindReviewItems.firstIndex(where: { $0.id == chosen.id }) else {
+                advanceGroupFindSubPhaseOrCompleteEtap()
+                return
+            }
+
+            let avoidingWords = groupFindLastDistractorsByGroupID[chosen.id] ?? []
+            var dummyUsage: [String: Int] = [:]
+            guard let question = makeGroupFindQuestion(
+                for: chosen.group,
+                etapGroups: etapGroups,
+                distractorUsageCounts: &dummyUsage,
+                avoidingWords: avoidingWords
+            ) else {
+                groupFindReviewItems[itemIndex].cleanHits = groupFindReviewItems[itemIndex].requiredCleanHits
+                continue
+            }
+
+            let distractorWords = Set(
+                question.options
+                    .filter { !question.targetTermIDs.contains($0.id) }
+                    .map(\.normalizedWord)
+            )
+            groupFindLastDistractorsByGroupID[chosen.id] = distractorWords
+            lastGroupFindReviewedGroupID = chosen.id
+            currentGroupFindReviewItemID = chosen.id
+            currentGroupFindReviewQuestion = question
             return
         }
     }
@@ -2062,6 +2597,7 @@ final class LevelSessionModel {
         matchReviewStageData = nil
         hasPendingQuizAdvance = false
         resetOddOneOutState()
+        resetGroupFindState()
         resetFlashcardState()
         isLevelComplete = true
         popBurstTrigger += 1
@@ -2161,6 +2697,15 @@ final class LevelSessionModel {
         }
     }
 
+    private func scheduleGroupFindWrongReset() {
+        wrongResetTask?.cancel()
+        wrongResetTask = Task {
+            try? await Task.sleep(for: .milliseconds(360))
+            guard !Task.isCancelled else { return }
+            groupFindWrongFlashIDs = []
+        }
+    }
+
     private func schedulePhaseAdvanceToMatchMistakeReview(delayMilliseconds: Int = 180) {
         transitionTask?.cancel()
         transitionTask = Task {
@@ -2208,7 +2753,7 @@ final class LevelSessionModel {
         if currentOddOneOutIndex + 1 < currentEtapOddOneOutQuestions.count {
             currentOddOneOutIndex += 1
         } else {
-            enterOddOneOutMistakeReviewOrCompleteEtap()
+            enterOddOneOutMistakeReviewOrNextPhase()
         }
     }
 
@@ -2217,6 +2762,31 @@ final class LevelSessionModel {
         oddOneOutResolvedOddID = nil
         oddOneOutWrongCardIDs = []
         pickNextOddOneOutReviewQuestion()
+    }
+
+    private func advanceStandardGroupFindNow() {
+        guard currentPhase == .groupFind else { return }
+        wrongResetTask?.cancel()
+        groupFindIsResolved = false
+        groupFindSelectedOptionIDs = []
+        groupFindWrongFlashIDs = []
+        groupFindHadWrongAttemptInCurrentQuestion = false
+
+        if currentGroupFindIndex + 1 < currentEtapGroupFindQuestions.count {
+            currentGroupFindIndex += 1
+        } else {
+            enterGroupFindMistakeReviewOrCompleteEtap()
+        }
+    }
+
+    private func advanceReviewGroupFindNow() {
+        guard currentPhase == .groupFindMistakeReview else { return }
+        wrongResetTask?.cancel()
+        groupFindIsResolved = false
+        groupFindSelectedOptionIDs = []
+        groupFindWrongFlashIDs = []
+        groupFindHadWrongAttemptInCurrentQuestion = false
+        pickNextGroupFindReviewQuestion()
     }
 
     private func scheduleQuizAdvance(delayMilliseconds: Int) {
@@ -2255,6 +2825,24 @@ final class LevelSessionModel {
         }
     }
 
+    private func scheduleGroupFindAdvance(delayMilliseconds: Int) {
+        transitionTask?.cancel()
+        transitionTask = Task {
+            try? await Task.sleep(for: .milliseconds(delayMilliseconds))
+            guard !Task.isCancelled else { return }
+            advanceStandardGroupFindNow()
+        }
+    }
+
+    private func scheduleGroupFindReviewAdvance(delayMilliseconds: Int) {
+        transitionTask?.cancel()
+        transitionTask = Task {
+            try? await Task.sleep(for: .milliseconds(delayMilliseconds))
+            guard !Task.isCancelled else { return }
+            advanceReviewGroupFindNow()
+        }
+    }
+
     func cancelPendingTasks() {
         transitionTask?.cancel()
         wrongResetTask?.cancel()
@@ -2273,6 +2861,11 @@ final class LevelSessionModel {
             let oddOneOutPhaseCount = oddOneOutCount > 0
                 ? EtapPhasePlanner.pairPhaseCount(for: oddOneOutEligibleGroups)
                 : 0
+            let groupFindEligibleGroups = chunk.filter { hasEnoughGroupFindDistractors(for: $0) }
+            let groupFindCount = groupFindEligibleGroups.count
+            let groupFindPhaseCount = groupFindCount > 0
+                ? EtapPhasePlanner.groupFindPhaseCount(for: groupFindEligibleGroups)
+                : 0
             return LevelEtap(
                 number: index + 1,
                 allGroups: chunk,
@@ -2281,7 +2874,9 @@ final class LevelSessionModel {
                 quizQuestionCount: quizCount,
                 quizPhaseCount: quizPhaseCount,
                 oddOneOutQuestionCount: oddOneOutCount,
-                oddOneOutPhaseCount: oddOneOutPhaseCount
+                oddOneOutPhaseCount: oddOneOutPhaseCount,
+                groupFindQuestionCount: groupFindCount,
+                groupFindPhaseCount: groupFindPhaseCount
             )
         }
     }
@@ -2300,6 +2895,11 @@ final class LevelSessionModel {
         let oddOneOutPhaseCount = oddOneOutCount > 0
             ? EtapPhasePlanner.pairPhaseCount(for: oddOneOutEligibleGroups)
             : 0
+        let groupFindEligibleGroups = practiceGroups.filter { hasEnoughGroupFindDistractors(for: $0) }
+        let groupFindCount = groupFindEligibleGroups.count
+        let groupFindPhaseCount = groupFindCount > 0
+            ? EtapPhasePlanner.groupFindPhaseCount(for: groupFindEligibleGroups)
+            : 0
 
         return LevelEtap(
             number: number,
@@ -2309,7 +2909,9 @@ final class LevelSessionModel {
             quizQuestionCount: quizCount,
             quizPhaseCount: quizPhaseCount,
             oddOneOutQuestionCount: oddOneOutCount,
-            oddOneOutPhaseCount: oddOneOutPhaseCount
+            oddOneOutPhaseCount: oddOneOutPhaseCount,
+            groupFindQuestionCount: groupFindCount,
+            groupFindPhaseCount: groupFindPhaseCount
         )
     }
 
@@ -2731,6 +3333,218 @@ final class LevelSessionModel {
                     return true
                 }
                 return !recentGroups.contains { library.groupsConflict($0, candidateGroup) }
+            }
+
+            if !filtered.isEmpty {
+                return filtered
+            }
+        }
+
+        return Array(remaining.indices)
+    }
+
+    // MARK: - Group-Find ("Grubu Bul") Generation
+
+    private func hasEnoughGroupFindDistractors(for group: SynonymGroup) -> Bool {
+        let needed = group.terms.count
+        guard needed >= 2 else { return false }
+
+        var chosenGroups: [SynonymGroup] = [group]
+        chosenGroups.reserveCapacity(needed + 1)
+
+        for pool in [level.groups, library.groups] {
+            for candidate in pool where !candidate.terms.isEmpty {
+                if !chosenGroups.contains(where: { library.groupsConflict($0, candidate) }) {
+                    chosenGroups.append(candidate)
+                    if chosenGroups.count - 1 >= needed {
+                        return true
+                    }
+                }
+            }
+        }
+
+        return false
+    }
+
+    private func buildGroupFindPhases(
+        from groups: [SynonymGroup],
+        distractorGroups: [SynonymGroup]? = nil
+    ) -> [[GroupFindQuestion]] {
+        let eligibleGroups = groups.filter { hasEnoughGroupFindDistractors(for: $0) }
+        guard !eligibleGroups.isEmpty else { return [] }
+
+        let etapGroups = distractorGroups ?? groups
+        var distractorUsageCounts: [String: Int] = [:]
+        let buckets = EtapPhasePlanner.buildGroupFindPhaseBuckets(from: eligibleGroups) { lhs, rhs in
+            library.groupsConflict(lhs, rhs)
+        }
+
+        return buckets.compactMap { bucketGroups in
+            var questions: [GroupFindQuestion] = []
+            questions.reserveCapacity(bucketGroups.count)
+
+            for group in bucketGroups {
+                if let question = makeGroupFindQuestion(
+                    for: group,
+                    etapGroups: etapGroups,
+                    distractorUsageCounts: &distractorUsageCounts
+                ) {
+                    questions.append(question)
+                }
+            }
+
+            guard !questions.isEmpty else { return nil }
+            return orderGroupFindQuestions(questions)
+        }
+    }
+
+    private func makeGroupFindQuestion(
+        for group: SynonymGroup,
+        etapGroups: [SynonymGroup],
+        distractorUsageCounts: inout [String: Int],
+        avoidingWords: Set<String> = []
+    ) -> GroupFindQuestion? {
+        guard let distractors = pickGroupFindDistractors(
+            for: group,
+            etapGroups: etapGroups,
+            usageCounts: distractorUsageCounts,
+            avoidingWords: avoidingWords
+        ) else {
+            return nil
+        }
+
+        for term in distractors {
+            distractorUsageCounts[term.normalizedWord, default: 0] += 1
+        }
+
+        let options = (group.terms + distractors).shuffled()
+        return GroupFindQuestion(group: group, options: options)
+    }
+
+    /// Selects exactly `group.terms.count` distractors that are mutually conflict-free with both
+    /// the target group and each other (at most 1 term per distractor group and no related words),
+    /// guaranteeing a unique synonym group on screen across all `2N` buttons.
+    private func pickGroupFindDistractors(
+        for group: SynonymGroup,
+        etapGroups: [SynonymGroup],
+        usageCounts: [String: Int],
+        avoidingWords: Set<String>
+    ) -> [SynonymTerm]? {
+        let needed = group.terms.count
+        guard needed >= 2 else { return nil }
+
+        var chosenTerms: [SynonymTerm] = []
+        chosenTerms.reserveCapacity(needed)
+        var chosenGroups: [SynonymGroup] = [group]
+        chosenGroups.reserveCapacity(needed + 1)
+        var chosenWords: Set<String> = Set(group.terms.map(\.normalizedWord))
+
+        func canSelect(candidateGroup: SynonymGroup, term: SynonymTerm) -> Bool {
+            guard !chosenWords.contains(term.normalizedWord) else { return false }
+            guard !chosenGroups.contains(where: { library.groupsConflict($0, candidateGroup) }) else {
+                return false
+            }
+            for targetTerm in group.terms where library.areRelated(targetTerm, term) {
+                return false
+            }
+            for existingTerm in chosenTerms where library.areRelated(existingTerm, term) {
+                return false
+            }
+            return true
+        }
+
+        func fill(from candidateGroups: [SynonymGroup], respectAvoidList: Bool) {
+            while chosenTerms.count < needed {
+                var validEntries: [(group: SynonymGroup, term: SynonymTerm)] = []
+
+                for candidateGroup in candidateGroups {
+                    guard !chosenGroups.contains(where: { library.groupsConflict($0, candidateGroup) }) else {
+                        continue
+                    }
+                    for term in candidateGroup.terms {
+                        if respectAvoidList && avoidingWords.contains(term.normalizedWord) {
+                            continue
+                        }
+                        if canSelect(candidateGroup: candidateGroup, term: term) {
+                            validEntries.append((candidateGroup, term))
+                        }
+                    }
+                }
+
+                guard !validEntries.isEmpty else { break }
+
+                let minUsage = validEntries.map { usageCounts[$0.term.normalizedWord, default: 0] }.min() ?? 0
+                let leastUsed = validEntries.filter { usageCounts[$0.term.normalizedWord, default: 0] == minUsage }
+                guard let picked = leastUsed.randomElement() else { break }
+
+                chosenGroups.append(picked.group)
+                chosenTerms.append(picked.term)
+                chosenWords.insert(picked.term.normalizedWord)
+            }
+        }
+
+        let pools = [etapGroups, level.groups, library.groups]
+        if !avoidingWords.isEmpty {
+            for pool in pools where chosenTerms.count < needed {
+                fill(from: pool, respectAvoidList: true)
+            }
+        }
+        for pool in pools where chosenTerms.count < needed {
+            fill(from: pool, respectAvoidList: false)
+        }
+
+        return chosenTerms.count == needed ? chosenTerms : nil
+    }
+
+    private func orderGroupFindQuestions(_ questions: [GroupFindQuestion]) -> [GroupFindQuestion] {
+        guard questions.count > 2 else { return questions.shuffled() }
+
+        var remaining = questions.shuffled()
+        var ordered: [GroupFindQuestion] = []
+        ordered.reserveCapacity(remaining.count)
+
+        while !remaining.isEmpty {
+            let candidateIndices = selectNonConflictingGroupFindIndices(
+                in: remaining,
+                alreadyOrdered: ordered
+            )
+
+            var bestIndex = candidateIndices[0]
+            var bestLoad = 0
+
+            for idx in candidateIndices {
+                let candidateGroup = remaining[idx].group
+                let load = remaining.reduce(0) { acc, other in
+                    acc + (library.groupsConflict(candidateGroup, other.group) ? 1 : 0)
+                }
+                if load > bestLoad {
+                    bestLoad = load
+                    bestIndex = idx
+                }
+            }
+
+            ordered.append(remaining.remove(at: bestIndex))
+        }
+
+        return ordered
+    }
+
+    private func selectNonConflictingGroupFindIndices(
+        in remaining: [GroupFindQuestion],
+        alreadyOrdered: [GroupFindQuestion]
+    ) -> [Int] {
+        for windowSize in [2, 1] {
+            guard !alreadyOrdered.isEmpty else { break }
+            let recentSlice = alreadyOrdered.suffix(min(windowSize, alreadyOrdered.count))
+            let recentGroups = recentSlice.map(\.group)
+            let recentGroupIDs = Set(recentSlice.map(\.groupID))
+
+            let filtered = remaining.indices.filter { idx in
+                let candidate = remaining[idx]
+                if recentGroupIDs.contains(candidate.groupID) {
+                    return false
+                }
+                return !recentGroups.contains { library.groupsConflict($0, candidate.group) }
             }
 
             if !filtered.isEmpty {
