@@ -56,17 +56,9 @@ struct GroupFindStageView: View {
                     .background(headerAccent.opacity(colorScheme == .dark ? 0.22 : 0.14), in: .circle)
                     .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Eş anlamlı \(question.targetCount) kelimeyi seç")
-                        .font(.system(.headline, design: .rounded, weight: .bold))
-                        .foregroundStyle(ForestColor.textPrimary)
-                        .monospacedDigit()
-
-                    Text(subtitleText)
-                        .font(.system(.caption, design: .rounded, weight: .semibold))
-                        .foregroundStyle(subtitleColor)
-                        .monospacedDigit()
-                }
+                Text("Eş anlamlıları seç")
+                    .font(.system(.headline, design: .rounded, weight: .bold))
+                    .foregroundStyle(ForestColor.textPrimary)
 
                 Spacer(minLength: 8)
 
@@ -139,19 +131,19 @@ struct GroupFindStageView: View {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 17, weight: .bold))
-                Text("Doğru! Grup Bulundu")
+                Text("Doğru")
                     .font(.system(.headline, design: .rounded, weight: .bold))
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .frame(height: 52)
             .background(ForestColor.success, in: .rect(cornerRadius: 16))
-            .accessibilityLabel("Doğru, grup bulundu")
+            .accessibilityLabel("Doğru")
         } else if isShowingWrongFlash {
             HStack(spacing: 8) {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 17, weight: .bold))
-                Text("Hatalı — Tekrar Dene")
+                Text("Tekrar Dene")
                     .font(.system(.headline, design: .rounded, weight: .bold))
             }
             .foregroundStyle(.white)
@@ -161,40 +153,17 @@ struct GroupFindStageView: View {
             .accessibilityLabel("Hatalı seçim, tekrar dene")
         } else {
             Button(action: onSubmit) {
-                HStack(spacing: 8) {
-                    if selectedOptionIDs.count == question.targetCount {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 16, weight: .bold))
-                    }
-                    Text("Onayla (\(selectedOptionIDs.count)/\(question.targetCount))")
-                        .font(.system(.headline, design: .rounded, weight: .bold))
-                        .monospacedDigit()
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 52)
+                Text("Onayla")
+                    .font(.system(.headline, design: .rounded, weight: .bold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
             }
             .buttonStyle(ArcadeButtonStyle(theme: theme, cornerRadius: 16))
             .opacity(canSubmit ? 1 : 0.45)
             .disabled(!canSubmit)
-            .accessibilityLabel("Seçimi onayla, \(question.targetCount) kelimeden \(selectedOptionIDs.count) tanesi seçili")
-            .accessibilityHint(canSubmit ? "Seçtiğin kelimelerin aynı grupta olup olmadığını kontrol eder" : "Onaylamak için en az 2 kelime seç")
+            .accessibilityLabel("Seçimi onayla, \(selectedOptionIDs.count) kelime seçili")
+            .accessibilityHint(canSubmit ? "Seçtiğin kelimelerin eş anlamlı olup olmadığını kontrol eder" : "Onaylamak için en az 2 kelime seç")
         }
-    }
-
-    private var subtitleText: String {
-        if isResolved {
-            return "Tüm eş anlamlılar eksiksiz seçildi"
-        }
-        if isShowingWrongFlash {
-            return "Seçim sıfırlandı, grubu yeniden seç"
-        }
-        return "\(question.options.count) kelimeden aynı gruptakileri işaretle"
-    }
-
-    private var subtitleColor: Color {
-        if isResolved { return ForestColor.success }
-        if isShowingWrongFlash { return ForestColor.error }
-        return ForestColor.textSecondary
     }
 
     private func optionState(for term: SynonymTerm) -> GroupFindOptionState {
@@ -220,11 +189,11 @@ struct GroupFindStageView: View {
     ])
     let options = [
         SynonymTerm(raw: "deduce"),
-        SynonymTerm(raw: "accord (formal)"),
         SynonymTerm(raw: "infer"),
+        SynonymTerm(raw: "accord (formal)"),
         SynonymTerm(raw: "heir (to a title)"),
-        SynonymTerm(raw: "conclude (by reasoning)"),
         SynonymTerm(raw: "trial (scientific)"),
+        SynonymTerm(raw: "conclude (by reasoning)"),
     ]
     ZStack {
         SynPopBackground(theme: theme)
@@ -255,18 +224,24 @@ struct GroupFindStageView: View {
         SynonymTerm(raw: "invalidate"),
         SynonymTerm(raw: "rebut"),
     ])
-    let distractors = [
+    let options = [
         SynonymTerm(raw: "accord (formal)"),
+        SynonymTerm(raw: "debunk"),
+        SynonymTerm(raw: "refute"),
+        SynonymTerm(raw: "disprove"),
         SynonymTerm(raw: "heir (to a title)"),
         SynonymTerm(raw: "trial (scientific)"),
+        SynonymTerm(raw: "discredit (a claim)"),
         SynonymTerm(raw: "illusion (mental)"),
+        SynonymTerm(raw: "invalidate"),
+        SynonymTerm(raw: "rebut"),
         SynonymTerm(raw: "expansive (in area)"),
         SynonymTerm(raw: "prevalent"),
     ]
     ZStack {
         SynPopBackground(theme: theme)
         GroupFindStageView(
-            question: GroupFindQuestion(group: group, options: group.terms + distractors),
+            question: GroupFindQuestion(group: group, options: options),
             progressPosition: (1, 13),
             theme: theme,
             isMistakeReview: false,
@@ -289,10 +264,10 @@ struct GroupFindStageView: View {
         SynonymTerm(raw: "thorough"),
     ])
     let options = [
-        SynonymTerm(raw: "exhaustive (in depth)"),
         SynonymTerm(raw: "rival (competitor)"),
-        SynonymTerm(raw: "thorough"),
         SynonymTerm(raw: "pact"),
+        SynonymTerm(raw: "exhaustive (in depth)"),
+        SynonymTerm(raw: "thorough"),
     ]
     ZStack {
         SynPopBackground(theme: theme)
