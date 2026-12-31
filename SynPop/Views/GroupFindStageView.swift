@@ -257,7 +257,7 @@ struct GroupFindStageView: View {
     .preferredColorScheme(.dark)
 }
 
-#Preview("Çözüldü") {
+#Preview("8 Buton (2+6) Çözüldü") {
     let theme = LevelTheme.forEtap(3)
     let group = SynonymGroup(terms: [
         SynonymTerm(raw: "exhaustive (in depth)"),
@@ -268,6 +268,10 @@ struct GroupFindStageView: View {
         SynonymTerm(raw: "pact"),
         SynonymTerm(raw: "exhaustive (in depth)"),
         SynonymTerm(raw: "thorough"),
+        SynonymTerm(raw: "heir (to a title)"),
+        SynonymTerm(raw: "trial (scientific)"),
+        SynonymTerm(raw: "prevalent"),
+        SynonymTerm(raw: "illusion (mental)"),
     ]
     ZStack {
         SynPopBackground(theme: theme)

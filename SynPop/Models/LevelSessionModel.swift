@@ -3345,9 +3345,21 @@ final class LevelSessionModel {
 
     // MARK: - Group-Find ("Grubu Bul") Generation
 
+    /// Fixed button count for every Group-Find question in this level (`2 * maxGroupSize`),
+    /// so the number of boxes on screen never reveals how many synonyms belong to the group.
+    private var groupFindTargetOptionCount: Int {
+        let maxGroupSize = level.groups.map(\.terms.count).max() ?? 2
+        return max(2, maxGroupSize) * 2
+    }
+
+    private func requiredGroupFindDistractorCount(for group: SynonymGroup) -> Int {
+        let targetCount = max(groupFindTargetOptionCount, group.terms.count * 2)
+        return targetCount - group.terms.count
+    }
+
     private func hasEnoughGroupFindDistractors(for group: SynonymGroup) -> Bool {
-        let needed = group.terms.count
-        guard needed >= 2 else { return false }
+        guard group.terms.count >= 2 else { return false }
+        let needed = requiredGroupFindDistractorCount(for: group)
 
         var chosenGroups: [SynonymGroup] = [group]
         chosenGroups.reserveCapacity(needed + 1)
@@ -3421,17 +3433,18 @@ final class LevelSessionModel {
         return GroupFindQuestion(group: group, options: options)
     }
 
-    /// Selects exactly `group.terms.count` distractors that are mutually conflict-free with both
-    /// the target group and each other (at most 1 term per distractor group and no related words),
-    /// guaranteeing a unique synonym group on screen across all `2N` buttons.
+    /// Selects `requiredGroupFindDistractorCount(for:)` distractors so every Group-Find question
+    /// in the level renders the same `2 * maxGroupSize` button count. Distractors are mutually
+    /// conflict-free with both the target group and each other (at most 1 term per distractor
+    /// group and no related words), guaranteeing a unique synonym group on screen.
     private func pickGroupFindDistractors(
         for group: SynonymGroup,
         etapGroups: [SynonymGroup],
         usageCounts: [String: Int],
         avoidingWords: Set<String>
     ) -> [SynonymTerm]? {
-        let needed = group.terms.count
-        guard needed >= 2 else { return nil }
+        guard group.terms.count >= 2 else { return nil }
+        let needed = requiredGroupFindDistractorCount(for: group)
 
         var chosenTerms: [SynonymTerm] = []
         chosenTerms.reserveCapacity(needed)

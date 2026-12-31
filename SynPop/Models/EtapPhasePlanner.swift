@@ -33,7 +33,8 @@ enum EtapPhasePlanner {
 
     /// Returns the number of sub-phases required for Group-Find (`Grubu Bul`) where each
     /// `SynonymGroup` is tested as a single complete question containing all `N` of its terms
-    /// plus `N` non-conflicting distractors (`2N` buttons total).
+    /// plus `2M - N` non-conflicting distractors (`2M` buttons total, where `M` is the level's
+    /// maximum group size).
     static func groupFindPhaseCount(for groups: [SynonymGroup]) -> Int {
         let totalQuestions = groups.count { $0.terms.count >= 2 }
         guard totalQuestions > 0 else { return 0 }
