@@ -52,7 +52,7 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 - **Üst Bilgi (Header):**
   - Sol: Kalıcı aktif uygulama temasının (`progress.activeTheme`) renk gradyanı ile boyalı yaprak ikonu (`leaf.fill`), `SynPop` başlığı ve `EŞ ANLAM ORMANI` alt etiketi.
   - Sağ: Gündüz/Gece tema geçiş düğmesi (`sun.max.fill` / `moon.fill`) ve toplam yıldız göstergesi (`kazanılan / maksimum`, ör. `0/12`).
-  - İkinci Satır Hapları: Tamamlanan bölüm sayacı (`X/Y Bölüm`) ve toplam kelime grubu sayacı (`367 Kelime`). Bu sayaçlar ile üst yıldız sayacı **yalnızca ana `synonyms.csv` havuzunu** esas alır; günlük deste kelimeleri çift sayılmaz.
+  - İkinci Satır Hapları: Tamamlanan bölüm sayacı (`X/Y Bölüm`) ve toplam kelime grubu sayacı (`368 Kelime`). Bu sayaçlar ile üst yıldız sayacı **yalnızca ana `synonyms.csv` havuzunu** esas alır; günlük deste kelimeleri çift sayılmaz.
 - **Kalıcı Global Uygulama Teması (`progress.activeTheme`):** Haritanın arka planı, kart yüzeyleri, kenarlıklar, düğmeler ve normal sınır bölümünün (`frontierLevelNumber`, kilidi açık tamamlanmamış ilk bölüm) vurgu renkleri doğrudan kayıtlı global uygulama temasına uyum sağlar. Tema bir bölüme yeni girildiğinde veya haritaya dönüldüğünde rastgele değişmez; yalnızca bir alt faz, oyun veya etap tamamlanıp geçildiğinde 10 renkli tekrarsız torbadan sıradaki temaya geçer ve tüm uygulamaya yansır. Günlük kartı kendi `sun.horizon.fill` ikonu ve sıcak altın vurgusuyla ayrışırken yüzeyleri aktif temayla uyumludur.
 - **Bölüm Izgarası (`LazyVGrid`) ve Kart Sıralaması:** `GridItem(.adaptive(minimum: 104, maximum: 136), spacing: 12)` ile telefon ve tablet genişliğine göre akışkan yerleşir (`maxWidth: 680` merkezlenmiş kapsayıcı):
   1. **1. Sıra — Günlük Çalışma Kartı (`daily_synonyms.csv`):** `library.dailyLevel` doluysa listenin doğrudan ilk sırasında yer alır (`GameLevel.dailyNumber = 0`, `LevelTheme.daily`, `sun.horizon.fill`). Her zaman kilidi açıktır; ortada bölüm numarası yerine `"Günlük"` başlığını gösterir (gizli `31pt` referans metni ile normal kartlarla birebir aynı yüksekliği korur). Kendi kelime sayısı, faz bazlı checkpoint (`DEVAM` / `resumeBadgeText`), tamamlanma doğruluk/yıldızları ve uzun basarak sıfırlama (`Resetle`) desteğine sahiptir.
@@ -90,7 +90,7 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
     - Bu garanti sayesinde **2'li, 3'lü, 4'lü, 5'li, 6'lı veya 10'lu grup fark etmeksizin hiçbir oyunun hiçbir alt fazında aynı kelime grubundan 2 çift/soru bir arada yer almaz**.
   - **Oyun İçi Tam Faz Kuralı:** Bir etabın 4 farklı oyunu (`Eşleştir` → `Seç` → `Farklıyı At` → `Grubu Bul`) sırasıyla çalışır. Aktif oyunun **tüm fazları** (ve varsa her fazın kendi yanlış tekrarı) bitmeden bir sonraki oyuna geçilmez.
   - **Oyun ve Faz İçi Taze Rastgelelik:** Etapların 25 satırlık kelime kümeleri sabittir; ancak her oyuna girilirken (`prepareCurrentEtap()`, `enterQuizPhase()`, `enterOddOneOutPhase()`, `enterGroupFindPhase()`) `EtapPhasePlanner.buildPairPhaseBuckets` / `buildQuizPhaseBuckets` / `buildGroupFindPhaseBuckets` faz dağılımını, yönleri, çeldiricileri ve soru sıralamasını o oyun için yeniden rastgele üretir.
-  - **Mevcut 367 gruplu ana CSV (`synonyms.csv`, terim sayısına göre büyükten küçüğe kümelenmiş: `1×7'li → 6×6'lı → 4×5'li → 43×4'lü → 24×3'lü → 289×2'li`) için:** **4 Bölüm** oluşur:
+  - **Mevcut 368 gruplu ana CSV (`synonyms.csv`, terim sayısına göre büyükten küçüğe kümelenmiş: `1×7'li → 6×6'lı → 4×5'li → 43×4'lü → 24×3'lü → 290×2'li`) için:** **4 Bölüm** oluşur:
     - **`Bölüm 1` (100 grup, satır 1–100):** `ceil(100 / 25) = 4` etap → **Etap 1–4: 25, 25, 25, 25 satır** (`1–25`, `26–50`, `51–75`, `76–100`):
       - **Etap 1 (`1×7'li`, `6×6'lı`, `4×5'li`, `14×4'lü`):** `Eşleştir / Farklıyı At` 235 → **21 faz** `[12×4, 11×17]` (7'li grup nedeniyle), `Seç` 235 → **21 faz** `[12×4, 11×17]`, `Grubu Bul` 25 → **2 faz** `[13, 12]`
       - **Etap 2 (`25×4'lü`):** `Eşleştir / Farklıyı At` 150 → **10 faz** `[15×10]`, `Seç` 150 → **10 faz** `[15×10]`, `Grubu Bul` 25 → **2 faz** `[13, 12]`
@@ -100,11 +100,11 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
       - **Etap 1–4 (her biri):** `Eşleştir / Farklıyı At` 25 → **2 faz** `[13, 12]`, `Seç` 50 → **4 faz** `[13, 13, 12, 12]`, `Grubu Bul` 25 → **2 faz** `[13, 12]`
     - **`Bölüm 3` (100 grup, satır 201–300; `100×2'li`):** `ceil(100 / 25) = 4` etap → **Etap 1–4: 25, 25, 25, 25 satır** (`201–225`, `226–250`, `251–275`, `276–300`):
       - **Etap 1–4 (her biri):** `Eşleştir / Farklıyı At` 25 → **2 faz** `[13, 12]`, `Seç` 50 → **4 faz** `[13, 13, 12, 12]`, `Grubu Bul` 25 → **2 faz** `[13, 12]`
-    - **`Bölüm 4` (67 grup, satır 301–367; `67×2'li`):** `ceil(67 / 25) = 3` etap → **Etap 1–3: 25, 25, 17 satır** (`301–325`, `326–350`, `351–367`):
+    - **`Bölüm 4` (68 grup, satır 301–368; `68×2'li`):** `ceil(68 / 25) = 3` etap → **Etap 1–3: 25, 25, 18 satır** (`301–325`, `326–350`, `351–368`):
       - **Etap 1–2 (her biri):** `Eşleştir / Farklıyı At` 25 → **2 faz** `[13, 12]`, `Seç` 50 → **4 faz** `[13, 13, 12, 12]`, `Grubu Bul` 25 → **2 faz** `[13, 12]`
-      - **Etap 3 (`17×2'li`):** `Eşleştir / Farklıyı At` 17 → **2 faz** `[9, 8]`, `Seç` 34 → **3 faz** `[12, 11, 11]`, `Grubu Bul` 17 → **2 faz** `[9, 8]`
-  - **Mevcut 5 gruplu günlük CSV (`daily_synonyms.csv`, kelime sayısına göre büyükten küçüğe kümelenmiş: `1×4'lü → 1×3'lü → 3×2'li`) için:** `ceil(5 / 25) = 1` etap → **Etap 1: 5 satır** (`1–5`):
-    - **Etap 1 (`1×4'lü`, `1×3'lü`, `3×2'li`):** `Eşleştir / Farklıyı At` 12 → **6 faz** `[2, 2, 2, 2, 2, 2]` (4'lü grup nedeniyle), `Seç` 15 → **6 faz** `[3, 3, 3, 2, 2, 2]`, `Grubu Bul` 5 → **1 faz** `[5]`
+      - **Etap 3 (`18×2'li`):** `Eşleştir / Farklıyı At` 18 → **2 faz** `[9, 9]`, `Seç` 36 → **3 faz** `[12, 12, 12]`, `Grubu Bul` 18 → **2 faz** `[9, 9]`
+  - **Mevcut 1 gruplu günlük CSV (`daily_synonyms.csv`: `1×2'li`) için:** `ceil(1 / 25) = 1` etap → **Etap 1: 1 satır** (`1`):
+    - **Etap 1 (`1×2'li`):** `Eşleştir / Farklıyı At` 1 → **1 faz** `[1]`, `Seç` 2 → **2 faz** `[1, 1]`, `Grubu Bul` 1 → **1 faz** `[1]`
 
 #### Üst HUD (Heads-Up Display) ve Faz/Oyun/Etap Geçişinde Değişen Global Uygulama Teması
 - **Kalıcı Global Tema (10 Renkli Tekrarsız Rastgele Torba — `LevelTheme.etapPalette` & `ProgressStore`):** Uygulamanın tamamı (`SplashView`, `LevelMapView`, `LevelPlayView`, `WordAssistantView`, `LevelVictoryView`) tek bir kalıcı aktif tema (`progress.activeTheme`, `UserDefaults`: `"SynPop.ActiveThemeIndex.v1"`) kullanır. Bir bölüme veya etaba yeni girildiğinde, yanlış tekrarına düşüldüğünde ya da uygulamadan çıkıp dönüldüğünde tema değişmez; **her alt faz, oyun veya etap tamamlanıp geçildiğinde (`onAdvanceTheme()` → `progress.advanceAppTheme()`)** 10 farklı renk grubundan (Çam Yeşili, Okyanus Mavisi, Ardıç Moru, Yaban Gülü, Okaliptüs Turkuazı, Orman Çiviti, Zeytin, Orkide, Arduvaz, Ceviz) sıradaki tekrarsız tema çekilir, `UserDefaults`'a kaydedilir (`"SynPop.ActiveThemeIndex.v1"` + `"SynPop.EtapThemeBag.v1"`) ve tüm uygulamaya anında yansır. 10 temanın tamamı görülmeden hiçbiri tekrar etmez; 10. tema tüketildiğinde torba yeniden karıştırılır ve döngü sınırında son temanın hemen tekrar gelmesi engellenir. Arka plan gradyanı ve 3 orb'u (`SynPopBackground`), kelime karolarının yüzeyi/3D dudağı/kenarlığı/bağlam ipucu (`MatchTileButton`), `"Eş anlamlı çiftleri eşleştir"` başlığı ve arena (`MatchBoardView`), Sınav soru kartı ve A–D şıkları (`QuizStageView`, `QuizOptionButton`), Farklıyı At yönerge ve 3 kartı (`OddOneOutStageView`, `OddOneOutCardButton`), Grubu Bul yönerge, `2M` kelime ızgarası ve `Onayla` çubuğu (`GroupFindStageView`, `GroupFindOptionButton`), üst ilerleme çubuğu, `Etap M/N` hapı, faz noktaları (`GamePhaseDotsView`), `Eşleştir` / `Seç` / `Farklıyı At` / `Grubu Bul` mod rozeti, Kelime Asistanı çekmecesi ve zafer ekranı komple tek aktif temaya uyum sağlar.
@@ -322,29 +322,29 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 #### Ana Veri Seti (`SynPop/synonyms.csv`)
 | Özellik | Değer |
 |---|---|
-| Toplam Eş Anlamlı Grubu | **367** *(terim sayısına göre çoktan aza kümelenmiş)* |
-| Toplam Terim Sayısı | **885** |
-| İkili Grup (2 terim) | **289** |
+| Toplam Eş Anlamlı Grubu | **368** *(terim sayısına göre çoktan aza kümelenmiş)* |
+| Toplam Terim Sayısı | **887** |
+| İkili Grup (2 terim) | **290** |
 | Çoklu Grup (>2 terim) | **78** (`1×7'li`, `6×6'lı`, `4×5'li`, `43×4'lü`, `24×3'lü` — en büyük aileler: `exceed, surpass, outstrip, go beyond, outdo, outperform, outweigh` — 7 terim; `foster, nurture, encourage, promote, stimulate, spur (progress)` — 6 terim; `demolish, destroy, obliterate, wipe out, ravage, devastate` — 6 terim; `demonstrate (with evidence), prove, substantiate, corroborate, certify, attest` — 6 terim; `wane, decline (in strength), taper off, dwindle, ease off, lessen` — 6 terim; `engender, give rise to, induce, bring about, spark (a crisis), trigger (a reaction)` — 6 terim; `escalate, intensify, amplify, magnify, fuel (tensions), stoke` — 6 terim; `advocate (backer), proponent, supporter, adherent, follower` — 5 terim; `formidable, daunting, intimidating, demanding (task), challenging` — 5 terim; `scrutinize, examine closely, inspect, probe (an issue), investigate` — 5 terim; `meager, scant, scarce, sparse, thinly scattered` — 5 terim; ayrıca 43 adet 4'lü ve 24 adet 3'lü aile) |
 | Çok Kelimeli İfade Sayısı | **187** (ör. `go beyond`, `wipe out`, `taper off`, `ease off`, `give rise to`, `bring about`, `examine closely`, `thinly scattered`, `even out`, `give and take`, `turn down`, `brush off`, `close examination`, `official check`, `evolve into`, `develop into`, `morph into`, `turn into`, `sweep away`, `clear away`, `illegal transport`, `illicit trade`, `work out`, `figure out`, `sort out`, `rave about`, `bend`, `beat down`, `wear down`, `tradable product`, `cope with`, `deal with`, `highly developed`, `carry on`, `dig up`, `fade altogether`, `carry out`, `financially support`, `be composed of`, `beyond dispute`, `sponge up`, `soak up`, `keep up with`, `keep pace with`, `stay abreast of`, `gain an edge over`, `gain an advantage over`, `have an edge`, `have an advantage`, `gain the upper hand`, `gain control`, `gain on`, `catch up to`, `on a par with`, `equal to`, `in line with`, `consistent with`, `make up for`, `compensate for`, `escalate into`, `spiral into`, `culminate in`, `end in`, `come before`, `myriad of`, `multitude of`, `mount to`, `amount to`, `young child`) |
 | Parantezli Bağlam İpuçlu Terim | **174** (ör. `spur (progress)`, `demonstrate (with evidence)`, `decline (in strength)`, `spark (a crisis)`, `trigger (a reaction)`, `fuel (tensions)`, `advocate (backer)`, `demanding (task)`, `probe (an issue)`, `discredit (a claim)`, `balance (make level)`, `motivation (external)`, `spur (for action)`, `grave (problem)`, `polish (a work)`, `exhaustive (in depth)`, `inclusive (full scope)`, `settlement (of a dispute)`, `compromise (mutual)`, `expansive (in area)`, `turn down (an offer)`, `dismiss (casually)`, `illusion (mental)`, `employ (a method)`, `employ (staff)`, `put in (effort)`, `put in (an object)`, `glimmer (light)`, `glimmer (of hope)`, `strain (biology)`, `strain (pressure)`, `eruption (of violence)`, `eruption (volcano)`, `endeavor (work hard)`, `endeavor (an attempt)`, `following (an event)`, `following (next in time)`) |
 | Birden Fazla Grupta Geçen Kök Kelime | **8** *(yalnızca gerçek çok anlamlılık / sözcük türü ayrımı)* (`spur` — satır 2 ve 15; `employ` — satır 52 ve 170; `put in` — satır 123 ve 287; `glimmer` — satır 124 ve 341; `strain` — satır 131 ve 250; `eruption` — satır 275 ve 290; `endeavor` — satır 278 ve 285; `following` — satır 296 ve 334) |
-| Mevcut Bölüm / Etap Dağılımı | **4 Bölüm** — `Bölüm 1` (100 grup → **4 Etap**: 25, 25, 25, 25 grup), `Bölüm 2` (100 grup → **4 Etap**: 25, 25, 25, 25 grup), `Bölüm 3` (100 grup → **4 Etap**: 25, 25, 25, 25 grup) ve `Bölüm 4` (67 grup → **3 Etap**: 25, 25, 17 grup) |
+| Mevcut Bölüm / Etap Dağılımı | **4 Bölüm** — `Bölüm 1` (100 grup → **4 Etap**: 25, 25, 25, 25 grup), `Bölüm 2` (100 grup → **4 Etap**: 25, 25, 25, 25 grup), `Bölüm 3` (100 grup → **4 Etap**: 25, 25, 25, 25 grup) ve `Bölüm 4` (68 grup → **3 Etap**: 25, 25, 18 grup) |
 | Bölüm 1 Toplam Temel Adım (`totalSteps`) | **1.631** (503 Eşleştirme + 525 Sınav + 503 Farklıyı At + 100 Grubu Bul; Eşleştir/Farklıyı At Etap 1–4: 235, 150, 87, 31; Sınav Etap 1–4: 235, 150, 87, 53; Grubu Bul Etap 1–4: 25, 25, 25, 25) |
 | Bölüm 2 Toplam Temel Adım (`totalSteps`) | **500** (100 Eşleştirme + 200 Sınav + 100 Farklıyı At + 100 Grubu Bul; Eşleştir/Farklıyı At Etap 1–4: 25, 25, 25, 25; Sınav Etap 1–4: 50, 50, 50, 50; Grubu Bul Etap 1–4: 25, 25, 25, 25) |
 | Bölüm 3 Toplam Temel Adım (`totalSteps`) | **500** (100 Eşleştirme + 200 Sınav + 100 Farklıyı At + 100 Grubu Bul; Eşleştir/Farklıyı At Etap 1–4: 25, 25, 25, 25; Sınav Etap 1–4: 50, 50, 50, 50; Grubu Bul Etap 1–4: 25, 25, 25, 25) |
-| Bölüm 4 Toplam Temel Adım (`totalSteps`) | **335** (67 Eşleştirme + 134 Sınav + 67 Farklıyı At + 67 Grubu Bul; Eşleştir/Farklıyı At Etap 1–3: 25, 25, 17; Sınav Etap 1–3: 50, 50, 34; Grubu Bul Etap 1–3: 25, 25, 17) |
+| Bölüm 4 Toplam Temel Adım (`totalSteps`) | **340** (68 Eşleştirme + 136 Sınav + 68 Farklıyı At + 68 Grubu Bul; Eşleştir/Farklıyı At Etap 1–3: 25, 25, 18; Sınav Etap 1–3: 50, 50, 36; Grubu Bul Etap 1–3: 25, 25, 18) |
 
 #### Günlük Veri Seti (`SynPop/daily_synonyms.csv`)
 | Özellik | Değer |
 |---|---|
-| Toplam Eş Anlamlı Grubu | **5** *(terim sayısına göre çoktan aza kümelenmiş)* |
-| Toplam Terim Sayısı | **13** |
-| İkili / Çoklu Grup | **3** / **2** (`censure, condemn, denounce, rebuke` — 4 terim; `foremost, leading, paramount` — 3 terim) |
-| Çok Kelimeli İfade / Parantezli İpucu | **1** çok kelimeli ifade (`young child`) / **1** parantezli ipucu (`dispute (debate)`) |
+| Toplam Eş Anlamlı Grubu | **1** *(terim sayısına göre çoktan aza kümelenmiş)* |
+| Toplam Terim Sayısı | **2** |
+| İkili / Çoklu Grup | **1** / **0** (`speculate, theorize`) |
+| Çok Kelimeli İfade / Parantezli İpucu | **0** / **0** |
 | Birden Fazla Grupta Geçen Kök Kelime | **0** |
-| Etap Dağılımı | **1 Etap** (5 grup; terim sayısına göre çoktan aza kümelenmiş sıra: Etap 1 = `1×4'lü + 1×3'lü + 3×2'li`; `library.dailyLevel != nil`, haritada 1. sırada görünür) |
-| Günlük Toplam Temel Adım (`totalSteps`) | **44** (12 Eşleştirme + 15 Sınav + 12 Farklıyı At + 5 Grubu Bul) |
+| Etap Dağılımı | **1 Etap** (1 grup: `1×2'li`; `library.dailyLevel != nil`, haritada 1. sırada görünür) |
+| Günlük Toplam Temel Adım (`totalSteps`) | **5** (1 Eşleştirme + 2 Sınav + 1 Farklıyı At + 1 Grubu Bul) |
 
 ### 3.3 Ölçeklenme Kuralı
 `synonyms.csv` ve `daily_synonyms.csv` dosyalarına yeni satırlar eklendiğinde kod değişikliği gerekmeden:
@@ -901,9 +901,9 @@ Toplam **93 Swift dosyası**, **18.785 satır kod** (+ `synonyms.csv`, `daily_sy
 
 ### 8.2 Algoritmik Karmaşıklık Tablosu
 
-| İşlem | Zaman Karmaşıklığı | Bellek Karmaşıklığı | Mevcut Pratik Maliyet (367 grup / 14 karo) |
+| İşlem | Zaman Karmaşıklığı | Bellek Karmaşıklığı | Mevcut Pratik Maliyet (368 grup / 14 karo) |
 |---|---|---|---|
-| CSV yükleme + `relatedWords` (`WordLibrary.configure`) | `O(G · T²)` | `O(G · T²)` | `< 1 ms` (`G=367`, günlük `5`, `T≈2.41`) |
+| CSV yükleme + `relatedWords` (`WordLibrary.configure`) | `O(G · T²)` | `O(G · T²)` | `< 1 ms` (`G=368`, günlük `1`, `T≈2.41`) |
 | `groupsConflict` | `O(T₁ · T₂)` | `O(1)` | Sabit (~6 hash lookup) |
 | Flashcard deste üretimi & sıralaması (`orderFlashcardCards`) | `O(E² · T²)` | `O(E)` | `E ≤ 119` tekil terim → `< 1 ms` |
 | `EtapPhasePlanner` (`buildPairPhaseBuckets` / `buildQuizPhaseBuckets`) | `O(G_e · (F · G_e + F²))` | `O(P)` | `G_e ≤ 25`, `F ≤ 21` (10'lu grupta `F = 45`), `P ≤ 235` → `< 0.5 ms` |
@@ -920,7 +920,7 @@ Toplam **93 Swift dosyası**, **18.785 satır kod** (+ `synonyms.csv`, `daily_sy
 
 ### 8.3 Ölçeklenme Darboğazları ve Performans İzleme Noktaları
 1. **`ScatteredPlacementEngine` Ana İş Parçacığı Çalışması:** `MatchBoardView.recomputePlacementsIfReady()` yerleşim motorunu doğrudan `@MainActor` üzerinde senkron çağırır. Normal şartlarda `< 1 ms` sürse de, çok dar alanlarda (ör. küçük ekran, büyük Dynamic Type veya iPad bölünmüş ekran / yatay mod) 4 boşluk × 2 deneme boyunca `denseScanValid`'e düşülürse 120Hz ProMotion (`8.3 ms`) kare bütçesi aşılabilir. `ScatteredPlacementEngine` halihazırda `nonisolated` olduğu için gerekirse kolayca arka plan görevine taşınabilir.
-2. **Çok Büyük Veri Setlerinde İndeksleme (`WordLibrary.loadBundleIfNeeded`):** CSV dosyalarının hem diskten okunması hem `parseCSV` ile ayrıştırılması `SplashView` sırasında `nonisolated` olarak arka iş parçacığında çalışır; yalnızca `configure` (çakışma grafı ve bölüm indeksleme) `@MainActor` üzerinde çalışır ve 367 grupta `< 1 ms` sürer (veri seti 5.000+ satıra çıkarsa indeksleme de arka plana taşınabilir).
+2. **Çok Büyük Veri Setlerinde İndeksleme (`WordLibrary.loadBundleIfNeeded`):** CSV dosyalarının hem diskten okunması hem `parseCSV` ile ayrıştırılması `SplashView` sırasında `nonisolated` olarak arka iş parçacığında çalışır; yalnızca `configure` (çakışma grafı ve bölüm indeksleme) `@MainActor` üzerinde çalışır ve 368 grupta `< 1 ms` sürer (veri seti 5.000+ satıra çıkarsa indeksleme de arka plana taşınabilir).
 3. **14 Eşzamanlı Dinamik Karo Gölgesi (`MatchTileButton`):** Aktif 14 karonun her biri kendi `.shadow()` ve `strokeBorder` katmanlarıyla eşzamanlı `.position` + `.rotationEffect` animasyonuna girer. Profiling sırasında GPU kompozisyon maliyeti yükselirse gölge yarıçapı veya rasterizasyon optimize edilebilir.
 4. **`WordFlowLayout` Çift Ölçüm:** `sizeThatFits` ve `placeSubviews` içinde `subview.sizeThatFits(.unspecified)` her geçişte tekrarlanır (`cache: inout ()` kullanılmaz). 5–14 çipte önemsizdir; çip sayısı onlarcaya çıkarsa `Layout.Cache` eklenmelidir.
 5. **`UserDefaults` Tam Sözlük Yazımı:** Her etap checkpoint'inde tüm `checkpoints` sözlüğü yeniden JSON'a kodlanıp `UserDefaults`'a yazılır; çok sayıda bölümde (yüzlerce) dosya/SQLite depolamaya geçiş düşünülebilir.
