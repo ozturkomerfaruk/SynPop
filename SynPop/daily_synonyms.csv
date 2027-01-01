@@ -4,6 +4,7 @@ wane,decline (in strength),taper off,dwindle,ease off,lessen
 meager,scant,scarce,sparse,thinly scattered
 scrutinize,examine closely,inspect,probe (an issue),investigate
 advocate (backer),proponent,supporter,adherent,follower
+indicate,point out,show (a sign),manifest (a quality),display
 praise,commend,acclaim,rave about
 extravagantly,lavishly,handsomely (in reward),generously
 prevalent,widespread,rampant,uncontrolled (spread)
@@ -12,7 +13,6 @@ atypical,unusual,peculiar,strange
 envision,imagine,envisage,foresee
 offset,counterbalance,even out,balance (make level)
 evolve into,develop into,morph into,turn into
-indicate,show (a sign),manifest (a quality),display
 turn down (an offer),reject,brush off,dismiss (casually)
 fallacy,misconception,delusion,illusion (mental)
 censure,condemn,denounce,rebuke
@@ -26,6 +26,8 @@ elevate,raise (lift up),boost
 vanish,disappear,fade altogether
 foremost,leading,paramount
 dormant,inactive,latent
+renowned,famous,eminent
+beyond dispute,undeniable,indisputable
 prolonged,extended (in duration)
 controversial,debatable
 recede,retreat (move back)
@@ -58,7 +60,6 @@ empirical,observational
 deteriorate,worsen
 embrace (an idea),adopt (a policy)
 interpret (meaning),explain
-renowned,famous
 debilitate,weaken
 versatile,adaptable
 toddler,young child
@@ -70,3 +71,10 @@ contagious,infectious
 in the course of,during
 implicit,unspoken
 explicit,unambiguous
+conceal,hide
+manifestation,expression (outward form)
+emission,release (discharge)
+neglect,ignore
+projection (estimate),forecast
+evident,obvious
+occurrence,event

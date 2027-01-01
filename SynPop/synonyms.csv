@@ -9,6 +9,7 @@ advocate (backer),proponent,supporter,adherent,follower
 formidable,daunting,intimidating,demanding (task),challenging
 scrutinize,examine closely,inspect,probe (an issue),investigate
 meager,scant,scarce,sparse,thinly scattered
+indicate,point out,show (a sign),manifest (a quality),display
 substantial,considerable,far-reaching,extensive
 debunk,refute,disprove,discredit (a claim)
 offset,counterbalance,even out,balance (make level)
@@ -48,7 +49,6 @@ cope with,deal with,handle (an issue),manage (a difficulty)
 intricate,complex (detailed),sophisticated (method),highly developed
 incarcerate,imprison,detain,hold (in custody)
 mandate,require (by law),prescribe (a rule),stipulate
-indicate,show (a sign),manifest (a quality),display
 employ (a method),use,harness (a resource),utilize
 persist,endure (last),carry on,continue
 censure,condemn,denounce,rebuke
@@ -77,6 +77,7 @@ plentiful,abundant,ample
 keep up with,keep pace with,stay abreast of
 foremost,leading,paramount
 dormant,inactive,latent
+renowned,famous,eminent
 cherish,treasure (deeply)
 expose to,subject to (an effect)
 overthrow,topple
@@ -252,7 +253,6 @@ strain (pressure),tension
 interpret (meaning),explain
 fertile,productive (soil)
 be deprived of,be stripped of (a right)
-renowned,famous
 clumsy,awkward (in movement)
 relatively,comparatively
 recede,retreat (move back)
@@ -370,3 +370,9 @@ apprehension,anxiety
 contagious,infectious
 implicit,unspoken
 explicit,unambiguous
+manifestation,expression (outward form)
+emission,release (discharge)
+neglect,ignore
+projection (estimate),forecast
+evident,obvious
+occurrence,event
