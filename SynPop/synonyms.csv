@@ -76,6 +76,7 @@ adequate,sufficient,satisfactory
 plentiful,abundant,ample
 keep up with,keep pace with,stay abreast of
 foremost,leading,paramount
+dormant,inactive,latent
 cherish,treasure (deeply)
 expose to,subject to (an effect)
 overthrow,topple
@@ -341,7 +342,6 @@ annex,incorporate (territory)
 glimmer (of hope),faint sign
 take place,occur
 controversy,dispute (debate)
-dormant,inactive
 deteriorate,worsen
 on a par with,equal to
 crop (gathered),harvest
@@ -368,3 +368,5 @@ compensatory,offsetting
 speculate,theorize
 apprehension,anxiety
 contagious,infectious
+implicit,unspoken
+explicit,unambiguous
