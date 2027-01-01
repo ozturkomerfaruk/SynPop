@@ -157,7 +157,7 @@ final class WordLibrary {
         return rounds
     }
 
-    nonisolated static func orderDailyGroupsByTermCount(_ groups: [SynonymGroup]) -> [SynonymGroup] {
+    nonisolated static func orderGroupsByTermCount(_ groups: [SynonymGroup]) -> [SynonymGroup] {
         groups.enumerated()
             .sorted { lhs, rhs in
                 if lhs.element.terms.count != rhs.element.terms.count {
@@ -209,15 +209,16 @@ final class WordLibrary {
             indexGroup(canonical)
         }
 
-        let orderedDaily = Self.orderDailyGroupsByTermCount(uniqueDaily)
+        let orderedMain = Self.orderGroupsByTermCount(uniqueMain)
+        let orderedDaily = Self.orderGroupsByTermCount(uniqueDaily)
 
-        self.groups = uniqueMain
+        self.groups = orderedMain
         self.dailyGroups = orderedDaily
         self.dailyGroupIDs = seenDailyIDs
         self.groupsByID = byID
         self.groupsByNormalizedTerm = byTerm
         self.relatedWords = adjacency
-        self.levels = Self.partitionIntoLevels(uniqueMain, chunkSize: groupsPerLevel)
+        self.levels = Self.partitionIntoLevels(orderedMain, chunkSize: groupsPerLevel)
         self.dailyLevel = Self.makeDailyLevel(from: orderedDaily)
     }
 
