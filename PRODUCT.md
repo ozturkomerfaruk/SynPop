@@ -103,8 +103,10 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
     - **`Bölüm 4` (72 grup, satır 301–372; `72×2'li`):** `ceil(72 / 25) = 3` etap → **Etap 1–3: 25, 25, 22 satır** (`301–325`, `326–350`, `351–372`):
       - **Etap 1–2 (her biri):** `Eşleştir / Farklıyı At` 25 → **2 faz** `[13, 12]`, `Seç` 50 → **4 faz** `[13, 13, 12, 12]`, `Grubu Bul` 25 → **2 faz** `[13, 12]`
       - **Etap 3 (`22×2'li`):** `Eşleştir / Farklıyı At` 22 → **2 faz** `[11, 11]`, `Seç` 44 → **3 faz** `[15, 15, 14]`, `Grubu Bul` 22 → **2 faz** `[11, 11]`
-  - **Mevcut 3 gruplu günlük CSV (`daily_synonyms.csv`, kelime sayısına göre büyükten küçüğe kümelenmiş: `1×3'lü → 2×2'li`) için:** `ceil(3 / 25) = 1` etap → **Etap 1: 3 satır** (`1–3`):
-    - **Etap 1 (`1×3'lü`, `2×2'li`):** `Eşleştir / Farklıyı At` 5 → **3 faz** `[2, 2, 1]` (3'lü grup nedeniyle), `Seç` 7 → **3 faz** `[3, 2, 2]`, `Grubu Bul` 3 → **1 faz** `[3]`
+  - **Mevcut 72 gruplu günlük CSV (`daily_synonyms.csv`, kelime sayısına göre büyükten küçüğe kümelenmiş: `1×7'li → 2×6'lı → 3×5'li → 12×4'lü → 10×3'lü → 44×2'li`) için:** `ceil(72 / 25) = 3` etap → **Etap 1–3: 25, 25, 22 satır** (`1–25`, `26–50`, `51–72`):
+    - **Etap 1 (`1×7'li`, `2×6'lı`, `3×5'li`, `12×4'lü`, `7×3'lü`):** `Eşleştir / Farklıyı At` 174 → **21 faz** `[9×6, 8×15]` (7'li grup nedeniyle), `Seç` 174 → **21 faz** `[9×6, 8×15]`, `Grubu Bul` 25 → **2 faz** `[13, 12]`
+    - **Etap 2 (`3×3'lü`, `22×2'li`):** `Eşleştir / Farklıyı At` 31 → **3 faz** `[11, 10, 10]`, `Seç` 53 → **4 faz** `[14, 13, 13, 13]`, `Grubu Bul` 25 → **2 faz** `[13, 12]`
+    - **Etap 3 (`22×2'li`):** `Eşleştir / Farklıyı At` 22 → **2 faz** `[11, 11]`, `Seç` 44 → **3 faz** `[15, 15, 14]`, `Grubu Bul` 22 → **2 faz** `[11, 11]`
 
 #### Üst HUD (Heads-Up Display) ve Faz/Oyun/Etap Geçişinde Değişen Global Uygulama Teması
 - **Kalıcı Global Tema (10 Renkli Tekrarsız Rastgele Torba — `LevelTheme.etapPalette` & `ProgressStore`):** Uygulamanın tamamı (`SplashView`, `LevelMapView`, `LevelPlayView`, `WordAssistantView`, `LevelVictoryView`) tek bir kalıcı aktif tema (`progress.activeTheme`, `UserDefaults`: `"SynPop.ActiveThemeIndex.v1"`) kullanır. Bir bölüme veya etaba yeni girildiğinde, yanlış tekrarına düşüldüğünde ya da uygulamadan çıkıp dönüldüğünde tema değişmez; **her alt faz, oyun veya etap tamamlanıp geçildiğinde (`onAdvanceTheme()` → `progress.advanceAppTheme()`)** 10 farklı renk grubundan (Çam Yeşili, Okyanus Mavisi, Ardıç Moru, Yaban Gülü, Okaliptüs Turkuazı, Orman Çiviti, Zeytin, Orkide, Arduvaz, Ceviz) sıradaki tekrarsız tema çekilir, `UserDefaults`'a kaydedilir (`"SynPop.ActiveThemeIndex.v1"` + `"SynPop.EtapThemeBag.v1"`) ve tüm uygulamaya anında yansır. 10 temanın tamamı görülmeden hiçbiri tekrar etmez; 10. tema tüketildiğinde torba yeniden karıştırılır ve döngü sınırında son temanın hemen tekrar gelmesi engellenir. Arka plan gradyanı ve 3 orb'u (`SynPopBackground`), kelime karolarının yüzeyi/3D dudağı/kenarlığı/bağlam ipucu (`MatchTileButton`), `"Eş anlamlı çiftleri eşleştir"` başlığı ve arena (`MatchBoardView`), Sınav soru kartı ve A–D şıkları (`QuizStageView`, `QuizOptionButton`), Farklıyı At yönerge ve 3 kartı (`OddOneOutStageView`, `OddOneOutCardButton`), Grubu Bul yönerge, `2M` kelime ızgarası ve `Onayla` çubuğu (`GroupFindStageView`, `GroupFindOptionButton`), üst ilerleme çubuğu, `Etap M/N` hapı, faz noktaları (`GamePhaseDotsView`), `Eşleştir` / `Seç` / `Farklıyı At` / `Grubu Bul` mod rozeti, Kelime Asistanı çekmecesi ve zafer ekranı komple tek aktif temaya uyum sağlar.
@@ -338,13 +340,13 @@ SynPop, özellikle akademik ve sınav odaklı (YDS, YÖKDİL, TOEFL, IELTS, GRE 
 #### Günlük Veri Seti (`SynPop/daily_synonyms.csv`)
 | Özellik | Değer |
 |---|---|
-| Toplam Eş Anlamlı Grubu | **3** *(terim sayısına göre çoktan aza kümelenmiş)* |
-| Toplam Terim Sayısı | **7** |
-| İkili / Çoklu Grup | **2** / **1** (`dormant, inactive, latent` — 3 terim) |
-| Çok Kelimeli İfade / Parantezli İpucu | **0** / **0** |
+| Toplam Eş Anlamlı Grubu | **72** *(terim sayısına göre çoktan aza kümelenmiş)* |
+| Toplam Terim Sayısı | **200** |
+| İkili / Çoklu Grup | **44** / **28** (`exceed, surpass, outstrip, go beyond, outdo, outperform, outweigh` — 7 terim; `foster, nurture, encourage, promote, stimulate, spur (progress)` — 6 terim; `wane, decline (in strength), taper off, dwindle, ease off, lessen` — 6 terim; `meager, scant, scarce, sparse, thinly scattered` — 5 terim; `scrutinize, examine closely, inspect, probe (an issue), investigate` — 5 terim; `advocate (backer), proponent, supporter, adherent, follower` — 5 terim; `praise, commend, acclaim, rave about` — 4 terim; `extravagantly, lavishly, handsomely (in reward), generously` — 4 terim; `prevalent, widespread, rampant, uncontrolled (spread)` — 4 terim; `scrutiny, close examination, inspection, official check` — 4 terim; `atypical, unusual, peculiar, strange` — 4 terim; `envision, imagine, envisage, foresee` — 4 terim; `offset, counterbalance, even out, balance (make level)` — 4 terim; `evolve into, develop into, morph into, turn into` — 4 terim; `indicate, show (a sign), manifest (a quality), display` — 4 terim; `turn down (an offer), reject, brush off, dismiss (casually)` — 4 terim; `fallacy, misconception, delusion, illusion (mental)` — 4 terim; `censure, condemn, denounce, rebuke` — 4 terim; `subsidize, financially support, fund (a program)` — 3 terim; `plentiful, abundant, ample` — 3 terim; `outrageous, shocking (disgraceful), scandalous` — 3 terim; `keep up with, keep pace with, stay abreast of` — 3 terim; `vulnerable, susceptible, prone (to risk)` — 3 terim; `adequate, sufficient, satisfactory` — 3 terim; `elevate, raise (lift up), boost` — 3 terim; `vanish, disappear, fade altogether` — 3 terim; `foremost, leading, paramount` — 3 terim; `dormant, inactive, latent` — 3 terim) |
+| Çok Kelimeli İfade / Parantezli İpucu | **45** çok kelimeli ifade / **30** parantezli ipucu (`spur (progress)`, `decline (in strength)`, `probe (an issue)`, `advocate (backer)`, `handsomely (in reward)`, `uncontrolled (spread)`, `balance (make level)`, `show (a sign)`, `manifest (a quality)`, `turn down (an offer)`, `dismiss (casually)`, `illusion (mental)`, `fund (a program)`, `shocking (disgraceful)`, `prone (to risk)`, `raise (lift up)`, `extended (in duration)`, `retreat (move back)`, `swell (in size)`, `deep (impact)`, `rare (in occurrence)`, `bryophyte (plant)`, `amount to (a total)`, `dwarf (by comparison)`, `end in (a climax)`, `gain control (dominance)`, `embrace (an idea)`, `adopt (a policy)`, `interpret (meaning)`, `dispute (debate)`) |
 | Birden Fazla Grupta Geçen Kök Kelime | **0** |
-| Etap Dağılımı | **1 Etap** (3 grup: `1×3'lü + 2×2'li`; `library.dailyLevel != nil`, haritada 1. sırada görünür) |
-| Günlük Toplam Temel Adım (`totalSteps`) | **20** (5 Eşleştirme + 7 Sınav + 5 Farklıyı At + 3 Grubu Bul) |
+| Etap Dağılımı | **3 Etap** (25, 25, 22 grup; terim sayısına göre çoktan aza kümelenmiş sıra: Etap 1 = `1×7'li + 2×6'lı + 3×5'li + 12×4'lü + 7×3'lü`, Etap 2 = `3×3'lü + 22×2'li`, Etap 3 = `22×2'li`; `library.dailyLevel != nil`, haritada 1. sırada görünür) |
+| Günlük Toplam Temel Adım (`totalSteps`) | **797** (227 Eşleştirme + 271 Sınav + 227 Farklıyı At + 72 Grubu Bul; Eşleştir/Farklıyı At Etap 1–3: 174, 31, 22; Sınav Etap 1–3: 174, 53, 44; Grubu Bul Etap 1–3: 25, 25, 22) |
 
 ### 3.3 Ölçeklenme Kuralı
 `synonyms.csv` ve `daily_synonyms.csv` dosyalarına yeni satırlar eklendiğinde kod değişikliği gerekmeden:
@@ -903,7 +905,7 @@ Toplam **93 Swift dosyası**, **18.785 satır kod** (+ `synonyms.csv`, `daily_sy
 
 | İşlem | Zaman Karmaşıklığı | Bellek Karmaşıklığı | Mevcut Pratik Maliyet (372 grup / 14 karo) |
 |---|---|---|---|
-| CSV yükleme + `relatedWords` (`WordLibrary.configure`) | `O(G · T²)` | `O(G · T²)` | `< 1 ms` (`G=372`, günlük `3`, `T≈2.41`) |
+| CSV yükleme + `relatedWords` (`WordLibrary.configure`) | `O(G · T²)` | `O(G · T²)` | `< 1 ms` (`G=372`, günlük `72`, `T≈2.41`) |
 | `groupsConflict` | `O(T₁ · T₂)` | `O(1)` | Sabit (~6 hash lookup) |
 | Flashcard deste üretimi & sıralaması (`orderFlashcardCards`) | `O(E² · T²)` | `O(E)` | `E ≤ 119` tekil terim → `< 1 ms` |
 | `EtapPhasePlanner` (`buildPairPhaseBuckets` / `buildQuizPhaseBuckets`) | `O(G_e · (F · G_e + F²))` | `O(P)` | `G_e ≤ 25`, `F ≤ 21` (10'lu grupta `F = 45`), `P ≤ 235` → `< 0.5 ms` |
