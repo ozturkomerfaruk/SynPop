@@ -51,6 +51,7 @@ mandate,require (by law),prescribe (a rule),stipulate
 indicate,show (a sign),manifest (a quality),display
 employ (a method),use,harness (a resource),utilize
 persist,endure (last),carry on,continue
+censure,condemn,denounce,rebuke
 dig up,unearth,uncover
 state (a fact),declare,proclaim
 deduce,infer,conclude (by reasoning)
@@ -65,7 +66,6 @@ outrageous,shocking (disgraceful),scandalous
 subsidize,financially support,fund (a program)
 endemic,indigenous,native
 be composed of,consist of,comprise
-censure,condemn,denounce
 beyond dispute,undeniable,indisputable
 sponge up,soak up,absorb
 peril,jeopardy,danger
@@ -75,6 +75,7 @@ gloomy,bleak,dismal
 adequate,sufficient,satisfactory
 plentiful,abundant,ample
 keep up with,keep pace with,stay abreast of
+foremost,leading,paramount
 cherish,treasure (deeply)
 expose to,subject to (an effect)
 overthrow,topple
@@ -243,7 +244,6 @@ drowsiness,sleepiness
 trial (scientific),experiment
 leafy (landscape),verdant
 overwhelm,overpower
-foremost,leading
 cyclone,typhoon (Pacific)
 hurdle,obstacle
 surmount,overcome
@@ -363,3 +363,5 @@ as such (on its own),in itself
 sanitation,public hygiene
 take off (flight),depart
 dig out,extract (something buried)
+toddler,young child
+compensatory,offsetting
