@@ -5,8 +5,8 @@ enum EtapPhasePlanner {
 
     /// Returns the number of sub-phases required for symmetric pair games (`Match`, `OddOneOut`)
     /// so that:
-    /// 1. Every `SynonymGroup` appears at most once per sub-phase (even for 4-, 5-, 6-, or 10-term
-    ///    groups, sub-phase count scales to at least `maxGroupPairs`).
+    /// 1. Every `SynonymGroup` appears at most once per sub-phase (`phaseCount >= maxGroupPairs`,
+    ///    scaling linearly with group size `n` for 3+ term groups via random covering cycles).
     /// 2. Sub-phase sizes stay balanced and within `maxPairsPerPhase` (15) on average.
     static func pairPhaseCount(for groups: [SynonymGroup]) -> Int {
         let totalPairs = groups.reduce(0) { $0 + $1.pairCombinationCount }
@@ -19,7 +19,8 @@ enum EtapPhasePlanner {
 
     /// Returns the number of sub-phases required for Quiz (`Seç`) so that:
     /// 1. Every 2-term group is asked in both directions (`A -> B` and `B -> A`) across spaced waves,
-    ///    and every 3+ term group covers all `n(n-1)/2` pairs with balanced prompt/answer orientation.
+    ///    and every 3+ term group uses a fresh directed `n`-question cycle so every term appears
+    ///    exactly once as prompt and once as correct answer.
     /// 2. Every `SynonymGroup` appears at most once per sub-phase (`phaseCount >= maxGroupQuestions`).
     /// 3. Sub-phase sizes stay balanced and within `maxPairsPerPhase` (15) on average.
     static func quizPhaseCount(for groups: [SynonymGroup]) -> Int {
@@ -33,8 +34,8 @@ enum EtapPhasePlanner {
 
     /// Returns the number of sub-phases required for Group-Find (`Grubu Bul`) where each
     /// `SynonymGroup` is tested as a single complete question containing all `N` of its terms
-    /// plus `2M - N` non-conflicting distractors (`2M` buttons total, where `M` is the level's
-    /// maximum group size).
+    /// plus `2M - N` non-conflicting distractors (`2M` buttons total, where `M` is the active
+    /// sub-phase's maximum group size).
     static func groupFindPhaseCount(for groups: [SynonymGroup]) -> Int {
         let totalQuestions = groups.count { $0.terms.count >= 2 }
         guard totalQuestions > 0 else { return 0 }
@@ -81,9 +82,10 @@ enum EtapPhasePlanner {
             .map { $0.shuffled() }
     }
 
-    /// Partitions all unordered synonym pairs of `groups` across `pairPhaseCount(for:)` balanced
-    /// sub-phases such that no `SynonymGroup` appears more than once in the same sub-phase.
-    /// Conflicting polysemous groups are also spread across distinct sub-phases whenever possible.
+    /// Partitions the covering synonym pairs of `groups` (`1` for 2-term groups, `n`-cycle for 3+
+    /// term groups) across `pairPhaseCount(for:)` balanced sub-phases such that no `SynonymGroup`
+    /// appears more than once in the same sub-phase. Conflicting polysemous groups are also spread
+    /// across distinct sub-phases whenever possible.
     static func buildPairPhaseBuckets(
         from groups: [SynonymGroup],
         conflictsWith: (SynonymGroup, SynonymGroup) -> Bool
@@ -123,8 +125,8 @@ enum EtapPhasePlanner {
     }
 
     /// Partitions all Quiz questions of `groups` across `quizPhaseCount(for:)` ordered sub-phases:
-    /// - 3+ term groups distribute all `n(n-1)/2` balanced pairs across distinct sub-phases
-    ///   (at most 1 question per group per sub-phase).
+    /// - 3+ term groups distribute a fresh directed `n`-question cycle across `n` distinct sub-phases
+    ///   (at most 1 question per group per sub-phase; every term appears once as prompt and once as answer).
     /// - 2-term groups generate both directions (`A -> B` and `B -> A`) and place them in spaced
     ///   sub-phases (`secondIndex - firstIndex >= phaseCount / 2`) so the reverse direction never
     ///   appears in the same sub-phase and is separated across waves.
@@ -199,26 +201,39 @@ enum EtapPhasePlanner {
             .map { $0.shuffled() }
     }
 
-    /// Generates all `n(n-1)/2` unordered synonym pairs of `group` with balanced tournament
-    /// orientation so every term appears evenly as prompt (`firstTerm`) and answer (`secondTerm`).
+    /// Generates a fresh random covering cycle of pairs for `group`:
+    /// - 2-term groups produce 1 pair (`t[0] -> t[1]`).
+    /// - 3+ term groups produce a directed Hamiltonian cycle of `n` pairs
+    ///   (`t[0] -> t[1]`, `t[1] -> t[2]`, ..., `t[n-1] -> t[0]`) over a freshly shuffled
+    ///   permutation of `group.terms`, so every term appears exactly once as `firstTerm` (prompt)
+    ///   and once as `secondTerm` (answer), with all `n` unordered edges distinct.
     static func makeBalancedPairs(for group: SynonymGroup) -> [EtapPairEntry] {
         let shuffledTerms = group.terms.shuffled()
         let n = shuffledTerms.count
         guard n >= 2 else { return [] }
 
-        var pairs: [EtapPairEntry] = []
-        pairs.reserveCapacity((n * (n - 1)) / 2)
-
-        for i in 0..<n {
-            for j in (i + 1)..<n {
-                let distance = j - i
-                let askIFirst = (2 * distance < n) || (2 * distance == n && i < n / 2)
-                let first = askIFirst ? shuffledTerms[i] : shuffledTerms[j]
-                let second = askIFirst ? shuffledTerms[j] : shuffledTerms[i]
-                pairs.append(
-                    EtapPairEntry(group: group, firstTerm: first, secondTerm: second)
+        if n == 2 {
+            return [
+                EtapPairEntry(
+                    group: group,
+                    firstTerm: shuffledTerms[0],
+                    secondTerm: shuffledTerms[1]
                 )
-            }
+            ]
+        }
+
+        var pairs: [EtapPairEntry] = []
+        pairs.reserveCapacity(n)
+
+        for index in 0..<n {
+            let nextIndex = (index + 1) % n
+            pairs.append(
+                EtapPairEntry(
+                    group: group,
+                    firstTerm: shuffledTerms[index],
+                    secondTerm: shuffledTerms[nextIndex]
+                )
+            )
         }
 
         return pairs

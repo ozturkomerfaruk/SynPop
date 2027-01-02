@@ -66,9 +66,10 @@ struct GroupFindOptionButton: View {
             .padding(.bottom, bottomLipPadding)
         }
         .buttonStyle(.plain)
+        .disabled(isLocked)
         .accessibilityLabel(accessibilityLabelText)
         .accessibilityHint(accessibilityHintText)
-        .accessibilityAddTraits(state == .selected ? .isSelected : [])
+        .accessibilityAddTraits(isAccessibilitySelected ? .isSelected : [])
         .animation(
             reduceMotion ? .easeInOut(duration: 0.14) : .snappy(duration: 0.20),
             value: state
@@ -77,6 +78,24 @@ struct GroupFindOptionButton: View {
             if newState == .wrong {
                 wrongShakeCount += 1
             }
+        }
+    }
+
+    private var isLocked: Bool {
+        switch state {
+        case .idle, .selected:
+            false
+        case .confirmedCorrect, .wrong, .correct, .dimmedDistractor:
+            true
+        }
+    }
+
+    private var isAccessibilitySelected: Bool {
+        switch state {
+        case .selected, .confirmedCorrect, .correct:
+            true
+        case .idle, .wrong, .dimmedDistractor:
+            false
         }
     }
 
@@ -108,6 +127,8 @@ struct GroupFindOptionButton: View {
             nil
         case .selected:
             "checkmark.circle.fill"
+        case .confirmedCorrect:
+            "checkmark.circle.fill"
         case .wrong:
             "xmark.circle.fill"
         case .correct:
@@ -121,6 +142,8 @@ struct GroupFindOptionButton: View {
             .clear
         case .selected:
             Color.white.opacity(0.92)
+        case .confirmedCorrect:
+            ForestColor.success
         case .wrong:
             ForestColor.error
         case .correct:
@@ -140,6 +163,8 @@ struct GroupFindOptionButton: View {
                     endPoint: .bottomTrailing
                 )
             )
+        case .confirmedCorrect:
+            AnyShapeStyle(ForestColor.successSurface)
         case .wrong:
             AnyShapeStyle(ForestColor.errorSurface)
         case .correct:
@@ -157,8 +182,10 @@ struct GroupFindOptionButton: View {
                 : theme.primary.opacity(0.24)
         case .selected:
             theme.secondary.opacity(0.86)
+        case .confirmedCorrect:
+            ForestColor.success.opacity(0.68)
         case .wrong:
-            ForestColor.error.opacity(0.60)
+            ForestColor.error.opacity(0.48)
         case .correct:
             ForestColor.success.opacity(0.72)
         case .dimmedDistractor:
@@ -174,8 +201,10 @@ struct GroupFindOptionButton: View {
                 : theme.primary.opacity(0.28)
         case .selected:
             theme.primary
+        case .confirmedCorrect:
+            ForestColor.success
         case .wrong:
-            ForestColor.error
+            ForestColor.error.opacity(0.85)
         case .correct:
             ForestColor.success
         case .dimmedDistractor:
@@ -186,14 +215,15 @@ struct GroupFindOptionButton: View {
     private var borderWidth: CGFloat {
         switch state {
         case .idle, .dimmedDistractor: 1.2
-        case .selected, .wrong, .correct: 2.0
+        case .wrong: 1.6
+        case .selected, .confirmedCorrect, .correct: 2.0
         }
     }
 
     private var lipOffset: CGFloat {
         switch state {
-        case .selected, .dimmedDistractor: 1.5
-        case .idle, .wrong, .correct: 3.5
+        case .selected, .wrong, .dimmedDistractor: 1.5
+        case .idle, .confirmedCorrect, .correct: 3.5
         }
     }
 
@@ -207,12 +237,16 @@ struct GroupFindOptionButton: View {
         switch state {
         case .correct: return 1.02
         case .dimmedDistractor: return 0.97
-        case .idle, .selected, .wrong: return 1
+        case .idle, .selected, .confirmedCorrect, .wrong: return 1
         }
     }
 
     private var cardOpacity: Double {
-        state == .dimmedDistractor ? 0.54 : 1
+        switch state {
+        case .dimmedDistractor: 0.54
+        case .wrong: 0.74
+        case .idle, .selected, .confirmedCorrect, .correct: 1
+        }
     }
 
     private var shadowColor: Color {
@@ -221,8 +255,10 @@ struct GroupFindOptionButton: View {
             theme.primary.opacity(colorScheme == .dark ? 0.20 : 0.09)
         case .selected:
             theme.primary.opacity(colorScheme == .dark ? 0.36 : 0.26)
+        case .confirmedCorrect:
+            ForestColor.success.opacity(colorScheme == .dark ? 0.26 : 0.18)
         case .wrong:
-            ForestColor.error.opacity(0.24)
+            ForestColor.error.opacity(0.16)
         case .correct:
             ForestColor.success.opacity(colorScheme == .dark ? 0.30 : 0.22)
         case .dimmedDistractor:
@@ -233,7 +269,9 @@ struct GroupFindOptionButton: View {
     private var shadowRadius: CGFloat {
         switch state {
         case .selected, .correct: 8
-        case .idle, .wrong: 4
+        case .confirmedCorrect: 6
+        case .idle: 4
+        case .wrong: 3
         case .dimmedDistractor: 0
         }
     }
@@ -241,7 +279,8 @@ struct GroupFindOptionButton: View {
     private var shadowYOffset: CGFloat {
         switch state {
         case .selected, .correct: 3
-        case .idle, .wrong: 2
+        case .idle, .confirmedCorrect: 2
+        case .wrong: 1
         case .dimmedDistractor: 0
         }
     }
@@ -261,7 +300,7 @@ struct GroupFindOptionButton: View {
 
     private var textColor: Color {
         switch state {
-        case .idle, .correct:
+        case .idle, .confirmedCorrect, .correct:
             ForestColor.textPrimary
         case .selected:
             .white
@@ -278,10 +317,10 @@ struct GroupFindOptionButton: View {
             theme.hintAccent
         case .selected:
             Color.white.opacity(0.88)
+        case .confirmedCorrect, .correct:
+            ForestColor.success
         case .wrong:
             ForestColor.error.opacity(0.85)
-        case .correct:
-            ForestColor.success
         case .dimmedDistractor:
             ForestColor.textMuted
         }
@@ -300,6 +339,8 @@ struct GroupFindOptionButton: View {
             return baseTerm
         case .selected:
             return "\(baseTerm), seçili"
+        case .confirmedCorrect:
+            return "\(baseTerm), doğru eş anlamlı olarak onaylandı"
         case .wrong:
             return "\(baseTerm), hatalı seçim"
         case .correct:
@@ -315,7 +356,7 @@ struct GroupFindOptionButton: View {
             "Seçmek için dokun"
         case .selected:
             "Seçimi kaldırmak için dokun"
-        case .wrong, .correct, .dimmedDistractor:
+        case .confirmedCorrect, .wrong, .correct, .dimmedDistractor:
             ""
         }
     }
@@ -328,6 +369,7 @@ struct GroupFindOptionButton: View {
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
             GroupFindOptionButton(term: SynonymTerm(raw: "debunk"), theme: theme, state: .idle, isCompactGrid: false, isDenseGrid: false) {}
             GroupFindOptionButton(term: SynonymTerm(raw: "discredit (a claim)"), theme: theme, state: .selected, isCompactGrid: false, isDenseGrid: false) {}
+            GroupFindOptionButton(term: SynonymTerm(raw: "disprove"), theme: theme, state: .confirmedCorrect, isCompactGrid: false, isDenseGrid: false) {}
             GroupFindOptionButton(term: SynonymTerm(raw: "refute"), theme: theme, state: .correct, isCompactGrid: false, isDenseGrid: false) {}
             GroupFindOptionButton(term: SynonymTerm(raw: "accord (formal)"), theme: theme, state: .wrong, isCompactGrid: false, isDenseGrid: false) {}
             GroupFindOptionButton(term: SynonymTerm(raw: "trial (scientific)"), theme: theme, state: .dimmedDistractor, isCompactGrid: false, isDenseGrid: false) {}
@@ -344,6 +386,7 @@ struct GroupFindOptionButton: View {
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
             GroupFindOptionButton(term: SynonymTerm(raw: "debunk"), theme: theme, state: .idle, isCompactGrid: false, isDenseGrid: false) {}
             GroupFindOptionButton(term: SynonymTerm(raw: "discredit (a claim)"), theme: theme, state: .selected, isCompactGrid: false, isDenseGrid: false) {}
+            GroupFindOptionButton(term: SynonymTerm(raw: "disprove"), theme: theme, state: .confirmedCorrect, isCompactGrid: false, isDenseGrid: false) {}
             GroupFindOptionButton(term: SynonymTerm(raw: "refute"), theme: theme, state: .correct, isCompactGrid: false, isDenseGrid: false) {}
             GroupFindOptionButton(term: SynonymTerm(raw: "accord (formal)"), theme: theme, state: .wrong, isCompactGrid: false, isDenseGrid: false) {}
             GroupFindOptionButton(term: SynonymTerm(raw: "trial (scientific)"), theme: theme, state: .dimmedDistractor, isCompactGrid: false, isDenseGrid: false) {}

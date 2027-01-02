@@ -431,7 +431,7 @@ final class WordAssistantModel {
         lastCachedExchange = CachedExchangeContext(lookup: lookup, answer: entry.answer)
         lastActiveLookup = lookup
 
-        messages.append(AssistantMessage(role: .user, text: displayText))
+        messages.append(AssistantMessage(role: .user, text: displayText, lookup: lookup))
         messages.append(
             AssistantMessage(
                 role: .assistant,
@@ -453,7 +453,7 @@ final class WordAssistantModel {
         guard !isGenerating else { return }
 
         if isPreviewInstance {
-            messages.append(AssistantMessage(role: .user, text: displayText))
+            messages.append(AssistantMessage(role: .user, text: displayText, lookup: matchedLookup))
             messages.append(
                 AssistantMessage(
                     role: .assistant,
@@ -469,7 +469,7 @@ final class WordAssistantModel {
         let thermalState = thermalStateProvider()
 
         if thermalState == .critical {
-            messages.append(AssistantMessage(role: .user, text: displayText))
+            messages.append(AssistantMessage(role: .user, text: displayText, lookup: matchedLookup))
             messages.append(
                 AssistantMessage(
                     role: .assistant,
@@ -501,7 +501,7 @@ final class WordAssistantModel {
         lastCachedExchange = nil
 
         let initialCacheKey = matchedLookup.map { termCacheKey(for: $0, languageCode: preferredLanguageCode) }
-        let userMessage = AssistantMessage(role: .user, text: displayText)
+        let userMessage = AssistantMessage(role: .user, text: displayText, lookup: matchedLookup)
         let placeholder = AssistantMessage(
             role: .assistant,
             text: "",

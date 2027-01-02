@@ -102,7 +102,9 @@ final class LevelSessionModel {
     private(set) var currentEtapGroupFindQuestions: [GroupFindQuestion] = []
     private(set) var currentGroupFindIndex = 0
     private(set) var groupFindSelectedOptionIDs: Set<String> = []
-    private(set) var groupFindWrongFlashIDs: Set<String> = []
+    private(set) var groupFindConfirmedCorrectIDs: Set<String> = []
+    private(set) var groupFindConfirmedWrongIDs: Set<String> = []
+    private(set) var groupFindFeedback: GroupFindFeedback?
     private(set) var groupFindIsResolved = false
     private var groupFindHadWrongAttemptInCurrentQuestion = false
     private var groupFindMistakeGroups: [String: SynonymGroup] = [:]
@@ -355,8 +357,9 @@ final class LevelSessionModel {
         currentPhase.isGroupFindStage
             && activeGroupFindQuestion != nil
             && !groupFindIsResolved
-            && groupFindWrongFlashIDs.isEmpty
-            && groupFindSelectedOptionIDs.count >= 2
+            && groupFindFeedback == nil
+            && !groupFindSelectedOptionIDs.isEmpty
+            && (groupFindConfirmedCorrectIDs.count + groupFindSelectedOptionIDs.count) >= 2
     }
 
     var assistantContextKey: AssistantContextKey {
@@ -887,13 +890,15 @@ final class LevelSessionModel {
         guard currentPhase.isGroupFindStage,
               let question = activeGroupFindQuestion,
               !groupFindIsResolved,
+              !groupFindConfirmedCorrectIDs.contains(term.id),
+              !groupFindConfirmedWrongIDs.contains(term.id),
               question.options.contains(where: { $0.id == term.id }) else {
             return .ignored
         }
 
-        if !groupFindWrongFlashIDs.isEmpty {
+        if groupFindFeedback != nil {
             wrongResetTask?.cancel()
-            groupFindWrongFlashIDs = []
+            groupFindFeedback = nil
         }
 
         if groupFindSelectedOptionIDs.contains(term.id) {
@@ -1196,12 +1201,14 @@ final class LevelSessionModel {
                restoredBuckets.indices.contains(checkpoint.resumeSubPhaseIndex) {
                 var distractorUsageCounts: [String: Int] = [:]
                 let restoredGroupFindPhases = restoredBuckets.map { bucketGroups -> [GroupFindQuestion] in
+                    let phaseTargetOptionCount = groupFindTargetOptionCount(for: bucketGroups)
                     var questions: [GroupFindQuestion] = []
                     questions.reserveCapacity(bucketGroups.count)
                     for group in bucketGroups {
                         if let question = makeGroupFindQuestion(
                             for: group,
                             etapGroups: etap.allGroups,
+                            targetOptionCount: phaseTargetOptionCount,
                             distractorUsageCounts: &distractorUsageCounts
                         ) {
                             questions.append(question)
@@ -1708,41 +1715,68 @@ final class LevelSessionModel {
 
     private func handleStandardGroupFindSubmission() -> GroupFindSubmitOutcome {
         guard let question = activeGroupFindQuestion,
-              !groupFindIsResolved,
-              groupFindWrongFlashIDs.isEmpty,
-              groupFindSelectedOptionIDs.count >= 2 else {
+              canSubmitGroupFind else {
             return .ignored
         }
 
-        if groupFindSelectedOptionIDs == question.targetTermIDs {
+        let newlyCorrect = groupFindSelectedOptionIDs.intersection(question.targetTermIDs)
+        let newlyWrong = groupFindSelectedOptionIDs.subtracting(question.targetTermIDs)
+        let updatedCorrect = groupFindConfirmedCorrectIDs.union(newlyCorrect)
+        let updatedWrong = groupFindConfirmedWrongIDs.union(newlyWrong)
+
+        groupFindSelectedOptionIDs = []
+        groupFindConfirmedCorrectIDs = updatedCorrect
+        groupFindConfirmedWrongIDs = updatedWrong
+
+        if newlyWrong.isEmpty && updatedCorrect == question.targetTermIDs {
+            wrongResetTask?.cancel()
+            groupFindFeedback = nil
             groupFindIsResolved = true
             let cleanHit = !groupFindHadWrongAttemptInCurrentQuestion
             let delayMilliseconds = cleanHit ? 480 : 560
             registerSuccess(incrementCompletedSteps: true, incrementStreak: cleanHit)
             scheduleGroupFindAdvance(delayMilliseconds: delayMilliseconds)
             return .correct
-        } else {
-            groupFindHadWrongAttemptInCurrentQuestion = true
-            groupFindWrongFlashIDs = groupFindSelectedOptionIDs
-            groupFindSelectedOptionIDs = []
-            recordGroupFindMistake(for: question)
-            registerMistake()
-            scheduleGroupFindWrongReset()
-            return .wrong
         }
+
+        groupFindHadWrongAttemptInCurrentQuestion = true
+        recordGroupFindMistake(for: question)
+        registerMistake()
+
+        if updatedCorrect == question.targetTermIDs {
+            wrongResetTask?.cancel()
+            groupFindFeedback = .overSelected
+            groupFindIsResolved = true
+            registerSuccess(incrementCompletedSteps: true, incrementStreak: false)
+            scheduleGroupFindAdvance(delayMilliseconds: 820)
+        } else {
+            groupFindFeedback = newlyWrong.isEmpty ? .incomplete : .wrong
+            scheduleGroupFindFeedbackReset()
+        }
+
+        return .wrong
     }
 
     private func handleGroupFindReviewSubmission() -> GroupFindSubmitOutcome {
         guard let question = currentGroupFindReviewQuestion,
               let itemID = currentGroupFindReviewItemID,
               let itemIndex = groupFindReviewItems.firstIndex(where: { $0.id == itemID }),
-              !groupFindIsResolved,
-              groupFindWrongFlashIDs.isEmpty,
-              groupFindSelectedOptionIDs.count >= 2 else {
+              canSubmitGroupFind else {
             return .ignored
         }
 
-        if groupFindSelectedOptionIDs == question.targetTermIDs {
+        let newlyCorrect = groupFindSelectedOptionIDs.intersection(question.targetTermIDs)
+        let newlyWrong = groupFindSelectedOptionIDs.subtracting(question.targetTermIDs)
+        let updatedCorrect = groupFindConfirmedCorrectIDs.union(newlyCorrect)
+        let updatedWrong = groupFindConfirmedWrongIDs.union(newlyWrong)
+
+        groupFindSelectedOptionIDs = []
+        groupFindConfirmedCorrectIDs = updatedCorrect
+        groupFindConfirmedWrongIDs = updatedWrong
+
+        if newlyWrong.isEmpty && updatedCorrect == question.targetTermIDs {
+            wrongResetTask?.cancel()
+            groupFindFeedback = nil
             groupFindIsResolved = true
             let cleanHit = !groupFindHadWrongAttemptInCurrentQuestion
             let delayMilliseconds = cleanHit ? 440 : 540
@@ -1754,16 +1788,34 @@ final class LevelSessionModel {
 
             scheduleGroupFindReviewAdvance(delayMilliseconds: delayMilliseconds)
             return .correct
-        } else {
-            groupFindHadWrongAttemptInCurrentQuestion = true
-            groupFindWrongFlashIDs = groupFindSelectedOptionIDs
-            groupFindSelectedOptionIDs = []
-            groupFindReviewItems[itemIndex].cleanHits = 0
-            groupFindReviewItems[itemIndex].requiredCleanHits = groupFindReviewMasteryHits
-            registerMistake()
-            scheduleGroupFindWrongReset()
-            return .wrong
         }
+
+        groupFindHadWrongAttemptInCurrentQuestion = true
+        groupFindReviewItems[itemIndex].cleanHits = 0
+        groupFindReviewItems[itemIndex].requiredCleanHits = groupFindReviewMasteryHits
+        registerMistake()
+
+        if updatedCorrect == question.targetTermIDs {
+            wrongResetTask?.cancel()
+            groupFindFeedback = .overSelected
+            groupFindIsResolved = true
+            scheduleGroupFindReviewAdvance(delayMilliseconds: 760)
+        } else {
+            groupFindFeedback = newlyWrong.isEmpty ? .incomplete : .wrong
+            scheduleGroupFindFeedbackReset()
+        }
+
+        return .wrong
+    }
+
+    private func clearCurrentGroupFindQuestionState() {
+        wrongResetTask?.cancel()
+        groupFindSelectedOptionIDs = []
+        groupFindConfirmedCorrectIDs = []
+        groupFindConfirmedWrongIDs = []
+        groupFindFeedback = nil
+        groupFindIsResolved = false
+        groupFindHadWrongAttemptInCurrentQuestion = false
     }
 
     private func recordGroupFindMistake(for question: GroupFindQuestion) {
@@ -1783,10 +1835,7 @@ final class LevelSessionModel {
         currentGroupFindPhaseIndex = 0
         currentEtapGroupFindQuestions = []
         currentGroupFindIndex = 0
-        groupFindSelectedOptionIDs = []
-        groupFindWrongFlashIDs = []
-        groupFindIsResolved = false
-        groupFindHadWrongAttemptInCurrentQuestion = false
+        clearCurrentGroupFindQuestionState()
         groupFindMistakeGroups = [:]
         groupFindReviewItems = []
         currentGroupFindReviewQuestion = nil
@@ -2123,10 +2172,9 @@ final class LevelSessionModel {
                 group: seed.group,
                 firstTerm: seed.firstTerm,
                 secondTerm: seed.secondTerm,
-                preferredInitialPromptID: seed.preferredPromptID,
+                preferredPromptID: seed.preferredPromptID,
                 requiredCleanHits: quizReviewMasteryHits,
-                cleanHits: 0,
-                lastPromptID: nil
+                cleanHits: 0
             )
         }
         quizMistakePairs = [:]
@@ -2161,30 +2209,37 @@ final class LevelSessionModel {
             ? nonConflicting
             : (!nonRepeatingItem.isEmpty ? nonRepeatingItem : unmastered)
 
-        guard let chosen = pool.randomElement(),
-              let itemIndex = mistakeReviewItems.firstIndex(where: { $0.id == chosen.id }) else {
+        guard let chosen = pool.randomElement() else {
             advanceQuizSubPhaseOrEnterOddOneOut()
             return
         }
 
         let pairTerms = [chosen.firstTerm, chosen.secondTerm]
         let prompt: SynonymTerm
-        if chosen.lastPromptID == nil,
-           let preferredID = chosen.preferredInitialPromptID,
+        if let preferredID = chosen.preferredPromptID,
            let preferred = pairTerms.first(where: { $0.id == preferredID }) {
             prompt = preferred
-        } else if let alternate = pairTerms.first(where: { $0.id != chosen.lastPromptID }) {
-            prompt = alternate
         } else {
-            prompt = pairTerms.randomElement() ?? chosen.firstTerm
+            prompt = chosen.firstTerm
         }
         let answer = prompt.id == chosen.firstTerm.id ? chosen.secondTerm : chosen.firstTerm
 
-        mistakeReviewItems[itemIndex].lastPromptID = prompt.id
+        var avoidingDistractorWords: Set<String> = []
+        for item in unmastered where item.id != chosen.id {
+            for term in item.group.terms {
+                avoidingDistractorWords.insert(term.normalizedWord)
+            }
+        }
+
         lastReviewedItemID = chosen.id
         lastReviewedGroupID = chosen.group.id
         currentReviewItemID = chosen.id
-        currentReviewQuestion = makeQuizQuestion(group: chosen.group, prompt: prompt, answer: answer)
+        currentReviewQuestion = makeQuizQuestion(
+            group: chosen.group,
+            prompt: prompt,
+            answer: answer,
+            avoidingDistractorWords: avoidingDistractorWords
+        )
     }
 
     private func enterOddOneOutPhase() {
@@ -2303,10 +2358,9 @@ final class LevelSessionModel {
                 group: seed.group,
                 firstTerm: seed.firstTerm,
                 secondTerm: seed.secondTerm,
-                preferredInitialPromptID: nil,
+                preferredPromptID: nil,
                 requiredCleanHits: oddOneOutReviewMasteryHits,
-                cleanHits: 0,
-                lastPromptID: nil
+                cleanHits: 0
             )
         }
         oddOneOutMistakePairs = [:]
@@ -2426,11 +2480,7 @@ final class LevelSessionModel {
             return
         }
 
-        wrongResetTask?.cancel()
-        groupFindSelectedOptionIDs = []
-        groupFindWrongFlashIDs = []
-        groupFindIsResolved = false
-        groupFindHadWrongAttemptInCurrentQuestion = false
+        clearCurrentGroupFindQuestionState()
         groupFindMistakeGroups = [:]
         groupFindReviewItems = []
         currentGroupFindReviewQuestion = nil
@@ -2463,11 +2513,7 @@ final class LevelSessionModel {
     }
 
     private func enterGroupFindMistakeReviewOrCompleteEtap() {
-        wrongResetTask?.cancel()
-        groupFindSelectedOptionIDs = []
-        groupFindWrongFlashIDs = []
-        groupFindIsResolved = false
-        groupFindHadWrongAttemptInCurrentQuestion = false
+        clearCurrentGroupFindQuestionState()
         lastGroupFindReviewedGroupID = nil
 
         let items = groupFindMistakeGroups.values.map { group in
@@ -2492,6 +2538,10 @@ final class LevelSessionModel {
 
     private func pickNextGroupFindReviewQuestion() {
         let etapGroups = currentEtap?.allGroups ?? level.groups
+        let phaseGroups = currentEtapGroupFindQuestions.map(\.group)
+        let phaseTargetOptionCount = groupFindTargetOptionCount(
+            for: phaseGroups.isEmpty ? groupFindReviewItems.map(\.group) : phaseGroups
+        )
 
         while true {
             let unmastered = groupFindReviewItems.filter { !$0.isMastered }
@@ -2524,6 +2574,7 @@ final class LevelSessionModel {
             guard let question = makeGroupFindQuestion(
                 for: chosen.group,
                 etapGroups: etapGroups,
+                targetOptionCount: phaseTargetOptionCount,
                 distractorUsageCounts: &dummyUsage,
                 avoidingWords: avoidingWords
             ) else {
@@ -2697,12 +2748,14 @@ final class LevelSessionModel {
         }
     }
 
-    private func scheduleGroupFindWrongReset() {
+    private func scheduleGroupFindFeedbackReset() {
         wrongResetTask?.cancel()
         wrongResetTask = Task {
-            try? await Task.sleep(for: .milliseconds(360))
+            try? await Task.sleep(for: .milliseconds(450))
             guard !Task.isCancelled else { return }
-            groupFindWrongFlashIDs = []
+            if !groupFindIsResolved {
+                groupFindFeedback = nil
+            }
         }
     }
 
@@ -2766,11 +2819,7 @@ final class LevelSessionModel {
 
     private func advanceStandardGroupFindNow() {
         guard currentPhase == .groupFind else { return }
-        wrongResetTask?.cancel()
-        groupFindIsResolved = false
-        groupFindSelectedOptionIDs = []
-        groupFindWrongFlashIDs = []
-        groupFindHadWrongAttemptInCurrentQuestion = false
+        clearCurrentGroupFindQuestionState()
 
         if currentGroupFindIndex + 1 < currentEtapGroupFindQuestions.count {
             currentGroupFindIndex += 1
@@ -2781,11 +2830,7 @@ final class LevelSessionModel {
 
     private func advanceReviewGroupFindNow() {
         guard currentPhase == .groupFindMistakeReview else { return }
-        wrongResetTask?.cancel()
-        groupFindIsResolved = false
-        groupFindSelectedOptionIDs = []
-        groupFindWrongFlashIDs = []
-        groupFindHadWrongAttemptInCurrentQuestion = false
+        clearCurrentGroupFindQuestionState()
         pickNextGroupFindReviewQuestion()
     }
 
@@ -2861,7 +2906,10 @@ final class LevelSessionModel {
             let oddOneOutPhaseCount = oddOneOutCount > 0
                 ? EtapPhasePlanner.pairPhaseCount(for: oddOneOutEligibleGroups)
                 : 0
-            let groupFindEligibleGroups = chunk.filter { hasEnoughGroupFindDistractors(for: $0) }
+            let etapGroupFindTargetOptionCount = groupFindTargetOptionCount(for: chunk)
+            let groupFindEligibleGroups = chunk.filter {
+                hasEnoughGroupFindDistractors(for: $0, targetOptionCount: etapGroupFindTargetOptionCount)
+            }
             let groupFindCount = groupFindEligibleGroups.count
             let groupFindPhaseCount = groupFindCount > 0
                 ? EtapPhasePlanner.groupFindPhaseCount(for: groupFindEligibleGroups)
@@ -2895,7 +2943,10 @@ final class LevelSessionModel {
         let oddOneOutPhaseCount = oddOneOutCount > 0
             ? EtapPhasePlanner.pairPhaseCount(for: oddOneOutEligibleGroups)
             : 0
-        let groupFindEligibleGroups = practiceGroups.filter { hasEnoughGroupFindDistractors(for: $0) }
+        let practiceGroupFindTargetOptionCount = groupFindTargetOptionCount(for: practiceGroups)
+        let groupFindEligibleGroups = practiceGroups.filter {
+            hasEnoughGroupFindDistractors(for: $0, targetOptionCount: practiceGroupFindTargetOptionCount)
+        }
         let groupFindCount = groupFindEligibleGroups.count
         let groupFindPhaseCount = groupFindCount > 0
             ? EtapPhasePlanner.groupFindPhaseCount(for: groupFindEligibleGroups)
@@ -3100,11 +3151,19 @@ final class LevelSessionModel {
         return Array(remaining.indices)
     }
 
-    private func makeQuizQuestion(group: SynonymGroup, prompt: SynonymTerm, answer: SynonymTerm) -> QuizQuestion {
+    private func makeQuizQuestion(
+        group: SynonymGroup,
+        prompt: SynonymTerm,
+        answer: SynonymTerm,
+        avoidingDistractorWords: Set<String> = []
+    ) -> QuizQuestion {
         var options: [SynonymTerm] = [answer]
         var seenWords: Set<String> = [answer.normalizedWord, prompt.normalizedWord]
 
-        func appendRandomDistractors(from pool: [(groupID: String, term: SynonymTerm)]) {
+        func appendRandomDistractors(
+            from pool: [(groupID: String, term: SynonymTerm)],
+            respectAvoidList: Bool
+        ) {
             guard !pool.isEmpty, options.count < 4 else { return }
             let maxAttempts = min(pool.count * 2, 48)
             for _ in 0..<maxAttempts {
@@ -3112,6 +3171,9 @@ final class LevelSessionModel {
                 let entry = pool[Int.random(in: 0..<pool.count)]
                 guard entry.groupID != group.id else { continue }
                 let candidate = entry.term
+                if respectAvoidList && avoidingDistractorWords.contains(candidate.normalizedWord) {
+                    continue
+                }
                 guard !seenWords.contains(candidate.normalizedWord),
                       !library.areRelated(prompt, candidate),
                       !library.areRelated(answer, candidate) else {
@@ -3126,6 +3188,9 @@ final class LevelSessionModel {
                     guard options.count < 4 else { break }
                     guard entry.groupID != group.id else { continue }
                     let candidate = entry.term
+                    if respectAvoidList && avoidingDistractorWords.contains(candidate.normalizedWord) {
+                        continue
+                    }
                     guard !seenWords.contains(candidate.normalizedWord),
                           !library.areRelated(prompt, candidate),
                           !library.areRelated(answer, candidate) else {
@@ -3137,9 +3202,17 @@ final class LevelSessionModel {
             }
         }
 
-        appendRandomDistractors(from: levelTermPool)
+        if !avoidingDistractorWords.isEmpty {
+            appendRandomDistractors(from: levelTermPool, respectAvoidList: true)
+            if options.count < 4 {
+                appendRandomDistractors(from: globalTermPool, respectAvoidList: true)
+            }
+        }
         if options.count < 4 {
-            appendRandomDistractors(from: globalTermPool)
+            appendRandomDistractors(from: levelTermPool, respectAvoidList: false)
+        }
+        if options.count < 4 {
+            appendRandomDistractors(from: globalTermPool, respectAvoidList: false)
         }
 
         return QuizQuestion(
@@ -3345,21 +3418,31 @@ final class LevelSessionModel {
 
     // MARK: - Group-Find ("Grubu Bul") Generation
 
-    /// Fixed button count for every Group-Find question in this level (`2 * maxGroupSize`),
-    /// so the number of boxes on screen never reveals how many synonyms belong to the group.
-    private var groupFindTargetOptionCount: Int {
-        let maxGroupSize = level.groups.map(\.terms.count).max() ?? 2
+    /// Fixed button count for every Group-Find question in a given sub-phase (`2 * maxGroupSize`),
+    /// computed per sub-phase so phases without large synonym families never inflate to an
+    /// earlier phase's or etap's button count.
+    private func groupFindTargetOptionCount(for groups: [SynonymGroup]) -> Int {
+        let maxGroupSize = groups.map(\.terms.count).max() ?? 2
         return max(2, maxGroupSize) * 2
     }
 
-    private func requiredGroupFindDistractorCount(for group: SynonymGroup) -> Int {
-        let targetCount = max(groupFindTargetOptionCount, group.terms.count * 2)
+    private func requiredGroupFindDistractorCount(
+        for group: SynonymGroup,
+        targetOptionCount: Int
+    ) -> Int {
+        let targetCount = max(targetOptionCount, group.terms.count * 2)
         return targetCount - group.terms.count
     }
 
-    private func hasEnoughGroupFindDistractors(for group: SynonymGroup) -> Bool {
+    private func hasEnoughGroupFindDistractors(
+        for group: SynonymGroup,
+        targetOptionCount: Int
+    ) -> Bool {
         guard group.terms.count >= 2 else { return false }
-        let needed = requiredGroupFindDistractorCount(for: group)
+        let needed = requiredGroupFindDistractorCount(
+            for: group,
+            targetOptionCount: targetOptionCount
+        )
 
         var chosenGroups: [SynonymGroup] = [group]
         chosenGroups.reserveCapacity(needed + 1)
@@ -3382,7 +3465,10 @@ final class LevelSessionModel {
         from groups: [SynonymGroup],
         distractorGroups: [SynonymGroup]? = nil
     ) -> [[GroupFindQuestion]] {
-        let eligibleGroups = groups.filter { hasEnoughGroupFindDistractors(for: $0) }
+        let etapTargetOptionCount = groupFindTargetOptionCount(for: groups)
+        let eligibleGroups = groups.filter {
+            hasEnoughGroupFindDistractors(for: $0, targetOptionCount: etapTargetOptionCount)
+        }
         guard !eligibleGroups.isEmpty else { return [] }
 
         let etapGroups = distractorGroups ?? groups
@@ -3392,6 +3478,7 @@ final class LevelSessionModel {
         }
 
         return buckets.compactMap { bucketGroups in
+            let phaseTargetOptionCount = groupFindTargetOptionCount(for: bucketGroups)
             var questions: [GroupFindQuestion] = []
             questions.reserveCapacity(bucketGroups.count)
 
@@ -3399,6 +3486,7 @@ final class LevelSessionModel {
                 if let question = makeGroupFindQuestion(
                     for: group,
                     etapGroups: etapGroups,
+                    targetOptionCount: phaseTargetOptionCount,
                     distractorUsageCounts: &distractorUsageCounts
                 ) {
                     questions.append(question)
@@ -3413,12 +3501,14 @@ final class LevelSessionModel {
     private func makeGroupFindQuestion(
         for group: SynonymGroup,
         etapGroups: [SynonymGroup],
+        targetOptionCount: Int,
         distractorUsageCounts: inout [String: Int],
         avoidingWords: Set<String> = []
     ) -> GroupFindQuestion? {
         guard let distractors = pickGroupFindDistractors(
             for: group,
             etapGroups: etapGroups,
+            targetOptionCount: targetOptionCount,
             usageCounts: distractorUsageCounts,
             avoidingWords: avoidingWords
         ) else {
@@ -3433,18 +3523,23 @@ final class LevelSessionModel {
         return GroupFindQuestion(group: group, options: options)
     }
 
-    /// Selects `requiredGroupFindDistractorCount(for:)` distractors so every Group-Find question
-    /// in the level renders the same `2 * maxGroupSize` button count. Distractors are mutually
-    /// conflict-free with both the target group and each other (at most 1 term per distractor
-    /// group and no related words), guaranteeing a unique synonym group on screen.
+    /// Selects `requiredGroupFindDistractorCount(for:targetOptionCount:)` distractors so every
+    /// Group-Find question in the active sub-phase renders the same `2 * maxGroupSize` button
+    /// count. Distractors are mutually conflict-free with both the target group and each other
+    /// (at most 1 term per distractor group and no related words), guaranteeing a unique synonym
+    /// group on screen.
     private func pickGroupFindDistractors(
         for group: SynonymGroup,
         etapGroups: [SynonymGroup],
+        targetOptionCount: Int,
         usageCounts: [String: Int],
         avoidingWords: Set<String>
     ) -> [SynonymTerm]? {
         guard group.terms.count >= 2 else { return nil }
-        let needed = requiredGroupFindDistractorCount(for: group)
+        let needed = requiredGroupFindDistractorCount(
+            for: group,
+            targetOptionCount: targetOptionCount
+        )
 
         var chosenTerms: [SynonymTerm] = []
         chosenTerms.reserveCapacity(needed)

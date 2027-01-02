@@ -140,21 +140,75 @@ final class WordLibrary {
         return level(numbered: checkpoint.levelNumber)
     }
 
+    /// Deterministically partitions `groups` into `ceil(groups.count / chunkSize)` balanced etaps
+    /// of equalized group count (`±1`) and balanced multi-term practice workload, keeping larger
+    /// synonym families spread evenly across etaps instead of front-loading them into Etap 1.
     static func partitionIntoEtaps(
         _ groups: [SynonymGroup],
         chunkSize: Int = maxGroupsPerEtap
     ) -> [[SynonymGroup]] {
-        guard !groups.isEmpty, chunkSize > 0 else { return [] }
-        var rounds: [[SynonymGroup]] = []
-        var startIndex = 0
+        balancedPartition(groups, maxBucketSize: chunkSize)
+    }
 
-        while startIndex < groups.count {
-            let endIndex = min(startIndex + chunkSize, groups.count)
-            rounds.append(Array(groups[startIndex..<endIndex]))
-            startIndex = endIndex
+    /// Deterministically distributes `groups` across `ceil(groups.count / maxBucketSize)` buckets
+    /// with balanced item capacities (`base + 1` / `base`) and greedy min-workload assignment
+    /// (breaking ties by fewest shared base words, fewest items, and lowest bucket index).
+    nonisolated static func balancedPartition(
+        _ groups: [SynonymGroup],
+        maxBucketSize: Int
+    ) -> [[SynonymGroup]] {
+        guard !groups.isEmpty, maxBucketSize > 0 else { return [] }
+        let ordered = orderGroupsByTermCount(groups)
+        let bucketCount = (ordered.count + maxBucketSize - 1) / maxBucketSize
+        guard bucketCount > 1 else { return [ordered] }
+
+        let baseCapacity = ordered.count / bucketCount
+        let remainder = ordered.count % bucketCount
+        let capacities = (0..<bucketCount).map { index in
+            baseCapacity + (index < remainder ? 1 : 0)
         }
 
-        return rounds
+        var buckets: [[SynonymGroup]] = Array(repeating: [], count: bucketCount)
+        var weights = Array(repeating: 0, count: bucketCount)
+        var bucketWords: [Set<String>] = Array(repeating: [], count: bucketCount)
+
+        for group in ordered {
+            let groupWeight = group.workloadWeight
+            let normalizedWords = Set(group.terms.map(\.normalizedWord))
+
+            var bestIndex: Int?
+            var bestScore: (weight: Int, overlap: Int, count: Int, index: Int)?
+
+            for index in 0..<bucketCount where buckets[index].count < capacities[index] {
+                let overlap = normalizedWords.reduce(0) { acc, word in
+                    acc + (bucketWords[index].contains(word) ? 1 : 0)
+                }
+                let candidateScore = (
+                    weight: weights[index],
+                    overlap: overlap,
+                    count: buckets[index].count,
+                    index: index
+                )
+
+                if let currentBest = bestScore {
+                    if candidateScore < currentBest {
+                        bestScore = candidateScore
+                        bestIndex = index
+                    }
+                } else {
+                    bestScore = candidateScore
+                    bestIndex = index
+                }
+            }
+
+            if let chosen = bestIndex {
+                buckets[chosen].append(group)
+                weights[chosen] += groupWeight
+                bucketWords[chosen].formUnion(normalizedWords)
+            }
+        }
+
+        return buckets.filter { !$0.isEmpty }
     }
 
     nonisolated static func orderGroupsByTermCount(_ groups: [SynonymGroup]) -> [SynonymGroup] {
@@ -232,26 +286,15 @@ final class WordLibrary {
     }
 
     private static func partitionIntoLevels(_ groups: [SynonymGroup], chunkSize: Int) -> [GameLevel] {
-        guard !groups.isEmpty else { return [] }
-        var result: [GameLevel] = []
-        var startIndex = 0
-        var levelNumber = 1
-
-        while startIndex < groups.count {
-            let endIndex = min(startIndex + chunkSize, groups.count)
-            let slice = Array(groups[startIndex..<endIndex])
-            result.append(
-                GameLevel(
-                    number: levelNumber,
-                    groups: slice,
-                    theme: LevelTheme.forLevel(levelNumber)
-                )
+        let levelSlices = balancedPartition(groups, maxBucketSize: chunkSize)
+        return levelSlices.enumerated().map { index, slice in
+            let levelNumber = index + 1
+            return GameLevel(
+                number: levelNumber,
+                groups: slice,
+                theme: LevelTheme.forLevel(levelNumber)
             )
-            startIndex = endIndex
-            levelNumber += 1
         }
-
-        return result
     }
 
     nonisolated private static func readBundleCSVContent(named resourceName: String) -> String? {

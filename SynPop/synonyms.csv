@@ -1,18 +1,25 @@
 exceed,surpass,outstrip,go beyond,outdo,outperform,outweigh
+meager,scant,scarce,sparse,thinly scattered,infrequent,rare (events)
+assert,contend,argue (point),claim (truth),state (fact),declare,proclaim
+cope with,deal with,handle (issue),manage (trouble),surmount,overcome,take in stride
 foster,nurture (growth),encourage,promote,stimulate,spur (progress)
 demolish,destroy,obliterate,wipe out,ravage,devastate
 demonstrate (evidence),prove,substantiate,corroborate,certify,attest
 wane,decline (strength),taper off,dwindle,ease off,lessen
 engender,give rise to,induce,bring about,spark (crisis),trigger (reaction)
 escalate,intensify,amplify,magnify,fuel (tensions),stoke
+offset,counterbalance,even out,balance (effect),make up for,compensate for
+avert,prevent,hamper,hinder,deter,discourage
+dig up,unearth,uncover,excavate,dig out,extract (buried)
 advocate (backer),proponent,supporter,adherent,follower
 formidable,daunting,intimidating,demanding (task),challenging
 scrutinize,examine closely,inspect,probe (issue),investigate
-meager,scant,scarce,sparse,thinly scattered
 indicate,point out,show (sign),manifest (quality),display
+elevate,raise (lift),boost,strengthen,reinforce
+confrontation,clash,conflict,controversy,dispute (debate)
+keep up with,keep pace with,stay abreast of,gain on,catch up to
 substantial,considerable,far-reaching,extensive
 debunk,refute,disprove,discredit (claim)
-offset,counterbalance,even out,balance (effect)
 incentive,motivation (external),spur (action),catalyst
 grave (problem),severe,dire,harsh
 enhance,improve,refine,polish (work)
@@ -20,10 +27,8 @@ exhaustive (depth),thorough,inclusive (scope),all-encompassing
 reconciliation,settlement (dispute),compromise (mutual),give and take
 immense,enormous,vast,expansive (area)
 turn down (offer),reject,brush off,dismiss (casually)
-scrutiny,close examination,inspection,official check
 fulfill,accomplish,attain,achieve
 alleged,purported,so-called (ironic),supposed (doubtful)
-avert,prevent,hamper,hinder
 fallacy,misconception,delusion,illusion (mental)
 envision,imagine,envisage,foresee
 unravel,untangle,decipher,decode
@@ -33,7 +38,6 @@ smuggling,illegal transport,trafficking,illicit trade
 work out (problem),figure out,sort out (issue),resolve
 praise,commend,acclaim,rave about
 prevalent,widespread,rampant,uncontrolled (spread)
-assert,contend,argue (point),claim (truth)
 inherent,intrinsic,innate,inborn
 subdue,bend (will),beat down (resistance),wear down
 foe,enemy,adversary,rival (opponent)
@@ -45,21 +49,20 @@ diverse,varied,varying,differing
 extravagantly,lavishly,handsomely (reward),generously
 escalating,mounting (rising),ever-growing,expanding
 ratify,approve (formally),endorse,support (publicly)
-cope with,deal with,handle (issue),manage (trouble)
 intricate,complex (detailed),sophisticated (method),highly developed
 incarcerate,imprison,detain,hold (custody)
 mandate,require (law),prescribe (rule),stipulate
 employ (method),use,harness (resource),utilize
 persist,endure (last),carry on,continue
 censure,condemn,denounce,rebuke
-dig up,unearth,uncover
-state (fact),declare,proclaim
+soar,skyrocket,surge,spike (rise)
+hand over,turn over (give),pass on (share),transfer
+plenty of,abundance of,myriad of,multitude of
+gain an edge over,gain an advantage over,gain the upper hand,gain control (power)
 deduce,infer,conclude (logic)
-elevate,raise (lift),boost
 agree,concur,consent
 withhold,restrain,hold back
 humidity,moisture,dampness
-confrontation,clash,conflict
 vanish,disappear,fade altogether
 carry out,perform,conduct (task)
 outrageous,shocking (shameful),scandalous
@@ -74,7 +77,6 @@ prosperity,wealth,affluence
 gloomy,bleak,dismal
 adequate,sufficient,satisfactory
 plentiful,abundant,ample
-keep up with,keep pace with,stay abreast of
 foremost,leading,paramount
 dormant,inactive,latent
 renowned,famous,eminent
@@ -83,11 +85,9 @@ expose to,subject to (effect)
 overthrow,topple
 pastureland,grazing land
 feral,wild (animal)
-have an edge,have an advantage
 breakthrough,major advance
 dwarf (compare),overshadow
 emerge,appear (view)
-infrequent,rare (events)
 cultivation (land),farming
 take for granted (true),assume (unproven)
 precede,come before
@@ -127,7 +127,6 @@ glimmer (light),gleam
 confession,admission (guilt)
 profound,deep (impact)
 in the course of,during
-deter,discourage
 counterpart,equivalent
 redundant,superfluous
 strain (biology),variety (subtype)
@@ -141,7 +140,6 @@ kinship,relatedness
 triumph,victory
 condensation,liquefaction (gas)
 suffocation,asphyxiation
-excavate,dig (earth)
 locate,find (place)
 swiftly,rapidly
 protagonist,main character
@@ -157,7 +155,6 @@ step down,resign
 prenatal,antenatal
 crack down on,clamp down on
 fierce,ferocious
-gain on,catch up to
 digestion,food breakdown
 prominent (visible),conspicuous
 dubiously,doubtfully
@@ -189,12 +186,10 @@ uprising,rebellion
 designation,title (official)
 prosper,thrive
 conjugal visit,spousal visit
-vulnerability,susceptibility
 underlying,fundamental
 prolonged,extended (time)
 reluctance,unwillingness
 subsequently,afterward
-surge,spike (rise)
 famine,widespread starvation
 labor union,trade union
 palm (body),inner hand
@@ -223,22 +218,18 @@ abide by,comply with
 sanitary,hygienic
 scatter,disperse
 in line with,consistent with
-hand over,turn over (give)
 glory,great honor
 plunge,plummet
 death toll,fatality count
-soar,skyrocket
 yield (result),produce
 mount to,amount to (total)
 fixation,obsession
 considerably,significantly
 come to terms with,accept (reality)
-pass on (share),transfer
 absence of,lack of
 blaze (fire),inferno
 confront,face (problem)
 despair,hopelessness
-myriad of,multitude of
 within reach of,accessible to
 blow away (impress),amaze
 scare away,frighten off
@@ -248,7 +239,6 @@ leafy (green),verdant
 overwhelm,overpower
 cyclone,typhoon
 hurdle,obstacle
-surmount,overcome
 strain (pressure),tension
 interpret (meaning),explain
 fertile,productive (soil)
@@ -257,7 +247,6 @@ clumsy,awkward (motion)
 relatively,comparatively
 recede,retreat (back)
 dainty,delicate
-gain the upper hand,gain control (power)
 be engulfed in,be swallowed up by
 empirical,observational
 obsolete,outdated
@@ -272,7 +261,6 @@ correlation,association (link)
 pave the way for,facilitate
 contraband,banned items
 inventive,creative
-desperate (case),hopeless
 outbreak (conflict),eruption (violence)
 realm (sphere),field (study)
 taper,narrow (thin)
@@ -296,9 +284,6 @@ linen,flax fabric
 building block,component
 in the wake of,following (event)
 subtle (style),understated
-overwhelming,overpowering
-make up for,compensate for
-plenty,abundance
 divine,heavenly (sacred)
 framework,structure (system)
 primitive,rudimentary
@@ -327,11 +312,8 @@ compelling (argument),persuasive
 whereby,by which
 intact,undamaged
 put up with,tolerate
-exploitation (resources),utilization
-gain an edge over,gain an advantage over
 poultry,fowl
 tract housing,mass-produced homes
-take in stride,handle calmly
 subsequent,following (next)
 express (idea),convey
 devoid of,empty of
@@ -341,12 +323,10 @@ slender,slim
 annex,incorporate (land)
 glimmer (hope),faint sign
 take place,occur
-controversy,dispute (debate)
 deteriorate,worsen
 on a par with,equal to
 crop (farm),harvest
 vicious cycle,downward spiral
-strengthen,reinforce
 beyond recognition,unrecognizable
 disparity,inequality
 evenly,uniformly
@@ -360,11 +340,8 @@ impotent,powerless
 take hold,become established
 truce,ceasefire
 as such (alone),in itself
-sanitation,public hygiene
 take off (flight),depart
-dig out,extract (buried)
 toddler,young child
-compensatory,offsetting
 speculate,theorize
 apprehension,anxiety
 contagious,infectious

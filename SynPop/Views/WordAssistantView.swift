@@ -113,6 +113,7 @@ struct WordAssistantView: View {
                                         showTranslateAction: assistant.usesEnglishFallbackMode,
                                         canRegenerate: assistant.availability.isReady,
                                         isGenerating: assistant.isGenerating,
+                                        onSpeakTerm: speakMessageTerm,
                                         onTranslate: openTranslation,
                                         onRegenerate: regenerateMessage
                                     )
@@ -239,6 +240,10 @@ struct WordAssistantView: View {
         }
     }
 
+    private func speakMessageTerm(_ term: SynonymTerm) {
+        onSpeakTerm(term)
+    }
+
     private func regenerateMessage(_ messageID: UUID) {
         guard !assistant.isGenerating else { return }
         isInputFocused = false
@@ -307,7 +312,11 @@ struct WordAssistantView: View {
     WordAssistantView(
         assistant: WordAssistantModel(
             previewMessages: [
-                AssistantMessage(role: .user, text: "\"indispensable\" ne demek?"),
+                AssistantMessage(
+                    role: .user,
+                    text: "\"indispensable\" ne demek?",
+                    lookupRawTerm: "indispensable"
+                ),
                 AssistantMessage(
                     role: .assistant,
                     text: "Good sleep is indispensable for long-term memory.\n*(İyi uyku uzun süreli hafıza için vazgeçilmezdir.)*\n\nClean drinking water remains indispensable for public health.\n*(Temiz içme suyu halk sağlığı için vazgeçilmez olmaya devam ediyor.)*",

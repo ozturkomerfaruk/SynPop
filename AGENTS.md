@@ -40,11 +40,11 @@ Bu kural **istisnasız** geçerlidir. Yeni özellik ekleme, mevcut davranışı 
   - `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` aktiftir. Varsayılan olarak her şey `@MainActor` üzerindedir; yalnızca saf hesaplama/yerleştirme tipleri (`ScatteredPlacementEngine`, `ScatteredTileItem`), arka plan sorguları (`readAvailabilitySnapshot`) ve sistem delegate köprüleri (`AVSpeechSynthesizerDelegate`) açıkça `nonisolated` işaretlenmelidir.
   - `SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES` aktiftir. Her dosyada kullanılan modüller (`Foundation`, `SwiftUI`, `Observation`, `CoreGraphics`, `AVFoundation`, `FoundationModels`, `Translation`) açıkça `import` edilmelidir.
   - `GENERATE_INFOPLIST_FILE = YES` kullanıldığı için ayrı bir `Info.plist` oluşturma; gerekli Info.plist anahtarlarını `project.xcproj` build settings üzerinden yönet.
-- **Gerçek Cihazda Build Alma Kuralı (Varsayılan Davranış):**
-  - Kullanıcı *"gerçek cihazda build al"* / *"telefonda build al"* dediğinde (varsayılan fiziksel cihaz: **Omer Faruk Ozturk**, `xcrun devicectl list devices` ile doğrulanır):
+- **Gerçek Cihazda Build Alma Kuralı (Doğrudan Komut / Varsayılan Davranış):**
+  - Kullanıcı **`"build al bırak"`**, *"gerçek cihazda build al"* veya *"telefonda build al"* dediğinde bunu **doğrudan çalıştırılacak emir/komut** olarak algıla ve ek onay beklemeden uygula (varsayılan fiziksel cihaz: **Omer Faruk Ozturk**, `xcrun devicectl list devices --timeout 5` ile doğrulanır):
     1. Uygulamayı `xcodebuild -project SynPop.xcodeproj -scheme SynPop -configuration Debug -destination 'id=<UDID>' -allowProvisioningUpdates build` ile derle ve `xcrun devicectl device install app --device <UDID> "<SynPop.app>"` ile cihaza yükle.
-    2. Uygulamayı `xcrun devicectl device process launch --device <UDID> --terminate-existing "<BUNDLE_ID>"` ile bir kez aç, açıldığını doğruladıktan **hemen sonra** çalışan uygulama sürecini cihazda sonlandır (`xcrun devicectl device process terminate --device <UDID> --pid <PID>`).
-    3. Uygulamayı telefonda açık veya debugger/build oturumuna bağlı bırakma; sonlandırıldığını doğrulayıp kullanıcıya bildir.
+    2. Uygulamayı `xcrun devicectl device process launch --device <UDID> --terminate-existing "<BUNDLE_ID>"` ile bir kez aç; Splash ekranının geçmesi için **yaklaşık 2 saniye bekle**, ardından çalışan sürecin PID'sini (çıktıda yoksa `xcrun devicectl device info processes --device <UDID>` ile) bulup `xcrun devicectl device process terminate --device <UDID> --pid <PID>` ile cihazda sonlandır.
+    3. Uygulamayı telefonda açık veya debugger/build oturumuna bağlı bırakma; `SynPop` sürecinin sonlandığını doğrulayıp kullanıcıya kısaca bildir.
 
 ---
 

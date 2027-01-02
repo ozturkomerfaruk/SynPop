@@ -15,86 +15,97 @@ struct QuizStageView: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            VStack(spacing: 2) {
-                HStack(spacing: 8) {
-                    Group {
-                        if let progressPosition {
-                            Text("\(progressPosition.current)/\(progressPosition.total)")
-                                .font(.system(.caption, design: .rounded, weight: .heavy))
-                                .foregroundStyle(theme.primary)
-                                .monospacedDigit()
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(
-                                    theme.primary.opacity(colorScheme == .dark ? 0.22 : 0.14),
-                                    in: .capsule
-                                )
-                                .fixedSize(horizontal: true, vertical: false)
-                                .accessibilityLabel("\(progressPosition.total) sorudan \(progressPosition.current).")
-                        } else {
-                            Color.clear
-                                .frame(width: 38, height: 1)
-                                .accessibilityHidden(true)
+            Button(action: onSpeak) {
+                VStack(spacing: 2) {
+                    HStack(spacing: 8) {
+                        Group {
+                            if let progressPosition {
+                                Text("\(progressPosition.current)/\(progressPosition.total)")
+                                    .font(.system(.caption, design: .rounded, weight: .heavy))
+                                    .foregroundStyle(theme.primary)
+                                    .monospacedDigit()
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        theme.primary.opacity(colorScheme == .dark ? 0.22 : 0.14),
+                                        in: .capsule
+                                    )
+                                    .fixedSize(horizontal: true, vertical: false)
+                            } else {
+                                Color.clear
+                                    .frame(width: 38, height: 1)
+                            }
                         }
+                        .frame(minWidth: 38, alignment: .leading)
+
+                        Text("Eş anlamlısını seç")
+                            .font(.system(.subheadline, design: .rounded, weight: .bold))
+                            .foregroundStyle(theme.primary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+
+                        Image(systemName: "speaker.wave.2.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(isSpeaking ? theme.primary : ForestColor.textSecondary)
+                            .symbolEffect(.variableColor.iterative, isActive: isSpeaking)
+                            .frame(width: 32, height: 32)
+                            .background(
+                                isSpeaking ? theme.primary.opacity(0.14) : theme.surface(for: colorScheme),
+                                in: .circle
+                            )
+                            .overlay {
+                                Circle()
+                                    .strokeBorder(
+                                        isSpeaking ? theme.primary.opacity(0.55) : theme.border(for: colorScheme),
+                                        lineWidth: 1
+                                    )
+                            }
+                            .padding(6)
+                            .accessibilityHidden(true)
                     }
-                    .frame(minWidth: 38, alignment: .leading)
+                    .padding(.top, 6)
+                    .padding(.leading, 12)
+                    .padding(.trailing, 6)
 
-                    Text("Eş anlamlısını seç")
-                        .font(.system(.subheadline, design: .rounded, weight: .bold))
-                        .foregroundStyle(theme.primary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-
-                    Button("Kelimeyi seslendir", systemImage: "speaker.wave.2.fill", action: onSpeak)
-                        .labelStyle(.iconOnly)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(isSpeaking ? theme.primary : ForestColor.textSecondary)
-                        .symbolEffect(.variableColor.iterative, isActive: isSpeaking)
-                        .frame(width: 32, height: 32)
-                        .background(
-                            isSpeaking ? theme.primary.opacity(0.14) : theme.surface(for: colorScheme),
-                            in: .circle
+                    TermLabelView(
+                        term: question.prompt,
+                        alignment: .center,
+                        font: .system(size: 27, weight: .bold, design: .rounded),
+                        accentColor: theme.hintAccent
+                    )
+                    .foregroundStyle(ForestColor.textPrimary)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 18)
+                }
+                .frame(maxWidth: .infinity)
+                .background {
+                    RoundedRectangle(cornerRadius: 18)
+                        .fill(theme.surfaceElevated(for: colorScheme))
+                        .shadow(
+                            color: theme.primary.opacity(colorScheme == .dark ? 0.20 : 0.08),
+                            radius: 8,
+                            y: 3
                         )
                         .overlay {
-                            Circle()
-                                .strokeBorder(
-                                    isSpeaking ? theme.primary.opacity(0.55) : theme.border(for: colorScheme),
-                                    lineWidth: 1
-                                )
+                            RoundedRectangle(cornerRadius: 18)
+                                .strokeBorder(theme.primary.opacity(0.38), lineWidth: 1.2)
                         }
-                        .padding(6)
-                        .contentShape(.rect)
-                        .buttonStyle(.plain)
-                        .allowsHitTesting(selectedCorrectID == nil)
                 }
-                .padding(.top, 6)
-                .padding(.leading, 12)
-                .padding(.trailing, 6)
-
-                TermLabelView(
-                    term: question.prompt,
-                    alignment: .center,
-                    font: .system(size: 27, weight: .bold, design: .rounded),
-                    accentColor: theme.hintAccent
+                .contentShape(.rect(cornerRadius: 18))
+            }
+            .buttonStyle(
+                FlashcardWordButtonStyle(
+                    isDragging: false,
+                    pressedScale: 0.985,
+                    pressedOpacity: 0.90
                 )
-                .foregroundStyle(ForestColor.textPrimary)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 18)
-            }
-            .frame(maxWidth: .infinity)
-            .background {
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(theme.surfaceElevated(for: colorScheme))
-                    .shadow(
-                        color: theme.primary.opacity(colorScheme == .dark ? 0.20 : 0.08),
-                        radius: 8,
-                        y: 3
-                    )
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 18)
-                            .strokeBorder(theme.primary.opacity(0.38), lineWidth: 1.2)
-                    }
-            }
+            )
+            .allowsHitTesting(selectedCorrectID == nil)
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(promptCardAccessibilityLabel)
+            .accessibilityHint("Kelimeyi seslendirmek için dokun")
+            .accessibilityInputLabels([question.prompt.word, "Kelimeyi seslendir"])
 
             VStack(spacing: 8) {
                 ForEach(question.options.enumerated(), id: \.element.id) { index, option in
@@ -116,6 +127,20 @@ struct QuizStageView: View {
             }
             .allowsHitTesting(selectedCorrectID == nil)
         }
+    }
+
+    private var promptCardAccessibilityLabel: String {
+        var parts: [String] = []
+        if let progressPosition {
+            parts.append("\(progressPosition.total) sorudan \(progressPosition.current).")
+        }
+        parts.append("Eş anlamlısını seç")
+        if let hint = question.prompt.hint {
+            parts.append("\(question.prompt.word), \(hint)")
+        } else {
+            parts.append(question.prompt.word)
+        }
+        return parts.joined(separator: ", ")
     }
 }
 

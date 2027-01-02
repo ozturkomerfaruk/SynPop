@@ -5,10 +5,9 @@ struct MistakeReviewItem: Identifiable, Equatable {
     let group: SynonymGroup
     let firstTerm: SynonymTerm
     let secondTerm: SynonymTerm
-    var preferredInitialPromptID: String?
+    var preferredPromptID: String?
     var requiredCleanHits: Int
     var cleanHits: Int
-    var lastPromptID: String?
 
     var isMastered: Bool {
         cleanHits >= requiredCleanHits

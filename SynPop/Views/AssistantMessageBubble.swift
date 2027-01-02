@@ -6,6 +6,7 @@ struct AssistantMessageBubble: View {
     let showTranslateAction: Bool
     let canRegenerate: Bool
     let isGenerating: Bool
+    let onSpeakTerm: (SynonymTerm) -> Void
     let onTranslate: (String) -> Void
     let onRegenerate: (UUID) -> Void
 
@@ -18,6 +19,7 @@ struct AssistantMessageBubble: View {
         showTranslateAction: Bool,
         canRegenerate: Bool = false,
         isGenerating: Bool = false,
+        onSpeakTerm: @escaping (SynonymTerm) -> Void = { _ in },
         onTranslate: @escaping (String) -> Void,
         onRegenerate: @escaping (UUID) -> Void = { _ in }
     ) {
@@ -26,6 +28,7 @@ struct AssistantMessageBubble: View {
         self.showTranslateAction = showTranslateAction
         self.canRegenerate = canRegenerate
         self.isGenerating = isGenerating
+        self.onSpeakTerm = onSpeakTerm
         self.onTranslate = onTranslate
         self.onRegenerate = onRegenerate
         _renderedText = State(initialValue: Self.parseMarkdown(message.text))
@@ -60,12 +63,37 @@ struct AssistantMessageBubble: View {
             if message.role == .user {
                 Spacer(minLength: 44)
 
-                Text(message.text)
-                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(theme.gradient, in: .rect(cornerRadius: 18))
+                if let term = message.lookup?.term {
+                    Button {
+                        onSpeakTerm(term)
+                    } label: {
+                        Text(message.text)
+                            .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.leading)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(theme.gradient, in: .rect(cornerRadius: 18))
+                            .contentShape(.rect(cornerRadius: 18))
+                    }
+                    .buttonStyle(
+                        FlashcardWordButtonStyle(
+                            isDragging: false,
+                            pressedScale: 0.97,
+                            pressedOpacity: 0.86
+                        )
+                    )
+                    .accessibilityLabel(message.text)
+                    .accessibilityHint("\(term.word) kelimesini seslendirmek için dokun")
+                    .accessibilityInputLabels([term.word, "Kelimeyi seslendir"])
+                } else {
+                    Text(message.text)
+                        .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(theme.gradient, in: .rect(cornerRadius: 18))
+                }
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     if message.isStreaming && message.text.isEmpty {
@@ -190,7 +218,11 @@ struct AssistantMessageBubble: View {
 #Preview("Sohbet Gündüz") {
     VStack(spacing: 12) {
         AssistantMessageBubble(
-            message: AssistantMessage(role: .user, text: "\"indispensable\" ne demek?"),
+            message: AssistantMessage(
+                role: .user,
+                text: "\"indispensable\" ne demek?",
+                lookupRawTerm: "indispensable"
+            ),
             theme: LevelTheme.forLevel(1),
             showTranslateAction: false,
             onTranslate: { _ in }
@@ -217,7 +249,11 @@ struct AssistantMessageBubble: View {
 #Preview("Sohbet Gece") {
     VStack(spacing: 12) {
         AssistantMessageBubble(
-            message: AssistantMessage(role: .user, text: "\"employ (staff)\" ne demek?"),
+            message: AssistantMessage(
+                role: .user,
+                text: "\"employ (staff)\" ne demek?",
+                lookupRawTerm: "employ (staff)"
+            ),
             theme: LevelTheme.forLevel(2),
             showTranslateAction: false,
             onTranslate: { _ in }

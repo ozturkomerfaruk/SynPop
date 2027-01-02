@@ -6,7 +6,9 @@ struct GroupFindStageView: View {
     let theme: LevelTheme
     let isMistakeReview: Bool
     let selectedOptionIDs: Set<String>
-    let wrongFlashIDs: Set<String>
+    let confirmedCorrectIDs: Set<String>
+    let confirmedWrongIDs: Set<String>
+    let feedback: GroupFindFeedback?
     let isResolved: Bool
     let canSubmit: Bool
     let onToggleOption: (SynonymTerm) -> Void
@@ -36,14 +38,18 @@ struct GroupFindStageView: View {
         ]
     }
 
-    private var isShowingWrongFlash: Bool {
-        !wrongFlashIDs.isEmpty
-    }
-
     private var headerAccent: Color {
-        if isResolved { return ForestColor.success }
-        if isShowingWrongFlash { return ForestColor.error }
-        return isMistakeReview ? ForestColor.warning : theme.primary
+        if isResolved {
+            return feedback == .overSelected ? ForestColor.error : ForestColor.success
+        }
+        switch feedback {
+        case .wrong, .overSelected:
+            return ForestColor.error
+        case .incomplete:
+            return ForestColor.warning
+        case nil:
+            return isMistakeReview ? ForestColor.warning : theme.primary
+        }
     }
 
     var body: some View {
@@ -121,36 +127,69 @@ struct GroupFindStageView: View {
         )
         .animation(
             reduceMotion ? .easeInOut(duration: 0.14) : .snappy(duration: 0.18),
-            value: isShowingWrongFlash
+            value: feedback
         )
     }
 
     @ViewBuilder
     private var submitFooter: some View {
         if isResolved {
-            HStack(spacing: 8) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 17, weight: .bold))
-                Text("Doğru")
-                    .font(.system(.headline, design: .rounded, weight: .bold))
+            if feedback == .overSelected {
+                HStack(spacing: 8) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 17, weight: .bold))
+                    Text("Fazla Seçim")
+                        .font(.system(.headline, design: .rounded, weight: .bold))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .background(ForestColor.error, in: .rect(cornerRadius: 16))
+                .accessibilityLabel("Fazla seçim, doğru grup gösterildi")
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 17, weight: .bold))
+                    Text("Doğru")
+                        .font(.system(.headline, design: .rounded, weight: .bold))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .background(ForestColor.success, in: .rect(cornerRadius: 16))
+                .accessibilityLabel("Doğru")
             }
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity)
-            .frame(height: 52)
-            .background(ForestColor.success, in: .rect(cornerRadius: 16))
-            .accessibilityLabel("Doğru")
-        } else if isShowingWrongFlash {
-            HStack(spacing: 8) {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 17, weight: .bold))
-                Text("Tekrar Dene")
-                    .font(.system(.headline, design: .rounded, weight: .bold))
+        } else if let feedback {
+            switch feedback {
+            case .incomplete:
+                HStack(spacing: 8) {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 17, weight: .bold))
+                    Text("Eksik Seçim")
+                        .font(.system(.headline, design: .rounded, weight: .bold))
+                }
+                .foregroundStyle(ForestColor.warning)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .background(ForestColor.warningSurface, in: .rect(cornerRadius: 16))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(ForestColor.warning.opacity(0.55), lineWidth: 1.4)
+                }
+                .accessibilityLabel("Eksik seçim, kalan eş anlamlıları seç")
+            case .wrong, .overSelected:
+                HStack(spacing: 8) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 17, weight: .bold))
+                    Text("Tekrar Dene")
+                        .font(.system(.headline, design: .rounded, weight: .bold))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .background(ForestColor.error, in: .rect(cornerRadius: 16))
+                .accessibilityLabel("Hatalı seçim, tekrar dene")
             }
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity)
-            .frame(height: 52)
-            .background(ForestColor.error, in: .rect(cornerRadius: 16))
-            .accessibilityLabel("Hatalı seçim, tekrar dene")
         } else {
             Button(action: onSubmit) {
                 Text("Onayla")
@@ -161,16 +200,42 @@ struct GroupFindStageView: View {
             .buttonStyle(ArcadeButtonStyle(theme: theme, cornerRadius: 16))
             .opacity(canSubmit ? 1 : 0.45)
             .disabled(!canSubmit)
-            .accessibilityLabel("Seçimi onayla, \(selectedOptionIDs.count) kelime seçili")
-            .accessibilityHint(canSubmit ? "Seçtiğin kelimelerin eş anlamlı olup olmadığını kontrol eder" : "Onaylamak için en az 2 kelime seç")
+            .accessibilityLabel(submitAccessibilityLabel)
+            .accessibilityHint(submitAccessibilityHint)
         }
+    }
+
+    private var submitAccessibilityLabel: String {
+        if confirmedCorrectIDs.isEmpty {
+            return "Seçimi onayla, \(selectedOptionIDs.count) kelime seçili"
+        }
+        return "Seçimi onayla, \(confirmedCorrectIDs.count) doğru onaylı, \(selectedOptionIDs.count) yeni seçim"
+    }
+
+    private var submitAccessibilityHint: String {
+        if canSubmit {
+            return "Seçtiğin kelimelerin eş anlamlı olup olmadığını kontrol eder"
+        }
+        if !confirmedCorrectIDs.isEmpty {
+            return "Onaylamak için en az 1 yeni kelime daha seç"
+        }
+        return "Onaylamak için en az 2 kelime seç"
     }
 
     private func optionState(for term: SynonymTerm) -> GroupFindOptionState {
         if isResolved {
-            return question.targetTermIDs.contains(term.id) ? .correct : .dimmedDistractor
+            if question.targetTermIDs.contains(term.id) {
+                return .correct
+            }
+            if confirmedWrongIDs.contains(term.id) {
+                return .wrong
+            }
+            return .dimmedDistractor
         }
-        if wrongFlashIDs.contains(term.id) {
+        if confirmedCorrectIDs.contains(term.id) {
+            return .confirmedCorrect
+        }
+        if confirmedWrongIDs.contains(term.id) {
             return .wrong
         }
         if selectedOptionIDs.contains(term.id) {
@@ -202,8 +267,10 @@ struct GroupFindStageView: View {
             progressPosition: (2, 13),
             theme: theme,
             isMistakeReview: false,
-            selectedOptionIDs: [SynonymTerm(raw: "deduce").id, SynonymTerm(raw: "infer").id],
-            wrongFlashIDs: [],
+            selectedOptionIDs: [SynonymTerm(raw: "conclude (by reasoning)").id],
+            confirmedCorrectIDs: [SynonymTerm(raw: "deduce").id, SynonymTerm(raw: "infer").id],
+            confirmedWrongIDs: [SynonymTerm(raw: "accord (formal)").id],
+            feedback: nil,
             isResolved: false,
             canSubmit: true,
             onToggleOption: { _ in },
@@ -245,8 +312,10 @@ struct GroupFindStageView: View {
             progressPosition: (1, 13),
             theme: theme,
             isMistakeReview: false,
-            selectedOptionIDs: [SynonymTerm(raw: "debunk").id, SynonymTerm(raw: "refute").id],
-            wrongFlashIDs: [],
+            selectedOptionIDs: [SynonymTerm(raw: "disprove").id],
+            confirmedCorrectIDs: [SynonymTerm(raw: "debunk").id, SynonymTerm(raw: "refute").id],
+            confirmedWrongIDs: [SynonymTerm(raw: "accord (formal)").id],
+            feedback: nil,
             isResolved: false,
             canSubmit: true,
             onToggleOption: { _ in },
@@ -280,8 +349,10 @@ struct GroupFindStageView: View {
             progressPosition: (5, 13),
             theme: theme,
             isMistakeReview: false,
-            selectedOptionIDs: Set(group.terms.map(\.id)),
-            wrongFlashIDs: [],
+            selectedOptionIDs: [],
+            confirmedCorrectIDs: Set(group.terms.map(\.id)),
+            confirmedWrongIDs: [],
+            feedback: nil,
             isResolved: true,
             canSubmit: false,
             onToggleOption: { _ in },

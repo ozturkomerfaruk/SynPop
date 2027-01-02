@@ -277,7 +277,11 @@ struct AssistantDrawerContainer<Content: View>: View {
         isOpen: $isOpen,
         assistant: WordAssistantModel(
             previewMessages: [
-                AssistantMessage(role: .user, text: "\"indispensable\" ne demek?"),
+                AssistantMessage(
+                    role: .user,
+                    text: "\"indispensable\" ne demek?",
+                    lookupRawTerm: "indispensable"
+                ),
                 AssistantMessage(
                     role: .assistant,
                     text: "Good sleep is indispensable for long-term memory.\n*(İyi uyku uzun süreli hafıza için vazgeçilmezdir.)*\n\nClean drinking water remains indispensable for public health.\n*(Temiz içme suyu halk sağlığı için vazgeçilmez olmaya devam ediyor.)*"
